@@ -1,9 +1,6 @@
 <a id="10-rules-and-limits-java"></a>
 # 10. ルールと制限（Java）
 
-> [!IMPORTANT]
-> このページは韓国語版のマニュアルより古い内容です。最新のルールは[韓国語のページ](../../ko/java/10-rules-and-limits.md)を参照してください。
-
 [Java トラック](README.md) | [マニュアルのホーム](../README.md) | 前: [9. Java の注意点](09-java-notes.md) | 次: [11. エラーと言語](../11-errors-and-languages.md) | [このページの Kotlin 版](../kotlin/10-rules-and-limits.md)
 
 共通ページ: [1. 概要](../01-overview.md) · [11. エラーと言語](../11-errors-and-languages.md)
@@ -210,7 +207,8 @@ persistence unit ごとに `SargablePolicy.register(emf, SargableMode.STRICT)` �
 
 その他のルール:
 
-- `x.compareTo(y) > 0`、`isBefore`、`isAfter` は `x > y` などになります。
+- `x.compareTo(y) > 0`、`isBefore`、`isAfter`、`isEqual` は `x > y` などになります。
+- エンティティの値に対する `String` のメソッドは HQL の標準関数になります: `toLowerCase()` は `lower(x)`、`substring(a, b)` は `substring(x, a + 1, b - a)`、`+` は `concat(...)`（[3.8.1](03-where.md#381-string-functions)）。
 - ラムダ式に直接書いた定数（コンパイル時の `static final` 定数を含む）はリテラルです: `o.getPrice() > 100` は `e0.price > 100.0`、`"O'Brien"` は `'O''Brien'`。キャプチャ値と計算した値（`new BigDecimal("1.5")`）はバインドパラメーターです。例外: 整数のカラムと比べる小数のキャプチャ値は、小数のリテラル（`2.5BD`）です。
 - javac はときどき `!` の位置を動かします（ド・モルガン、二重否定）。それでも結果は変わりません。
   lambdaQL は各条件をちょうど 1 回ずつ残し、論理を「単純化」しません。
@@ -253,7 +251,8 @@ persistence unit ごとに `SargablePolicy.register(emf, SargableMode.STRICT)` �
 | `BigDecimal` の割り算と関数の結果 | Java のスケールのルール | DB がスケールを決める（例: 関数の結果について H2 は 1、MariaDB と Oracle は 0） | ドキュメントに記載 |
 | Unicode の大文字小文字の無視（`ſ`、`İ`） | Java のルール | DB の照合順序 | DB に従う |
 | 文字列の長さ | UTF-16 の単位 | H2 は UTF-16 の単位、MariaDB はコードポイント | ドキュメントに記載 |
-| NULL と文字列の連結 | `"null"` というテキスト | NULL（Oracle: `NULL \|\| 'x'` は `'x'`） | ラムダ式の中の文字列の連結は拒否される（`LQL-2007`） |
+| NULL と文字列の連結 | `"null"` というテキスト | NULL（Oracle: `NULL \|\| 'x'` は `'x'`） | DB に従う。キャプチャ値だけをつなげる場合は Java で計算 |
+| 文字列の位置 | 0 から数える。`indexOf` は見つからないと -1 | 1 から数える。`locate` は見つからないと 0 | 位置を 1 ずつずらす（`substring(x, a + 1)`、`locate(s, x) - 1`） |
 | ラムダ式の中の `LocalDateTime.now()` | アプリの時刻 | – | **アプリの時刻** としてバインド。DB の時刻（`current_timestamp`）はサポートしない |
 | `Set` の同じ要素 | `equals` / `hashCode` が決める | 主キーで行を区別する | Set のサイズが行数より小さいと、`toSet()` と `findSet()` が `IllegalStateException` を投げる（エンティティの `equals` / `hashCode` が異なる行を等しいと判断するか、`@Id` が一意でない場合。例: ビュー）。`toList()` を使う |
 
@@ -359,12 +358,10 @@ lambdaQL は、この一覧の形に対してほとんどの場合、はっき�
 | 値オブジェクト（`@Embedded`）の大小比較、別の型との比較（`LQL-3012`） | フィールドを比較。同じ型との等価比較（`equals`、`==`、`!=`、`null`）はサポート |
 | コレクションのパス（`c.getOrders()...`、`@OneToMany`、`@ManyToMany`、`LQL-3010`） | `exists()` サブクエリか結合 |
 | `c.getOrders().contains(x)` | `exists()` サブクエリ |
-| ラムダ式の中で作ったコレクション（`List.of(1, 2)`） | 外で作ってキャプチャ。（`groupBy` のキーは例外） |
 | キャプチャしたコレクションの `null` の要素 | null を取り除く。NULL の行が欲しければ `\|\| x == null` を追加 |
 | キャプチャした `NaN` / `Infinity` | クエリの前に値を確認 |
 | `isNaN()` | – |
 | エンティティの値に対するその他のメソッド呼び出し（`o.items(...)`、自作のメソッド） | カラムで条件を書く |
-| 文字列の連結（`o.getDescription() + "_x"`、`"A" + code` も） | 文字列はラムダ式の外で作る（`LQL-2007`） |
 | ラムダ式の中のストリームと別のラムダ式 | キャプチャしたコレクションの `contains` かサブクエリ |
 
 <a id="functions-and-strings"></a>
@@ -372,7 +369,7 @@ lambdaQL は、この一覧の形に対してほとんどの場合、はっき�
 
 | サポートしない | 代わりの書き方 |
 |---|---|
-| エンティティの値に対する Java の `String` のメソッド（`trim`、`toUpperCase` など、`LQL-3008`）。`startsWith`、`endsWith`、`contains` は `like` としてサポート | – |
+| 同じ意味の SQL 関数がない Java の `String` のメソッド（`strip`、`matches`、`charAt` など、`LQL-3008`）。サポートするメソッドは [3.8.1](03-where.md#381-string-functions) | – |
 | 日付の関数（`YEAR(col) == 2024`） | 範囲: `o.getUpdateAt() >= from && o.getUpdateAt() < to` |
 | ジェネリックな戻り値の型（`<X> X nvl(X, X)`）、エンティティ、コレクション、`void` を返す `@SqlFunction` | 次のどれか: `Double`、`Integer`、`Long`、`BigDecimal`、`String`、`LocalDate`、`LocalDateTime`、`Boolean` |
 | Hibernate の組み込み関数（`COALESCE`、`ROUND`、`SYSDATE`、...）と同じ名前の `@SqlFunction` | 接頭辞かスキーマ名（`PUBLIC.SQ_FN`）を使う |
@@ -421,12 +418,10 @@ lambdaQL は、この一覧の形に対してほとんどの場合、はっき�
 | `where` のない `update` / `delete` | `.all()` を追加 |
 | 同じ文で設定した後にカラムを読む | 意図して古い値を使うか、update を 2 回実行 |
 | 同じカラムを 2 回設定 | 代入 1 つ |
-| 条件付きの値（`c ? a : b`、トグル `!o.isActive()`） | `where` が違う update を 2 つ使う |
 | `set` のラムダ式の中で、どのカラムを設定するかを選ぶ `if` | `set()` を複数回呼ぶ |
 | 関連の `@Id` でない属性の設定（`o.getCustomer().setName(x)`） | `Customer` を直接更新 |
 | 必須のカラム（`@Id`、`nullable = false`、プリミティブ型）に `null` を入れる | – |
 | `@Version` の属性に直接書く | lambdaQL が代わりに `update versioned` を使う |
-| 値の中の文字列の連結 | – |
 | update や delete の明示的な結合 | 追加しない。関連のパスか `sub` を使う |
 | 明示的な結合のある `insert ... select` | 多対一のパスを使う |
 | 同時の挿入でアトミックな `onConflict(...).ignore()` | キーの重複エラーを処理（`ignore()` は `not exists` を使う。[7.6](07-6-upsert.md) を参照） |

@@ -1,9 +1,6 @@
 <a id="6-select-aggregates-and-group-by-java"></a>
 # 6. Select, aggregates and grouping (Java)
 
-> [!IMPORTANT]
-> This page is older than the Korean manual. See the [Korean page](../../ko/java/06-select-group.md) for the latest rules.
-
 [Java track](README.md) | [Manual home](../README.md) | Previous: [5. Subqueries](05-subquery.md) | Next: [7. Update, insert, delete](07-dml.md) | [Kotlin version of this page](../kotlin/06-select-group.md)
 
 Common pages: [1. Overview](../01-overview.md) · [11. Errors and languages](../11-errors-and-languages.md)
@@ -272,7 +269,6 @@ group by o1_0.customer_id,o1_0.status
 ```
 
 The keys are used in the order you write them.
-This is the only place where a collection built inside the lambda expression is allowed.
 
 Not allowed as a key list:
 

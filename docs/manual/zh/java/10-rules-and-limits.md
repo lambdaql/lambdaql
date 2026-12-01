@@ -1,9 +1,6 @@
 <a id="10-rules-and-limits-java"></a>
 # 10. 规则与限制（Java）
 
-> [!IMPORTANT]
-> 本页比韩文手册旧。最新规则请参见[韩文页面](../../ko/java/10-rules-and-limits.md)。
-
 [Java 路线](README.md) | [手册首页](../README.md) | 上一章：[9. Java 说明](09-java-notes.md) | 下一章：[11. 错误与语言](../11-errors-and-languages.md) | [本页的 Kotlin 版本](../kotlin/10-rules-and-limits.md)
 
 公共页面：[1. 概述](../01-overview.md) · [11. 错误与语言](../11-errors-and-languages.md)
@@ -210,7 +207,8 @@ lambdaQL 记录 **WARN**（`LQL-5001`）。例外：在 Oracle 上存在相同�
 
 其他规则：
 
-- `x.compareTo(y) > 0`、`isBefore`、`isAfter` 变为 `x > y` 等。
+- `x.compareTo(y) > 0`、`isBefore`、`isAfter`、`isEqual` 变为 `x > y` 等。
+- 对实体值调用的 `String` 方法变为 HQL 标准函数：`toLowerCase()` 变为 `lower(x)`，`substring(a, b)` 变为 `substring(x, a + 1, b - a)`，`+` 变为 `concat(...)`（[3.8.1](03-where.md#381-string-functions)）。
 - 直接写在 Lambda 中的常量（包括编译期 `static final` 常量）是字面量：`o.getPrice() > 100` 为 `e0.price > 100.0`，`"O'Brien"` 为 `'O''Brien'`。捕获值和计算出的值（`new BigDecimal("1.5")`）是绑定参数。例外：与整数列比较的小数捕获值是小数字面量（`2.5BD`）。
 - javac 有时会移动 `!` 的位置（德摩根定律、双重否定）。结果不会因此改变。
   lambdaQL 把每个条件恰好保留一次，不“简化”逻辑。
@@ -253,7 +251,8 @@ lambdaQL 记录 **WARN**（`LQL-5001`）。例外：在 Oracle 上存在相同�
 | `BigDecimal` 除法与函数结果 | Java 标度规则 | 由数据库决定标度（例如对函数结果，H2 为 1，MariaDB 和 Oracle 为 0） | 已写入文档 |
 | Unicode 忽略大小写（`ſ`、`İ`） | Java 规则 | 数据库排序规则 | 遵循数据库 |
 | 字符串长度 | UTF-16 单元 | H2 为 UTF-16 单元，MariaDB 为码点 | 已写入文档 |
-| NULL 与字符串连接 | 文本 `"null"` | NULL（Oracle：`NULL \|\| 'x'` 为 `'x'`） | Lambda 中的字符串连接被拒绝（`LQL-2007`） |
+| NULL 与字符串连接 | 文本 `"null"` | NULL（Oracle：`NULL \|\| 'x'` 为 `'x'`） | 遵循数据库。只拼接捕获值时在 Java 中计算 |
+| 字符串位置 | 从 0 开始计数。`indexOf` 找不到时为 -1 | 从 1 开始计数。`locate` 找不到时为 0 | 把位置平移 1（`substring(x, a + 1)`、`locate(s, x) - 1`） |
 | Lambda 中的 `LocalDateTime.now()` | 应用时间 | – | 以**应用时间**绑定。不支持数据库时间（`current_timestamp`） |
 | `Set` 中的相同元素 | 由 `equals` / `hashCode` 决定 | 按主键区分行 | Set 的大小小于行数时，`toSet()` 和 `findSet()` 抛出 `IllegalStateException`（实体的 `equals` / `hashCode` 把不同的行判定为相同，或 `@Id` 不唯一，例如视图）。请使用 `toList()` |
 
@@ -359,12 +358,10 @@ H2 没有 OUT 参数，因此请在 MariaDB 或 Oracle 上确认存储过程功�
 | 值对象（`@Embedded`）的大小比较、与其他类型的比较（`LQL-3012`） | 比较字段。支持与同类型的相等比较（`equals`、`==`、`!=`、`null`） |
 | 集合路径（`c.getOrders()...`、`@OneToMany`、`@ManyToMany`，`LQL-3010`） | `exists()` 子查询或连接 |
 | `c.getOrders().contains(x)` | `exists()` 子查询 |
-| 在 Lambda 中创建的集合（`List.of(1, 2)`） | 在外部创建后捕获。（`groupBy` 键除外） |
 | 捕获集合中的 `null` 元素 | 去掉 null。需要 NULL 行时加上 `\|\| x == null` |
 | 捕获的 `NaN` / `Infinity` | 在查询前检查值 |
 | `isNaN()` | – |
 | 对实体值的其他方法调用（`o.items(...)`、自定义方法） | 用列写条件 |
-| 字符串连接（`o.getDescription() + "_x"`，以及 `"A" + code`） | 在 Lambda 之外构建字符串（`LQL-2007`） |
 | Lambda 中的 Stream 和其他 Lambda | 捕获集合的 `contains` 或子查询 |
 
 <a id="functions-and-strings"></a>
@@ -372,7 +369,7 @@ H2 没有 OUT 参数，因此请在 MariaDB 或 Oracle 上确认存储过程功�
 
 | 不支持 | 替代写法 |
 |---|---|
-| 对实体值调用 Java `String` 方法（`trim`、`toUpperCase` 等，`LQL-3008`）。`startsWith`、`endsWith`、`contains` 以 `like` 支持 | – |
+| 没有同等含义 SQL 函数的 Java `String` 方法（`strip`、`matches`、`charAt` 等，`LQL-3008`）。支持的方法见 [3.8.1](03-where.md#381-string-functions) | – |
 | 日期函数（`YEAR(col) == 2024`） | 范围：`o.getUpdateAt() >= from && o.getUpdateAt() < to` |
 | 返回泛型类型（`<X> X nvl(X, X)`）、实体、集合、`void` 的 `@SqlFunction` | 以下之一：`Double`、`Integer`、`Long`、`BigDecimal`、`String`、`LocalDate`、`LocalDateTime`、`Boolean` |
 | 与 Hibernate 内置函数（`COALESCE`、`ROUND`、`SYSDATE` 等）同名的 `@SqlFunction` | 使用前缀或 schema 名（`PUBLIC.SQ_FN`） |
@@ -421,12 +418,10 @@ H2 没有 OUT 参数，因此请在 MariaDB 或 Oracle 上确认存储过程功�
 | 没有 `where` 的 `update` / `delete` | 加上 `.all()` |
 | 在同一条语句中设置后再读取该列 | 有意使用旧值，或执行两次 update |
 | 两次设置同一列 | 一次赋值 |
-| 条件值（`c ? a : b`、切换 `!o.isActive()`） | 使用 `where` 不同的两个 update |
 | 在 `set` Lambda 中用 `if` 选择要设置哪一列 | 多次调用 `set()` |
 | 设置关联中非 `@Id` 的属性（`o.getCustomer().setName(x)`） | 直接更新 `Customer` |
 | 向必需列（`@Id`、`nullable = false`、基本类型）放入 `null` | – |
 | 直接写入 `@Version` 属性 | lambdaQL 会改用 `update versioned` |
-| 值中的字符串连接 | – |
 | update 或 delete 中的显式连接 | 不添加。使用关联路径或 `sub` |
 | 带显式连接的 `insert ... select` | 使用多对一路径 |
 | 并发插入时原子性的 `onConflict(...).ignore()` | 处理键重复错误（`ignore()` 使用 `not exists`，见 [7.6](07-6-upsert.md)） |

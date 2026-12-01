@@ -1,9 +1,6 @@
 <a id="3-conditions-where-kotlin"></a>
 # 3. 条件（`where`）（Kotlin）
 
-> [!IMPORTANT]
-> 本页比韩文手册旧。最新规则请参见[韩文页面](../../ko/kotlin/03-where.md)。
-
 [Kotlin 路线](README.md) | [手册首页](../README.md) | 上一章：[2. 入门](02-getting-started.md) | 下一章：[4. 排序与分页](04-order-paging.md) | [本页的 Java 版本](../java/03-where.md)
 
 公共页面：[1. 概述](../01-overview.md) · [11. 错误与语言](../11-errors-and-languages.md)
@@ -121,9 +118,21 @@ assertEquals("select e0 from Order e0 where e0.cnt > 1", q.toHql().hql())
 | `it.status != 1` | `e0.status <> 1` | NULL 行不返回（见 [3.6](#36-null-rules)） |
 | `it.price!! > p` | `e0.price > :p1` | `<`、`<=`、`>=` 也一样 |
 | `it.updateAt!! > since` | `e0.updateAt > :p1` | 在 Kotlin 中日期用 `<`、`>` 比较 |
-| `it.updateAt!!.isAfter(since)` | `e0.updateAt > :p1` | `isBefore` 生成 `<` |
+| `it.updateAt!!.isAfter(since)` | `e0.updateAt > :p1` | `isBefore` 生成 `<`，`isEqual` 生成 `=` |
 | `it.description!! < "m"` | `e0.description < 'm'` | `BigDecimal`、`LocalDate`、`BigInteger` 也一样 |
 | `it.status!!.compareTo(3) > 0` | `e0.status > 3` | `compareTo(..) op 0` 变为 `op` |
+
+<!-- region: KotlinTimeCompareTest.kt#is-after -->
+```kotlin
+val after = qb.from(Order::class.java).where { it.updateAt!!.isAfter(since) }
+assertEquals("select e0 from Order e0 where e0.updateAt > :p1", after.toHql().hql())
+
+val before = qb.from(Order::class.java).where { it.updateAt!!.isBefore(since) }
+assertEquals("select e0 from Order e0 where e0.updateAt < :p1", before.toHql().hql())
+
+val same = qb.from(Order::class.java).where { it.updateAt!!.isEqual(since) }
+assertEquals("select e0 from Order e0 where e0.updateAt = :p1", same.toHql().hql())
+```
 
 与可空列的比较遵循 **SQL 语义**。
 列为 NULL 的行不会被返回。
@@ -165,7 +174,7 @@ assertEquals("select e0 from Order e0 where e0.cnt >= 2.5BD", captured.toHql().h
 **浮点数：** 对于 `Float`/`Double` 列，lambdaQL 不保证与 Kotlin 逐位一致的结果。
 捕获的 `NaN` 或 `Infinity` 值会在查询执行时被拒绝。
 
-示例代码：[`ManualKotlinWhereTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinWhereTest.kt)（`whole-number`）。
+示例代码：[`ManualKotlinWhereTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinWhereTest.kt)（`whole-number`）、[`KotlinTimeCompareTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinTimeCompareTest.kt)（`is-after`）。
 
 <a id="35-and-or-not"></a>
 ## 3.5 AND、OR、NOT
@@ -555,27 +564,142 @@ assertEquals("select e0 from Order e0 where lower(e0.description) like '%all%' e
 - `endsWith` 和 `contains` 的模式以 `%` 开头，因此无法使用列上的普通索引。
 - 在 MariaDB 和 MySQL 的默认排序规则下，`like` 不区分大小写。因此结果可能与 Kotlin 的 `startsWith` 不同。
 - 用作搜索词的捕获值为 `null` 时会报错（`LQL-4047`）。
-- 不支持 `lowercase()`、`isBlank()`、`trim()` 等其他字符串函数（`LQL-3008`）。
-- Lambda 表达式中的字符串模板和 `+` 会被拒绝（`LQL-2007`）。只使用捕获值的模板（`"$a-$b"`）也一样，因此请在 Lambda 表达式之前构建字符串并捕获它。
+- `lowercase()`、`trim()`、字符串模板等函数会变为 SQL 函数（[3.8.1](#381-string-functions)）。
+- 没有同等含义 SQL 函数的函数（`padStart()` 等）会被拒绝（`LQL-3008`）。
 
 <!-- region: ManualKotlinWhereTest.kt#string-rejected -->
 ```kotlin
-// string functions on a column other than startsWith, endsWith and contains are not translated
+// a string function that has no SQL function of the same meaning is not translated
 val f = assertThrows<LambdaQLException> {
-    qb.from(Order::class.java).where { it.description.lowercase() == "a" }.toHql()
+    qb.from(Order::class.java).where { it.description!!.padStart(5) == "a" }.toHql()
 }
 assertTrue(f.message!!.startsWith("[LQL-3008]"))
-
-// string building in the lambda is rejected: build the string before the lambda
-val a = "x"
-val b = "y"
-val t = assertThrows<LambdaQLException> {
-    qb.from(Order::class.java).where { "$a-$b" == it.description }.toHql()
-}
-assertTrue(t.message!!.startsWith("[LQL-2007]"))
 ```
 
 示例代码：[`ManualKotlinWhereTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinWhereTest.kt)（`string-rejected`）、[`KotlinLikeTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinLikeTest.kt)（`like`）。
+
+<a id="381-string-functions"></a>
+### 3.8.1 字符串函数
+
+实体值上的字符串函数会变为 HQL 标准函数。
+
+<!-- region: KotlinStringFunctionTest.kt#lowercase -->
+```kotlin
+val q = qb.from(Order::class.java).where { it.description?.lowercase() == "park" }
+assertEquals("select e0 from Order e0 where lower(e0.description) = 'park'", q.toHql().hql())
+```
+
+| Kotlin | HQL |
+|---|---|
+| `lowercase()`、`uppercase()` | `lower(x)`、`upper(x)` |
+| `trim()` | `trim(x)` |
+| `length` | `length(x)` |
+| `isEmpty()` | `length(x) = 0` |
+| `isNullOrEmpty()` | `x is null or length(x) = 0` |
+| `isBlank()` | `length(trim(x)) = 0` |
+| `isNullOrBlank()` | `x is null or length(trim(x)) = 0` |
+| `equals(s, ignoreCase = true)` | `lower(x) = lower(s)` |
+| `substring(a)`、`substring(a, b)` | `substring(x, a + 1)`、`substring(x, a + 1, b - a)` |
+| `indexOf(s)` | `locate(s, x) - 1` |
+| `replace(a, b)` | `replace(x, a, b)` |
+| `+`、字符串模板 | `concat(...)` |
+
+<!-- region: KotlinStringFunctionTest.kt#trim-length -->
+```kotlin
+val trimmed = qb.from(Order::class.java).where { it.description?.trim() == "Kim" }
+assertEquals("select e0 from Order e0 where trim(e0.description) = 'Kim'", trimmed.toHql().hql())
+
+val longer = qb.from(Order::class.java).where { it.description!!.length > 3 }
+assertEquals("select e0 from Order e0 where length(e0.description) > 3", longer.toHql().hql())
+```
+
+<!-- region: KotlinStringFunctionTest.kt#empty-blank -->
+```kotlin
+val empty = qb.from(Order::class.java).where { it.description!!.isEmpty() }
+assertEquals("select e0 from Order e0 where length(e0.description) = 0", empty.toHql().hql())
+
+// isNullOrEmpty() is inline: a null check and a length check
+val nullOrEmpty = qb.from(Order::class.java).where { it.description.isNullOrEmpty() }
+assertEquals("select e0 from Order e0 where e0.description is null or length(e0.description) = 0", nullOrEmpty.toHql().hql())
+
+val blank = qb.from(Order::class.java).where { it.description!!.isBlank() }
+assertEquals("select e0 from Order e0 where length(trim(e0.description)) = 0", blank.toHql().hql())
+```
+
+<!-- region: KotlinStringFunctionTest.kt#ignore-case -->
+```kotlin
+val name = "Park"
+val q = qb.from(Order::class.java).where { it.description.equals(name, ignoreCase = true) }
+assertEquals("select e0 from Order e0 where lower(e0.description) = lower(:p1)", q.toHql().hql())
+```
+
+Kotlin 从 0 开始计算位置，SQL 从 1 开始。lambdaQL 会把位置平移 1。
+
+<!-- region: KotlinStringFunctionTest.kt#substring-index-replace -->
+```kotlin
+val head = qb.from(Order::class.java).where { it.description!!.substring(0, 3) == "lee" }
+assertEquals("select e0 from Order e0 where substring(e0.description, 1, 3) = 'lee'", head.toHql().hql())
+
+val dash = qb.from(Order::class.java).where { it.description!!.indexOf("-") == 3 }
+assertEquals("select e0 from Order e0 where (locate('-', e0.description) - 1) = 3", dash.toHql().hql())
+
+val replaced = qb.from(Order::class.java).where { it.description!!.replace("-", "_") == "lee_01" }
+assertEquals("select e0 from Order e0 where replace(e0.description, '-', '_') = 'lee_01'", replaced.toHql().hql())
+```
+
+字符串模板和 `+` 会变为 `concat(...)`。非字符串的值用 `str(x)` 转换。
+
+<!-- region: KotlinStringFunctionTest.kt#template -->
+```kotlin
+val prefix = "A-"
+val q = qb.from(Order::class.java).where { "$prefix${it.description}!" == "A-PARK!" }
+assertEquals("select e0 from Order e0 where concat(:p1, e0.description, '!') = 'A-PARK!'", q.toHql().hql())
+
+val labels = qb.from(Order::class.java).where { it.status.toInt() == 2 }.select { it.description + "#" + it.status }
+assertEquals("select concat(e0.description, '#', str(e0.status)) from Order e0 where e0.status = 2", labels.toHql().hql())
+```
+
+只使用捕获值的模板会在 Kotlin 中构建字符串后绑定。
+
+<!-- region: KotlinStringFunctionTest.kt#template-captured -->
+```kotlin
+// only captured values: the text is made in Kotlin and bound
+val a = "lee"
+val b = "01"
+val q = qb.from(Order::class.java).where { "$a-$b" == it.description }
+assertEquals("select e0 from Order e0 where e0.description = :p1", q.toHql().hql())
+```
+
+字符串函数也可以用在 `select`、排序键和 `set` 值中。
+
+<!-- region: KotlinStringFunctionTest.kt#select-sort-set -->
+```kotlin
+val upper = qb.from(Order::class.java).where { it.status.toInt() == 2 }.select { it.description?.uppercase() }
+assertEquals("select upper(e0.description) from Order e0 where e0.status = 2", upper.toHql().hql())
+
+val sorted = qb.from(Order::class.java).orderBy { asc(it.description?.length).asc(it.id) }
+assertEquals("select e0 from Order e0 order by length(e0.description) asc nulls first, e0.id asc", sorted.toHql().hql())
+
+val trim = qb.update(Order::class.java).set { it.description = it.description?.trim() }.all()
+assertEquals("update Order e0 set e0.description = trim(e0.description)", trim.toHql().hql())
+```
+
+结果与 Kotlin 不同的情况：
+
+- 文本为 NULL 时，SQL 函数返回 NULL。该行不满足条件。
+- 模板或 `+` 中含有 NULL 时，Kotlin 得到 `"null"`，SQL 得到 NULL。Oracle 把 NULL 当作空字符串拼接。
+- 在 `equals(s, ignoreCase = true)` 中两侧都为 `null` 时，Kotlin 为 `true`，而在 SQL 中没有匹配的行。
+- `substring` 的范围超过文本长度时，Kotlin 抛出异常，而 SQL 只返回现有的部分。
+- Kotlin 的 `trim()` 和 `isBlank()` 会去掉所有 Unicode 空白字符，而 SQL `trim` 只删除空格。
+- 长度在 Kotlin 中按 UTF-16 单元计算，在数据库中按字符数计算（MySQL、MariaDB、PostgreSQL 以 `character_length` 执行，Oracle 以 `length` 执行）。对表情符号等增补字符，值可能不同。
+- 大小写转换和比较遵循数据库的规则和排序规则。
+- Oracle 把 `''` 存为 NULL，因此在 Oracle 中没有满足 `isEmpty()` 和 `isBlank()` 的行。
+
+在 `where` 中用函数包裹列时，无法使用该列上的普通索引。
+这种情况下 lambdaQL 以 `WARN` 级别记录 `LQL-5001`，在 `SargableMode.STRICT` 下分析失败。
+Oracle 和 PostgreSQL 中存在相同表达式的基于函数的索引（`lower(description)`）时不记录。
+
+示例代码：[`KotlinStringFunctionTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinStringFunctionTest.kt)（`lowercase`、`trim-length`、`empty-blank`、`ignore-case`、`substring-index-replace`、`template`、`template-captured`、`select-sort-set`）。
 
 <a id="39-in-with-a-captured-collection"></a>
 ## 3.9 使用捕获集合的 IN
@@ -619,15 +743,40 @@ assertEquals("select e0 from Order e0 where e0.status in (:p1)", q.toHql().hql()
 | 情况 | 结果 |
 |---|---|
 | 集合是捕获的 `List`、`Set` 或其他 `Collection` | 支持 |
+| 捕获的数组（`Array<Short>`、`IntArray` 等） | 支持 |
 | 集合中有 `null` 元素 | 查询执行时抛出异常 |
 | 空集合 | `in` 为 FALSE，`!in` 为 TRUE（Hibernate 生成 `1=0` / `1=1`） |
 | 1,500 个元素 | 在 H2、MariaDB 和 Oracle 23ai 上用一条语句即可运行（较旧的 Oracle 版本有 1,000 个的限制；未验证） |
 | 集合是实体集合：`item in it.items` | **拒绝**。请使用 `exists()` 子查询（[5. 子查询](05-subquery.md)） |
-| 在 Lambda 表达式内部创建的集合：`it.status in listOf(1, 2)` | **拒绝**。请在外部创建并捕获它 |
+| 在 Lambda 表达式内部创建的集合和数组：`it.cnt in listOf(1, 2)`、`setOf(...)`、`arrayOf(...)` | 支持。与捕获的集合一样，在查询执行时于 Kotlin 中创建并绑定 |
+
+在 Lambda 表达式内部创建的集合也生成与捕获集合相同的 SQL。
+
+<!-- region: KotlinInListTest.kt#in-made-in-lambda -->
+```kotlin
+// a collection made in the lambda is computed in Kotlin and bound like a captured collection
+val list = qb.from(Order::class.java).where { it.cnt in listOf(1, 2) }
+assertEquals("select e0 from Order e0 where e0.cnt in (:p1)", list.toHql().hql())
+
+val notIn = qb.from(Order::class.java).where { it.description !in setOf("a", "b") }
+assertEquals("select e0 from Order e0 where e0.description not in (:p1)", notIn.toHql().hql())
+```
+
+数组也可以像集合一样使用。
+
+<!-- region: KotlinInListTest.kt#in-array -->
+```kotlin
+// an array works like a collection: captured, or made in the lambda
+val captured = qb.from(Order::class.java).where { it.status in codes }
+assertEquals("select e0 from Order e0 where e0.status in (:p1)", captured.toHql().hql())
+
+val made = qb.from(Order::class.java).where { it.description in arrayOf("a", "c") }
+assertEquals("select e0 from Order e0 where e0.description in (:p1)", made.toHql().hql())
+```
 
 Kotlin 还有区间（`it.status in 1..5`）和使用常量的 `when`。见 [3.14](#314-ranges-kotlin-only) 和 [3.15](#315-when-kotlin-only)。
 
-示例代码：[`ManualKotlinWhereTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinWhereTest.kt)（`in-ids`）、[`KotlinSelectTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinSelectTest.kt)（`in`）。
+示例代码：[`ManualKotlinWhereTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinWhereTest.kt)（`in-ids`）、[`KotlinSelectTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinSelectTest.kt)（`in`）、[`KotlinInListTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinInListTest.kt)（`in-made-in-lambda`、`in-array`）。
 
 <a id="310-association-paths"></a>
 ## 3.10 关联路径
@@ -924,12 +1073,10 @@ assertEquals("select e0 from Item e0 where e0.qty > 0 and e0.price > (2.0 * e0.q
 | 局部 `val`/`var`、循环、包含多条语句的代码块 | `{ val x = 1; it.status == x }` | 写成一个表达式 |
 | 一般的 `if (c) x else y` | | 使用 [3.5](#35-and-or-not) 中允许的写法 |
 | 中缀 `and`、`or`、`xor` | `it.isActive and (it.price > 100.0)` | 使用 `&&`、`\|\|` |
-| Lambda 表达式中的字符串模板或 `+`（`LQL-2007`） | `it.description == "A" + it.status` | 在 Lambda 表达式之前构建字符串并捕获 |
-| 在 Lambda 表达式中创建的集合 | `it.status in listOf(1, 2)` | 在外部创建并捕获 |
 | Lambda 表达式中的 Lambda 表达式 | `ids.any { id -> id == it.id }` | 使用 `in`（[3.9](#39-in-with-a-captured-collection)）或子查询 |
-| Kotlin 字符串函数和其他标准库函数（`LQL-3008`）。支持 `startsWith`、`endsWith`、`contains`（[3.8](#38-strings)） | `it.description?.trim()`、`isBlank()`、`lowercase()` | 直接比较 |
+| 没有同等含义 SQL 函数的字符串函数和其他标准库函数（`LQL-3008`）。支持的函数见 [3.8.1](#381-string-functions) | `it.description!!.padStart(5)`、`split(",")` | 直接比较 |
 | 编译为 `switch` 的 `when`（`LQL-2010`） | `when (it.status.toInt()) { 1, 2 -> true; else -> false }` | 用 `\|\|` 连接的比较（[3.15](#315-when-kotlin-only)） |
-| 需要区间对象的区间（`LQL-3008`） | `it.customer?.grade in 1..5`、`LocalDateTime` 区间 | 写成两个比较（[3.14](#314-ranges-kotlin-only)） |
+| 可空主体的区间（`LQL-3008`） | `it.customer?.grade in 1..5` | 写成两个比较（[3.14](#314-ranges-kotlin-only)） |
 | 自己写的非 inline 扩展函数 | `it.isOpen()` | 改为 `inline fun`，或直接写出条件 |
 | 实体上的其他方法 | `it.calcSomething()` | 只使用属性 |
 | 实体集合路径 | `it.items.size > 0` | `exists()` 子查询 |
@@ -985,31 +1132,56 @@ assertEquals("select e0 from Order e0 where e0.description >= 'a' and e0.descrip
 | `a..b`、`a until b`、`a..<b`（主体为 `Int`、`Double`、`String`） | 是。两个比较 |
 | `!in` | 是。反转比较并用 `or` 连接 |
 | 捕获值作边界（`lo..hi`） | 是。绑定参数 |
-| 可空主体（`Int?`）、`LocalDate`·`LocalDateTime` 区间 | 否（`LQL-3008`） |
+| 日期·时间及其他 `Comparable` 的区间（`LocalDate`、`LocalDateTime`、`BigDecimal`）、捕获的区间（`val period = from..to`） | 是。两个比较 |
+| 可空主体（`Int?`） | 否（`LQL-3008`） |
 | `downTo`、`step` | 是。展开值并以 `in (:p1)` 绑定 |
 
 **可能为 NULL 的主体。** Java 实体的 `Integer` 属性（`cnt`）是平台类型，编译器把它编译为两个比较。lambdaQL **不会**添加 null 守卫，因此 `cnt` 为 NULL 的行不会被返回（SQL 语义）。
-通过 `?.` 得到的 `Int?` 主体和日期区间会被编译为区间对象，因此会被拒绝。请写成两个比较。
+通过 `?.` 得到的 `Int?` 主体会被编译为区间对象，因此会被拒绝。请写成两个比较。
 
 <!-- region: ManualKotlinWhereTest.kt#range-rejected -->
 ```kotlin
-// a range object is not translated: a nullable subject, or a range of dates
+// a range of a nullable subject is a range object: not translated
 val nullable = assertThrows<LambdaQLException> {
     qb.from(Order::class.java).where { it.customer?.grade in 1..5 }.toHql()
 }
 assertTrue(nullable.message!!.startsWith("[LQL-3008]"))
 
-val dates = assertThrows<LambdaQLException> {
-    qb.from(Order::class.java).where { it.updateAt in from..to }.toHql()
-}
-assertTrue(dates.message!!.startsWith("[LQL-3008]"))
-
 // write the two comparisons instead
-val q = qb.from(Order::class.java).where { it.updateAt >= from && it.updateAt <= to }
-assertEquals("select e0 from Order e0 where e0.updateAt >= :p1 and e0.updateAt <= :p2", q.toHql().hql())
+val q = qb.from(Order::class.java).where { it.customer?.grade != null && it.customer!!.grade!! >= 1 && it.customer!!.grade!! <= 5 }
+assertEquals("select e0 from Order e0 join e0.customer j1 where j1.grade is not null and j1.grade >= 1 and j1.grade <= 5", q.toHql().hql())
 ```
 
-示例代码：[`ManualKotlinWhereTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinWhereTest.kt)（`ranges`、`range-rejected`）。
+**日期和时间的区间。** `LocalDate`、`LocalDateTime` 等的区间也会变为两个比较。`..<` 不包含终点。
+捕获的区间在查询执行时读取两端并绑定。
+
+<!-- region: KotlinTimeCompareTest.kt#range -->
+```kotlin
+// a range of dates: two comparisons; ..< leaves out the end
+val closed = qb.from(Order::class.java).where { it.updateAt in from..to }
+assertEquals("select e0 from Order e0 where :p1 <= e0.updateAt and e0.updateAt <= :p2", closed.toHql().hql())
+
+val halfOpen = qb.from(Order::class.java).where { it.updateAt in from..<to }
+assertEquals("select e0 from Order e0 where :p1 <= e0.updateAt and e0.updateAt < :p2", halfOpen.toHql().hql())
+
+// a captured range: its ends are read when the query runs
+val period = from..to
+val captured = qb.from(Order::class.java).where { it.updateAt in period }
+assertEquals("select e0 from Order e0 where :p1 <= e0.updateAt and e0.updateAt <= :p2", captured.toHql().hql())
+```
+
+时间区间建议使用不含终点的 `from..<to`。用 `from..to` 选取一天或一个月时，终点时刻的小数秒部分可能被漏掉。
+
+如果需要 `it.updateAt.isBetween(from, to)` 这样的扩展函数，请自己编写为 `inline`。`inline` 函数的函数体会作为 Lambda 表达式的一部分被读取。
+
+<!-- region: KotlinTimeCompareTest.kt#own-extension -->
+```kotlin
+// your own inline extension: its body is read as part of the lambda (the compiler writes two compareTo calls)
+val own = qb.from(Order::class.java).where { it.updateAt.isBetween(from, to) }
+assertEquals("select e0 from Order e0 where e0.updateAt >= :p1 and e0.updateAt <= :p2", own.toHql().hql())
+```
+
+示例代码：[`ManualKotlinWhereTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinWhereTest.kt)（`ranges`、`range-rejected`）、[`KotlinTimeCompareTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinTimeCompareTest.kt)（`range`、`own-extension`）。
 
 <a id="315-when-kotlin-only"></a>
 ## 3.15 `when`（仅限 Kotlin）

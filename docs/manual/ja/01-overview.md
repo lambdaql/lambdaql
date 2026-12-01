@@ -1,9 +1,6 @@
 <a id="1-overview"></a>
 # 1. 概要
 
-> [!IMPORTANT]
-> このページは韓国語版のマニュアルより古い内容です。最新のルールは[韓国語のページ](../ko/01-overview.md)を参照してください。
-
 [マニュアルのホーム](README.md) | トラック: [Java](java/README.md) | [Kotlin](kotlin/README.md) | 次: 2. はじめよう（[Java](java/02-getting-started.md) | [Kotlin](kotlin/02-getting-started.md)）
 
 このページは両方の言語向けです。コードは **Java** と **Kotlin** のセクションに分けて載せています。
@@ -240,7 +237,7 @@ lambdaQL はインデックスを使える（「SARGable」な）SQL を作り�
 
 Java と Kotlin は同じ解析エンジンを使います。そのため、同じ意味の Kotlin のラムダ式と Java のラムダ式は同じ HQL を作ります。
 たとえば Java の `o.getPrice() > 100` と Kotlin の `it.price > 100.0` は、どちらも `e0.price > 100.0` になります。
-ただし、すべての構文をクエリに変換できるわけではありません。ループ、`switch` と Kotlin の対象付き `when (x)`、カラムに対するほとんどの文字列関数（`trim()` など）のような構文を使うと、lambdaQL はクエリを実行する前にエラーを出します。
+ただし、すべての構文をクエリに変換できるわけではありません。ループ、`switch` と Kotlin の対象付き `when (x)`、同じ意味の SQL 関数がない文字列関数（`strip()` など）のような構文を使うと、lambdaQL はクエリを実行する前にエラーを出します。
 言語ごとの違いは 9 章（[Java の注意点](java/09-java-notes.md) | [Kotlin の注意点](kotlin/09-kotlin-notes.md)）を参照してください。
 
 <a id="fail-loudly"></a>

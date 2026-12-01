@@ -215,7 +215,7 @@ persistence unit마다 `SargablePolicy.register(emf, SargableMode.STRICT)`로 �
 | R18 | 범위 `in a..b`, `until`, `..<`, `!in` | `a <= x and x < b + 1`(상수), `:p1 <= x and x <= :p2`(캡처 값, 날짜·시간 범위, 캡처한 범위), `a > x or x >= b + 1`(`!in`). 자동 null 가드 없음. nullable 대상은 거부 |
 | R19 | 컬렉션 `x in c`, `x !in c`(캡처한 `c`) | `x in (:p)`, `x not in (:p)`(SQL 의미). null 요소: 오류. 빈 컬렉션: FALSE / TRUE |
 | R20 | `true`/`false`로 끝나는 분기를 가진 대상 없는 `when { }` | 조건의 `OR`. 대상이 있는 `when (subject)`는 거부(`LQL-2010`) |
-| R21 | Kotlin 문자열 함수 | `startsWith`, `endsWith`, `contains`(`ignoreCase` 포함)는 `like`. `lowercase`, `trim`, `length`, `substring`, `indexOf`, `replace`, 템플릿은 HQL 표준 함수(위치는 1씩 옮김). `isEmpty`, `isNullOrEmpty`, `isBlank`, `equals(ignoreCase = true)`는 조건. `equals(text)`는 `==`와 같음 |
+| R21 | Kotlin 문자열 함수 | `startsWith`, `endsWith`, `contains`(`ignoreCase` 포함)는 `like`. `lowercase`, `trim`, `length`, `substring`, `indexOf`, `replace`, 템플릿은 HQL 표준 함수(위치는 1씩 옮김). `isEmpty`, `isNullOrEmpty`, `isBlank`, `isNullOrBlank`, `equals(ignoreCase = true)`는 조건. `equals(text)`는 `==`와 같음 |
 | R22 | Kotlin 호스트 값(캡처한 `var`, private 속성, `companion` 값) | 실행할 때마다 읽음. 쓰기는 거부됨 |
 | R23 | 속성 참조 `Order::price` | 조건에서는 거부(`LQL-1009`). 람다 표현식 `{ it.price }`를 사용하십시오 |
 | R24 | 연관 경로(`it.customer?.name`, `it.customer!!.name`, Java 엔티티의 `it.customer.name`) | 컬럼. to-one 연관: where, order by, select가 함께 사용하는 별칭. `where`에서는 연관이 없는 행이 조건에 맞을 수 있으면 `left join`, 맞을 수 없으면 inner join(`!!`나 표시 없이 지난 비교는 연관이 있는 행에서만 참, `?.`와 `!!`를 섞어 써도 됨), order by나 select에만 쓰면 `left join`(필수 연관 `optional = false`는 inner join, A4). 임베디드: 같은 테이블. 대상의 `@Id`로 끝나거나 연관을 `null`과 비교: 외래 키 컬럼, 조인 없음. 컬렉션: 오류 |

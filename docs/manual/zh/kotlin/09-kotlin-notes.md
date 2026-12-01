@@ -1,9 +1,6 @@
 <a id="9-kotlin-notes"></a>
 # 9. Kotlin 说明
 
-> [!IMPORTANT]
-> 本页比韩文手册旧。最新规则请参见[韩文页面](../../ko/kotlin/09-kotlin-notes.md)。
-
 [Kotlin 路线](README.md) | [手册首页](../README.md) | 上一章：[8. 存储过程与数据库函数](08-procedures-functions.md) | 下一章：[10. 规则与限制](10-rules-and-limits.md) | [本页的 Java 版本：9. Java 说明](../java/09-java-notes.md)
 
 公共页面：[1. 概述](../01-overview.md) · [11. 错误与语言](../11-errors-and-languages.md)
@@ -402,15 +399,17 @@ lambdaQL 不添加保护。NULL 主体既不会被 `in` 返回，**也**不会�
 ## 9.7 字符串
 
 实体值上的 `startsWith`、`endsWith`、`contains`（包括 `ignoreCase`）变为 `like`（[3.8](03-where.md#38-strings)）。
-其他字符串函数会在 lambdaQL 读取 Lambda 表达式时以 `TranslationException`（`LQL-3008`）拒绝。`lowercase`、`length`、`isNullOrEmpty`、`isBlank`、`equals(s, ignoreCase = true)` 都属于这一类。
-条件请写成直接比较值的形式。
+`lowercase`、`trim`、`length`、`isNullOrEmpty`、`isBlank`、`equals(s, ignoreCase = true)`、`substring`、字符串模板会变为 SQL 函数（[3.8.1](03-where.md#381-string-functions)）。
+没有同等含义 SQL 函数的函数（`padStart`、`split` 等）会在 lambdaQL 读取 Lambda 表达式时以 `TranslationException`（`LQL-3008`）拒绝。
 
 | Kotlin | lambdaQL |
 |---|---|
 | `it.description.equals(text)` | 与 `==` 相同：`e0.description = :p1` |
 | `(it.description ?: "") == "x"` | `coalesce(e0.description, '') = 'x'`（[9.5](#-elvis)） |
-| 上述字符串函数 | 拒绝（`LQL-3008`） |
-| 字符串拼接和模板（`"${it.description}-x"`、`"$a-$b" == it.description`、`it.description + "x"`） | 拒绝（`LQL-2007`）。只用捕获值的模板也会被拒绝，因此请在 Lambda 表达式外部构建字符串再捕获 |
+| `it.description?.lowercase() == "x"` | `lower(e0.description) = 'x'` |
+| 字符串拼接和模板（`"${it.description}-x"`、`it.description + "x"`） | `concat(e0.description, '-x')` |
+| 只用捕获值的模板（`"$a-$b" == it.description`） | 在 Kotlin 中构建字符串后绑定：`e0.description = :p1` |
+| `padStart`、`split` 等函数 | 拒绝（`LQL-3008`） |
 
 <a id="98-captured-values"></a>
 ## 9.8 捕获值
@@ -529,7 +528,7 @@ assertEquals("select e0 from Order e0 where e0.status = 1", inline.toHql().hql()
 | `BigDecimal` 的 `/` | 支持（Kotlin 使用 `divide(x, HALF_EVEN)`）。结果的标度遵循数据库。其他 `divide` 形式会被拒绝 |
 | `in a..b`、`until`、`..<` | 支持（[9.6](#96-in-ranges-and-when)） |
 | `x in list`、`x !in list` | 支持（[9.6](#96-in-ranges-and-when)） |
-| 字符串 `+`、字符串模板 | **拒绝**（`LQL-2007`）。注意：对于 NULL，Kotlin 给出 `"null"`，SQL 给出 NULL |
+| 字符串 `+`、字符串模板 | 支持，输出为 `concat(...)`（[3.8.1](03-where.md#381-string-functions)）。注意：对于 NULL，Kotlin 给出 `"null"`，SQL 给出 NULL |
 | 布尔中缀函数 `and`、`or`、`xor` | **拒绝**（`LQL-2013`）。请使用 `&&` 和 `\|\|`（它们会短路求值，`and`/`or` 不会） |
 | 捕获数组上的 `arr[0]` | 视为捕获值，或给出明确的错误 |
 | 实体路径上的 `it.tags["k"]`、`it.lines[0]` | **拒绝** |
@@ -682,8 +681,8 @@ KC1 到 KC5 在加载 Lambda 表达式时就会被发现。在这些情况下 la
 | KC5 | `object : ...`（对象表达式），不是 `Serializable` 的函数式接口 | 不是可序列化的 Lambda 表达式 | Lambda 字面量 |
 | KC6 | `takeIf`，一般的布尔 `if (a) x else y` | 不支持（`LQL-2021`）。选择值的 `if`/`when` 受支持（只用捕获值时是绑定参数，用到实体值时是 `case when`） | `&&` / `\|\|` |
 | KC7 | *（已被 D25 移除）* | – | – |
-| KC8 | 在 Lambda 表达式中使用 `in listOf(1, 2, 3)` 或 `setOf(...)` | 在 Lambda 表达式中创建的集合 | 在外部写 `val ids = listOf(1, 2, 3)`，然后写 `it.id in ids` |
-| KC9 | `isBlank()`、`isNullOrBlank()` | Unicode 空白字符没有可移植的 SQL 写法 | 直接比较 |
+| KC8 | *（已被 D76 移除）* | – | – |
+| KC9 | *（已被 D74 移除）* | – | – |
 | KC10 | *（已被 D21 移除）* | – | – |
 | KC11 | 自己定义的非 inline 扩展函数或扩展属性，实体的 `operator` 函数 | lambdaQL 看不到调用的内部 | 改为 `inline fun`，或直接写出条件 |
 | KC12 | 对捕获的变量使用 `n++` | Lambda 表达式写入了一个变量 | 在 Lambda 表达式外部计算该值 |
@@ -691,10 +690,10 @@ KC1 到 KC5 在加载 Lambda 表达式时就会被发现。在这些情况下 la
 | KC14 | `isNaN()` | 不支持 | 不要存储 NaN。见 [10.5](10-rules-and-limits.md#105-kotlin-and-sql-differences) |
 | KC15 | `@JvmField` 实体属性 | 是字段访问，而不是 getter | 普通的 `var` / `val` |
 | KC16 | 被改名（mangled）的 getter 名：`internal` 属性、`value class`、`@get:JvmName` | getter 无法映射到 JPA 属性 | 公开的普通属性 |
-| KC17 | 字符串模板中的实体值 | 不支持字符串拼接（`LQL-2007`） | 分别比较各列 |
+| KC17 | 没有同等含义 SQL 函数的字符串函数（`padStart`、`split`、`matches`） | 不支持（`LQL-3008`） | 用支持的函数（[3.8.1](03-where.md#381-string-functions)）编写条件 |
 | KC18 | Java 合成属性引用 `JOrder::price` | Kotlin 编译错误 | Lambda 表达式 `{ it.price }` |
 | KC19 | `Order::price.getter` 及其他 `kotlin-reflect` API | 不使用 `kotlin-reflect` | Lambda 表达式 `{ it.price }` |
-| KC20 | 列上的其他标准库函数（`coerceAtLeast`、`trim`、`toLocalDate`、...） | 不在允许列表中（`LQL-3008`） | 使用 `@SqlFunction` 的数据库函数 |
+| KC20 | 列上的其他标准库函数（`coerceAtLeast`、`toLocalDate`、...） | 不在允许列表中（`LQL-3008`） | 使用 `@SqlFunction` 的数据库函数 |
 | KC21 | 把布尔 elvis 用作值或排序键（`{ it.vip ?: false }`） | 布尔值上的 `coalesce` 在 Oracle 上会失败（ORA-00932） | 指定 NULL 的位置并按 `{ it.vip }` 排序。在条件中 `it.vip ?: false` 没有问题 |
 
 <a id="915-where-lambdaql-differs-from-running-kotlin-code"></a>

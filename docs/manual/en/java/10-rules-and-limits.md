@@ -1,9 +1,6 @@
 <a id="10-rules-and-limits-java"></a>
 # 10. Rules and limits (Java)
 
-> [!IMPORTANT]
-> This page is older than the Korean manual. See the [Korean page](../../ko/java/10-rules-and-limits.md) for the latest rules.
-
 [Java track](README.md) | [Manual home](../README.md) | Previous: [9. Java notes](09-java-notes.md) | Next: [11. Errors and languages](../11-errors-and-languages.md) | [Kotlin version of this page](../kotlin/10-rules-and-limits.md)
 
 Common pages: [1. Overview](../01-overview.md) · [11. Errors and languages](../11-errors-and-languages.md)
@@ -210,7 +207,8 @@ A short form of the rule table in the design (section 3.6).
 
 Other rules:
 
-- `x.compareTo(y) > 0`, `isBefore` and `isAfter` become `x > y` and so on.
+- `x.compareTo(y) > 0`, `isBefore`, `isAfter` and `isEqual` become `x > y` and so on.
+- `String` methods on entity values become HQL standard functions: `toLowerCase()` becomes `lower(x)`, `substring(a, b)` becomes `substring(x, a + 1, b - a)`, and `+` becomes `concat(...)` ([3.8.1](03-where.md#381-string-functions)).
 - Constants written directly in the lambda expression (including compile-time `static final` constants) are literals: `o.getPrice() > 100` is `e0.price > 100.0`, and `"O'Brien"` is `'O''Brien'`. Captured values and computed values (`new BigDecimal("1.5")`) are bind parameters. Exception: a decimal captured value compared with an integer column is a decimal literal (`2.5BD`).
 - javac sometimes moves `!` (De Morgan, double negation). The result does not change.
   lambdaQL keeps each condition exactly once and does not "simplify" the logic.
@@ -253,7 +251,8 @@ More differences:
 | `BigDecimal` division and function results | Java scale rules | The database sets the scale (for example, for function results H2 gives 1, MariaDB and Oracle give 0) | Documented |
 | Unicode case-insensitivity (`ſ`, `İ`) | Java rules | Database collation | Follows the database |
 | String length | UTF-16 units | H2 uses UTF-16 units, MariaDB uses code points | Documented |
-| String concatenation with NULL | The text `"null"` | NULL (Oracle: `NULL \|\| 'x'` is `'x'`) | String concatenation in a lambda expression is rejected (`LQL-2007`) |
+| String concatenation with NULL | The text `"null"` | NULL (Oracle: `NULL \|\| 'x'` is `'x'`) | Follows the database. Joining only captured values is computed in Java |
+| String positions | Counted from 0. `indexOf` gives -1 when not found | Counted from 1. `locate` gives 0 when not found | Positions are moved by 1 (`substring(x, a + 1)`, `locate(s, x) - 1`) |
 | `LocalDateTime.now()` in a lambda expression | App time | – | Bound as **app time**. Database time (`current_timestamp`) is not supported |
 | Equal elements of a `Set` | Decided by `equals` / `hashCode` | Rows are told apart by the primary key | If the Set is smaller than the number of rows, `toSet()` and `findSet()` throw `IllegalStateException` (when the entity's `equals` / `hashCode` treats different rows as equal, or the `@Id` is not unique, for example a view). Use `toList()` |
 
@@ -359,12 +358,10 @@ For most forms in this list, lambdaQL throws a clear error.
 | A size comparison of value objects (`@Embedded`), a comparison with another type (`LQL-3012`) | Compare the fields. Equality comparison with the same type (`equals`, `==`, `!=`, `null`) is supported |
 | Collection paths (`c.getOrders()...`, `@OneToMany`, `@ManyToMany`, `LQL-3010`) | An `exists()` subquery or a join |
 | `c.getOrders().contains(x)` | An `exists()` subquery |
-| A collection built inside the lambda expression (`List.of(1, 2)`) | Build it outside and capture it. (`groupBy` keys are the exception) |
 | `null` elements in a captured collection | Remove the nulls. If you want NULL rows, add `\|\| x == null` |
 | Captured `NaN` / `Infinity` | Check the value before the query |
 | `isNaN()` | – |
 | Other method calls on entity values (`o.items(...)`, your own methods) | Write the condition with columns |
-| String concatenation (`o.getDescription() + "_x"`, also `"A" + code`) | Build the string outside the lambda expression (`LQL-2007`) |
 | Streams and other lambda expressions inside the lambda expression | `contains` on a captured collection, or a subquery |
 
 <a id="functions-and-strings"></a>
@@ -372,7 +369,7 @@ For most forms in this list, lambdaQL throws a clear error.
 
 | Not supported | Write this instead |
 |---|---|
-| Java `String` methods on entity values (`trim`, `toUpperCase` and others, `LQL-3008`). `startsWith`, `endsWith` and `contains` are supported as `like` | – |
+| Java `String` methods that have no SQL function of the same meaning (`strip`, `matches`, `charAt` and others, `LQL-3008`). For the supported methods, see [3.8.1](03-where.md#381-string-functions) | – |
 | Date functions (`YEAR(col) == 2024`) | A range: `o.getUpdateAt() >= from && o.getUpdateAt() < to` |
 | `@SqlFunction` that returns a generic type (`<X> X nvl(X, X)`), an entity, a collection or `void` | One of: `Double`, `Integer`, `Long`, `BigDecimal`, `String`, `LocalDate`, `LocalDateTime`, `Boolean` |
 | `@SqlFunction` with the same name as a Hibernate built-in function (`COALESCE`, `ROUND`, `SYSDATE`, ...) | Use a prefix or a schema name (`PUBLIC.SQ_FN`) |
@@ -421,12 +418,10 @@ For most forms in this list, lambdaQL throws a clear error.
 | `update` / `delete` without `where` | Add `.all()` |
 | Reading a column after setting it in the same statement | Use the old value on purpose, or run two updates |
 | Setting the same column twice | One assignment |
-| Conditional values (`c ? a : b`, the toggle `!o.isActive()`) | Use two updates with different `where` |
 | An `if` in a `set` lambda expression that chooses which column to set | Call `set()` many times |
 | Setting a property of an association that is not its `@Id` (`o.getCustomer().setName(x)`) | Update `Customer` directly |
 | Putting `null` into a required column (`@Id`, `nullable = false`, primitive) | – |
 | Writing the `@Version` property directly | lambdaQL uses `update versioned` instead |
-| String concatenation in values | – |
 | Explicit joins in update or delete | Will not be added. Use association paths or `sub` |
 | `insert ... select` with explicit joins | Use many-to-one paths |
 | `onConflict(...).ignore()` that is atomic for concurrent inserts | Handle the duplicate key error (`ignore()` uses `not exists`. See [7.6](07-6-upsert.md)) |

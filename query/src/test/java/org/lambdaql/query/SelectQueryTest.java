@@ -41,34 +41,38 @@ class SelectQueryTest {
     void seed() {
         qb = new QueryBuilder(emf);
         EntityManager em = emf.createEntityManager();
-        em.getTransaction().begin();
-        em.createQuery("delete from Order").executeUpdate();
-        em.createQuery("delete from Customer").executeUpdate();
-        Customer kim = new Customer(1, "Kim", null);
-        Customer noName = new Customer(2, null, null);
-        em.persist(kim);
-        em.persist(noName);
-        Object[][] rows = {
-                // price, status, active, description, kind, customer
-                {50.0, 1, true, "a", Order.Kind.NORMAL, kim},
-                {150.0, 1, true, "b", Order.Kind.RUSH, kim},
-                {250.0, 2, false, null, Order.Kind.NORMAL, noName},
-                {120.0, 1, false, "O'Brien", null, null},
-                {80.0, 3, true, "x", Order.Kind.RUSH, kim},
-        };
-        for (Object[] r : rows) {
-            Order o = new Order();
-            o.setPrice((Double) r[0]);
-            o.setStatus(((Integer) r[1]).shortValue());
-            o.setActive((Boolean) r[2]);
-            o.setDescription((String) r[3]);
-            o.setKind((Order.Kind) r[4]);
-            o.setCustomer((Customer) r[5]);
-            em.persist(o);
+        try {
+            em.getTransaction().begin();
+            em.createQuery("delete from Order").executeUpdate();
+            em.createQuery("delete from Customer").executeUpdate();
+            Customer kim = new Customer(1, "Kim", null);
+            Customer noName = new Customer(2, null, null);
+            em.persist(kim);
+            em.persist(noName);
+            Object[][] rows = {
+                    // price, status, active, description, kind, customer
+                    {50.0, 1, true, "a", Order.Kind.NORMAL, kim},
+                    {150.0, 1, true, "b", Order.Kind.RUSH, kim},
+                    {250.0, 2, false, null, Order.Kind.NORMAL, noName},
+                    {120.0, 1, false, "O'Brien", null, null},
+                    {80.0, 3, true, "x", Order.Kind.RUSH, kim},
+            };
+            for (Object[] r : rows) {
+                Order o = new Order();
+                o.setPrice((Double) r[0]);
+                o.setStatus(((Integer) r[1]).shortValue());
+                o.setActive((Boolean) r[2]);
+                o.setDescription((String) r[3]);
+                o.setKind((Order.Kind) r[4]);
+                o.setCustomer((Customer) r[5]);
+                em.persist(o);
+            }
+            em.getTransaction().commit();
+            all = em.createQuery("select o from Order o left join fetch o.customer", Order.class).getResultList();
+        } finally {
+            if (em.getTransaction().isActive()) em.getTransaction().rollback();
+            em.close();
         }
-        em.getTransaction().commit();
-        all = em.createQuery("select o from Order o left join fetch o.customer", Order.class).getResultList();
-        em.close();
     }
 
     private List<Long> ids(List<Order> orders) {

@@ -50,40 +50,44 @@ class JoinQueryTest {
         qb = new QueryBuilder(emf);
         items.clear();
         EntityManager em = emf.createEntityManager();
-        em.getTransaction().begin();
-        for (String e : List.of("Item", "Order", "Customer")) em.createQuery("delete from " + e).executeUpdate();
-        Customer kim = new Customer(1, "Kim", null);
-        kim.setGrade(5);
-        Customer lee = new Customer(2, "Lee", null);
-        lee.setGrade(2);
-        Customer park = new Customer(3, "Park", null);
-        em.persist(kim);
-        em.persist(lee);
-        em.persist(park);
-        Object[][] rows = {{50.0, kim}, {150.0, kim}, {250.0, lee}, {120.0, null}};
-        List<Order> saved = new ArrayList<>();
-        for (Object[] r : rows) {
-            Order o = new Order();
-            o.setStatus((short) 1);
-            o.setPrice((Double) r[0]);
-            o.setActive(true);
-            o.setCustomer((Customer) r[1]);
-            em.persist(o);
-            saved.add(o);
+        try {
+            em.getTransaction().begin();
+            for (String e : List.of("Item", "Order", "Customer")) em.createQuery("delete from " + e).executeUpdate();
+            Customer kim = new Customer(1, "Kim", null);
+            kim.setGrade(5);
+            Customer lee = new Customer(2, "Lee", null);
+            lee.setGrade(2);
+            Customer park = new Customer(3, "Park", null);
+            em.persist(kim);
+            em.persist(lee);
+            em.persist(park);
+            Object[][] rows = {{50.0, kim}, {150.0, kim}, {250.0, lee}, {120.0, null}};
+            List<Order> saved = new ArrayList<>();
+            for (Object[] r : rows) {
+                Order o = new Order();
+                o.setStatus((short) 1);
+                o.setPrice((Double) r[0]);
+                o.setActive(true);
+                o.setCustomer((Customer) r[1]);
+                em.persist(o);
+                saved.add(o);
+            }
+            int[][] its = {{0, 5}, {0, 20}, {1, 15}, {2, 1}};
+            for (int[] r : its) {
+                Item i = new Item();
+                i.setOrder(saved.get(r[0]));
+                i.setQty(r[1]);
+                i.setPrice(1.0);
+                em.persist(i);
+                items.add(new long[]{saved.get(r[0]).getId(), r[1]});
+            }
+            em.getTransaction().commit();
+            orders = em.createQuery("select o from Order o left join fetch o.customer", Order.class).getResultList();
+            customers = em.createQuery("select c from Customer c", Customer.class).getResultList();
+        } finally {
+            if (em.getTransaction().isActive()) em.getTransaction().rollback();
+            em.close();
         }
-        int[][] its = {{0, 5}, {0, 20}, {1, 15}, {2, 1}};
-        for (int[] r : its) {
-            Item i = new Item();
-            i.setOrder(saved.get(r[0]));
-            i.setQty(r[1]);
-            i.setPrice(1.0);
-            em.persist(i);
-            items.add(new long[]{saved.get(r[0]).getId(), r[1]});
-        }
-        em.getTransaction().commit();
-        orders = em.createQuery("select o from Order o left join fetch o.customer", Order.class).getResultList();
-        customers = em.createQuery("select c from Customer c", Customer.class).getResultList();
-        em.close();
     }
 
     private static List<Long> ids(List<Order> list) {

@@ -27,17 +27,21 @@ class KotlinInListTest {
     fun seed() {
         qb = QueryBuilder(emf)
         val em = emf.createEntityManager()
-        em.transaction.begin()
-        for (e in listOf("Item", "Order", "Customer", "Archive", "VOrder", "IdOrder")) em.createQuery("delete from $e").executeUpdate()
-        for ((i, text) in listOf("a", "b", "c", null).withIndex()) {
-            em.persist(Order().apply {
-                description = text
-                cnt = i + 1
-                status = (i + 1).toShort()
-            })
+        try {
+            em.transaction.begin()
+            for (e in listOf("Item", "Order", "Customer", "Archive", "VOrder", "IdOrder")) em.createQuery("delete from $e").executeUpdate()
+            for ((i, text) in listOf("a", "b", "c", null).withIndex()) {
+                em.persist(Order().apply {
+                    description = text
+                    cnt = i + 1
+                    status = (i + 1).toShort()
+                })
+            }
+            em.transaction.commit()
+        } finally {
+            if (em.transaction.isActive) em.transaction.rollback()
+            em.close()
         }
-        em.transaction.commit()
-        em.close()
     }
 
     private fun kotlinIds(test: (Order) -> Boolean): List<Long?> {

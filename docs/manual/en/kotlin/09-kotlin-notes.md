@@ -1,9 +1,6 @@
 <a id="9-kotlin-notes"></a>
 # 9. Kotlin notes
 
-> [!IMPORTANT]
-> This page is older than the Korean manual. See the [Korean page](../../ko/kotlin/09-kotlin-notes.md) for the latest rules.
-
 [Kotlin track](README.md) | [Manual home](../README.md) | Previous: [8. Procedures and DB functions](08-procedures-functions.md) | Next: [10. Rules and limits](10-rules-and-limits.md) | [Java version of this page: 9. Java notes](../java/09-java-notes.md)
 
 Common pages: [1. Overview](../01-overview.md) · [11. Errors and languages](../11-errors-and-languages.md)
@@ -402,15 +399,17 @@ Example code: [`ManualKotlinNotesTest.kt`](https://github.com/lambdaql/lambdaql/
 ## 9.7 Strings
 
 `startsWith`, `endsWith` and `contains` (also with `ignoreCase`) on entity values become `like` ([3.8](03-where.md#38-strings)).
-lambdaQL rejects other string functions with `TranslationException` (`LQL-3008`) when it reads the lambda. This covers `lowercase`, `length`, `isNullOrEmpty`, `isBlank` and `equals(s, ignoreCase = true)`.
-Write the condition so that it compares the values directly.
+`lowercase`, `trim`, `length`, `isNullOrEmpty`, `isBlank`, `equals(s, ignoreCase = true)`, `substring` and string templates become SQL functions ([3.8.1](03-where.md#381-string-functions)).
+lambdaQL rejects functions that have no SQL function of the same meaning (`padStart`, `split` and others) with `TranslationException` (`LQL-3008`) when it reads the lambda.
 
 | Kotlin | lambdaQL |
 |---|---|
 | `it.description.equals(text)` | Same as `==`: `e0.description = :p1` |
 | `(it.description ?: "") == "x"` | `coalesce(e0.description, '') = 'x'` ([9.5](#-elvis)) |
-| The string functions above | Rejected (`LQL-3008`) |
-| String concatenation and templates (`"${it.description}-x"`, `"$a-$b" == it.description`, `it.description + "x"`) | Rejected (`LQL-2007`). A template that uses only captured values is also rejected, so build the string outside the lambda and capture it |
+| `it.description?.lowercase() == "x"` | `lower(e0.description) = 'x'` |
+| String concatenation and templates (`"${it.description}-x"`, `it.description + "x"`) | `concat(e0.description, '-x')` |
+| A template that uses only captured values (`"$a-$b" == it.description`) | The string is built in Kotlin and bound: `e0.description = :p1` |
+| Functions such as `padStart` and `split` | Rejected (`LQL-3008`) |
 
 <a id="98-captured-values"></a>
 ## 9.8 Captured values
@@ -529,7 +528,7 @@ This table comes from compiler checks of 126 operator forms (kotlinc 2.3.21, sec
 | `BigDecimal` `/` | Supported (Kotlin uses `divide(x, HALF_EVEN)`). The result scale follows the DB. Other `divide` forms are rejected |
 | `in a..b`, `until`, `..<` | Supported ([9.6](#96-in-ranges-and-when)) |
 | `x in list`, `x !in list` | Supported ([9.6](#96-in-ranges-and-when)) |
-| String `+`, string templates | **Rejected** (`LQL-2007`). Note: for NULL, Kotlin gives `"null"`, and SQL gives NULL |
+| String `+`, string templates | Supported, written as `concat(...)` ([3.8.1](03-where.md#381-string-functions)). Note: for NULL, Kotlin gives `"null"`, and SQL gives NULL |
 | Boolean infix functions `and`, `or`, `xor` | **Rejected** (`LQL-2013`). Use `&&` and `\|\|` (they short-circuit, `and`/`or` do not) |
 | `arr[0]` on a captured array | Treated as a captured value, or a clear error |
 | `it.tags["k"]`, `it.lines[0]` on entity paths | **Rejected** |
@@ -682,8 +681,8 @@ KC1 to KC5 are found when the lambda is loaded. In this case lambdaQL stops at o
 | KC5 | `object : ...` (object expression), a functional interface that is not `Serializable` | Not a serializable lambda | A lambda literal |
 | KC6 | `takeIf`, a general boolean `if (a) x else y` | Not supported (`LQL-2021`). An `if`/`when` that picks a value is supported (a bind parameter if it uses only captured values, `case when` if it uses entity values) | `&&` / `\|\|` |
 | KC7 | *(removed by D25)* | – | – |
-| KC8 | `in listOf(1, 2, 3)` or `setOf(...)` inside a lambda | A collection built inside the lambda | `val ids = listOf(1, 2, 3)` outside, then `it.id in ids` |
-| KC9 | `isBlank()`, `isNullOrBlank()` | There is no portable SQL form for Unicode whitespace | Compare directly |
+| KC8 | *(removed by D76)* | – | – |
+| KC9 | *(removed by D74)* | – | – |
 | KC10 | *(removed by D21)* | – | – |
 | KC11 | Your own non-inline extension function or extension property, entity `operator` functions | lambdaQL cannot see inside the call | Make it an `inline fun` or write the condition directly |
 | KC12 | `n++` on a captured variable | The lambda writes to a variable | Compute the value outside the lambda |
@@ -691,10 +690,10 @@ KC1 to KC5 are found when the lambda is loaded. In this case lambdaQL stops at o
 | KC14 | `isNaN()` | Not supported | Do not store NaN. See [10.5](10-rules-and-limits.md#105-kotlin-and-sql-differences) |
 | KC15 | `@JvmField` entity properties | Field access, not a getter | A normal `var` / `val` |
 | KC16 | Changed getter names: `internal` properties, `value class`, `@get:JvmName` | The getter cannot be mapped to a JPA attribute | A normal public property |
-| KC17 | Entity values in string templates | String concatenation is not supported (`LQL-2007`) | Compare the columns separately |
+| KC17 | String functions that have no SQL function of the same meaning (`padStart`, `split`, `matches`) | Not supported (`LQL-3008`) | Write the condition with the supported functions ([3.8.1](03-where.md#381-string-functions)) |
 | KC18 | The Java synthetic property reference `JOrder::price` | Kotlin compile error | The lambda `{ it.price }` |
 | KC19 | `Order::price.getter` and other `kotlin-reflect` APIs | `kotlin-reflect` is not used | The lambda `{ it.price }` |
-| KC20 | Other stdlib functions on columns (`coerceAtLeast`, `trim`, `toLocalDate`, ...) | Not in the allow list (`LQL-3008`) | A DB function with `@SqlFunction` |
+| KC20 | Other stdlib functions on columns (`coerceAtLeast`, `toLocalDate`, ...) | Not in the allow list (`LQL-3008`) | A DB function with `@SqlFunction` |
 | KC21 | Boolean elvis used as a value or sort key (`{ it.vip ?: false }`) | `coalesce` on a boolean fails on Oracle (ORA-00932) | Sort by `{ it.vip }` with a NULL position. In a condition, `it.vip ?: false` is fine |
 
 <a id="915-where-lambdaql-differs-from-running-kotlin-code"></a>

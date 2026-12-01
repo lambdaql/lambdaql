@@ -35,20 +35,24 @@ class InListTest {
     void seed() {
         qb = new QueryBuilder(emf);
         EntityManager em = emf.createEntityManager();
-        em.getTransaction().begin();
-        for (String e : List.of("Item", "Order", "Customer", "Archive", "VOrder", "IdOrder")) {
-            em.createQuery("delete from " + e).executeUpdate();
+        try {
+            em.getTransaction().begin();
+            for (String e : List.of("Item", "Order", "Customer", "Archive", "VOrder", "IdOrder")) {
+                em.createQuery("delete from " + e).executeUpdate();
+            }
+            String[] texts = {"a", "b", "c", null};
+            for (int i = 0; i < texts.length; i++) {
+                Order o = new Order();
+                o.setDescription(texts[i]);
+                o.setCnt(i + 1);
+                o.setStatus((short) (i + 1));
+                em.persist(o);
+            }
+            em.getTransaction().commit();
+        } finally {
+            if (em.getTransaction().isActive()) em.getTransaction().rollback();
+            em.close();
         }
-        String[] texts = {"a", "b", "c", null};
-        for (int i = 0; i < texts.length; i++) {
-            Order o = new Order();
-            o.setDescription(texts[i]);
-            o.setCnt(i + 1);
-            o.setStatus((short) (i + 1));
-            em.persist(o);
-        }
-        em.getTransaction().commit();
-        em.close();
     }
 
     private List<Long> javaIds(Predicate<Order> test) {

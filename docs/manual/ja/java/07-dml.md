@@ -1,9 +1,6 @@
 <a id="7-update-insert-delete-java"></a>
 # 7. 更新、挿入、削除（Java）
 
-> [!IMPORTANT]
-> このページは韓国語版のマニュアルより古い内容です。最新のルールは[韓国語のページ](../../ko/java/07-dml.md)を参照してください。
-
 [Java トラック](README.md) | [マニュアルのホーム](../README.md) | 前: [6. 選択、集計、グループ化](06-select-group.md) | 次: [8. プロシージャと DB 関数](08-procedures-functions.md) | [このページの Kotlin 版](../kotlin/07-dml.md)
 
 共通ページ: [1. 概要](../01-overview.md) · [11. エラーと言語](../11-errors-and-languages.md)
@@ -215,8 +212,8 @@ assertEquals("update Order e0 set e0.price = coalesce((select sum(s1.price) from
 | `Objects.requireNonNullElse(a, b)` | `coalesce(a, b)` |
 | `o.setCnt(o.getCnt() + 1)` | サポートします。javac は値をアンボクシングしてボクシングしますが、lambdaQL はそれを無視します |
 | `o.setStatus((short) 1)` | `short` や `byte` のフィールドに javac が要求するキャストです。定数はリテラルのままです |
-| `o.setActive(!o.isActive())`（トグル） | **サポートしません**（条件による値）。`where` の異なる update を 2 つ使います |
-| `o.setDescription(o.getDescription() + "_x")` | **サポートしません**（文字列の連結） |
+| `o.setActive(!o.isActive())`（トグル）、値を選ぶ三項演算子 | `case when`（[3.5.1](03-where.md#351-values-chosen-by-a-condition)） |
+| `o.setDescription(o.getDescription() + "_x")` | `concat(e0.description, '_x')`（[3.8.1](03-where.md#381-string-functions)） |
 | 値としての `LocalDateTime.now()` | アプリケーションで計算してバインドします |
 | `UpdateSet<Order> u = qb.update(...).set(...)`（または `var`） | update を段階的に組み立てます（[PATCH](07-2-update.md#many-set-calls-patch) を参照） |
 
@@ -442,9 +439,7 @@ Upsert のルールは [7.6 Upsert](07-6-upsert.md#rules) にあります。
 
 | 項目 | 代わりにできること |
 |---|---|
-| 条件による値（`c ? a : b`、値としての `!o.isActive()`） | – |
 | 代入を選ぶラムダ式の中の `if` | `set()` を複数回呼ぶ |
-| 文字列の連結（`o.getDescription() + "_x"`） | – |
 | `insert ... select` の明示的な結合 | many-to-one のパスを使う |
 | `returning` | – |
 | データベースの時刻（`current_timestamp`） | アプリケーションの時刻をバインド |

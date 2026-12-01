@@ -322,12 +322,16 @@ public class PlannedSqlTest {
     /** Deletes all rows, children first. Then only the main statement of each example runs. */
     private void clearTables() {
         EntityManager em = emf.createEntityManager();
-        em.getTransaction().begin();
-        for (String entity : List.of("Item", "Order", "Customer", "VOrder", "IdOrder", "Archive", "Summary")) {
-            em.createQuery("delete from " + entity).executeUpdate();
+        try {
+            em.getTransaction().begin();
+            for (String entity : List.of("Item", "Order", "Customer", "VOrder", "IdOrder", "Archive", "Summary")) {
+                em.createQuery("delete from " + entity).executeUpdate();
+            }
+            em.getTransaction().commit();
+        } finally {
+            if (em.getTransaction().isActive()) em.getTransaction().rollback();
+            em.close();
         }
-        em.getTransaction().commit();
-        em.close();
     }
 
     /**

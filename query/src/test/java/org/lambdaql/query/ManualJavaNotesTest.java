@@ -65,31 +65,35 @@ class ManualJavaNotesTest {
     void seed() {
         qb = new QueryBuilder(emf);
         EntityManager em = emf.createEntityManager();
-        em.getTransaction().begin();
-        em.createQuery("delete from Item").executeUpdate();
-        em.createQuery("delete from Order").executeUpdate();
-        em.createQuery("delete from Customer").executeUpdate();
-        Object[][] rows = {
-                // status, active, description, cnt, updateAt (month of 2026; 0 = 2025-12)
-                {1, true, "A7", 1, 3},
-                {1, false, "b", 3, 0},
-                {2, true, null, null, 5},
-                {3, true, "A7", 2, 6},
-        };
-        for (Object[] r : rows) {
-            Order o = new Order();
-            o.setPrice(100.0);
-            o.setStatus(((Integer) r[0]).shortValue());
-            o.setActive((Boolean) r[1]);
-            o.setDescription((String) r[2]);
-            o.setCnt((Integer) r[3]);
-            int month = (Integer) r[4];
-            o.setUpdateAt(month == 0 ? LocalDateTime.of(2025, 12, 1, 0, 0) : LocalDateTime.of(2026, month, 1, 0, 0));
-            em.persist(o);
+        try {
+            em.getTransaction().begin();
+            em.createQuery("delete from Item").executeUpdate();
+            em.createQuery("delete from Order").executeUpdate();
+            em.createQuery("delete from Customer").executeUpdate();
+            Object[][] rows = {
+                    // status, active, description, cnt, updateAt (month of 2026; 0 = 2025-12)
+                    {1, true, "A7", 1, 3},
+                    {1, false, "b", 3, 0},
+                    {2, true, null, null, 5},
+                    {3, true, "A7", 2, 6},
+            };
+            for (Object[] r : rows) {
+                Order o = new Order();
+                o.setPrice(100.0);
+                o.setStatus(((Integer) r[0]).shortValue());
+                o.setActive((Boolean) r[1]);
+                o.setDescription((String) r[2]);
+                o.setCnt((Integer) r[3]);
+                int month = (Integer) r[4];
+                o.setUpdateAt(month == 0 ? LocalDateTime.of(2025, 12, 1, 0, 0) : LocalDateTime.of(2026, month, 1, 0, 0));
+                em.persist(o);
+            }
+            em.getTransaction().commit();
+            all = em.createQuery("select o from Order o", Order.class).getResultList();
+        } finally {
+            if (em.getTransaction().isActive()) em.getTransaction().rollback();
+            em.close();
         }
-        em.getTransaction().commit();
-        all = em.createQuery("select o from Order o", Order.class).getResultList();
-        em.close();
     }
 
     private static List<Long> ids(List<Order> orders) {

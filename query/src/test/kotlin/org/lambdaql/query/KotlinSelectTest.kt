@@ -29,23 +29,27 @@ class KotlinSelectTest {
     fun seed() {
         qb = QueryBuilder(emf)
         val em = emf.createEntityManager()
-        em.transaction.begin()
-        for (e in listOf("Summary", "Item", "Order", "Customer")) em.createQuery("delete from $e").executeUpdate()
-        val kim = Customer(1, "Kim", null).apply { grade = 5 }
-        val lee = Customer(2, "Lee", null)
-        em.persist(kim)
-        em.persist(lee)
-        for ((status, price, customer) in listOf(Triple(1, 50.0, kim), Triple(1, 150.0, lee), Triple(2, 250.0, null), Triple(3, 80.0, kim))) {
-            em.persist(Order().apply {
-                this.status = status.toShort()
-                this.price = price
-                this.isActive = true
-                this.customer = customer
-            })
+        try {
+            em.transaction.begin()
+            for (e in listOf("Summary", "Item", "Order", "Customer")) em.createQuery("delete from $e").executeUpdate()
+            val kim = Customer(1, "Kim", null).apply { grade = 5 }
+            val lee = Customer(2, "Lee", null)
+            em.persist(kim)
+            em.persist(lee)
+            for ((status, price, customer) in listOf(Triple(1, 50.0, kim), Triple(1, 150.0, lee), Triple(2, 250.0, null), Triple(3, 80.0, kim))) {
+                em.persist(Order().apply {
+                    this.status = status.toShort()
+                    this.price = price
+                    this.isActive = true
+                    this.customer = customer
+                })
+            }
+            em.transaction.commit()
+            orders = em.createQuery("select o from Order o left join fetch o.customer", Order::class.java).resultList
+        } finally {
+            if (em.transaction.isActive) em.transaction.rollback()
+            em.close()
         }
-        em.transaction.commit()
-        orders = em.createQuery("select o from Order o left join fetch o.customer", Order::class.java).resultList
-        em.close()
     }
 
     private fun ids(list: List<Order>) = list.map { it.id }.sorted()

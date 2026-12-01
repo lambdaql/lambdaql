@@ -44,33 +44,37 @@ class ManualJavaStartTest {
     void seed() {
         qb = new QueryBuilder(emf);
         EntityManager em = emf.createEntityManager();
-        em.getTransaction().begin();
-        em.createQuery("delete from Item").executeUpdate();
-        em.createQuery("delete from Order").executeUpdate();
-        em.createQuery("delete from Customer").executeUpdate();
-        Customer kim = new Customer(1, "Kim", null);
-        Customer lee = new Customer(2, "Lee", null);
-        em.persist(kim);
-        em.persist(lee);
-        Object[][] rows = {
-                // price, status, active, customer
-                {50.0, 1, true, kim},
-                {150.0, 1, true, lee},
-                {250.0, 2, false, kim},
-                {120.0, 1, false, null},
-                {80.0, 2, true, kim},
-        };
-        for (Object[] r : rows) {
-            Order o = new Order();
-            o.setPrice((Double) r[0]);
-            o.setStatus(((Integer) r[1]).shortValue());
-            o.setActive((Boolean) r[2]);
-            o.setCustomer((Customer) r[3]);
-            em.persist(o);
+        try {
+            em.getTransaction().begin();
+            em.createQuery("delete from Item").executeUpdate();
+            em.createQuery("delete from Order").executeUpdate();
+            em.createQuery("delete from Customer").executeUpdate();
+            Customer kim = new Customer(1, "Kim", null);
+            Customer lee = new Customer(2, "Lee", null);
+            em.persist(kim);
+            em.persist(lee);
+            Object[][] rows = {
+                    // price, status, active, customer
+                    {50.0, 1, true, kim},
+                    {150.0, 1, true, lee},
+                    {250.0, 2, false, kim},
+                    {120.0, 1, false, null},
+                    {80.0, 2, true, kim},
+            };
+            for (Object[] r : rows) {
+                Order o = new Order();
+                o.setPrice((Double) r[0]);
+                o.setStatus(((Integer) r[1]).shortValue());
+                o.setActive((Boolean) r[2]);
+                o.setCustomer((Customer) r[3]);
+                em.persist(o);
+            }
+            em.getTransaction().commit();
+            all = em.createQuery("select o from Order o left join fetch o.customer", Order.class).getResultList();
+        } finally {
+            if (em.getTransaction().isActive()) em.getTransaction().rollback();
+            em.close();
         }
-        em.getTransaction().commit();
-        all = em.createQuery("select o from Order o left join fetch o.customer", Order.class).getResultList();
-        em.close();
     }
 
     private static List<Long> ids(List<Order> orders) {
@@ -84,15 +88,18 @@ class ManualJavaStartTest {
     @Test
     void createBuilder() {
         EntityManager em = emf.createEntityManager();
-        // @start region="create"
-        // one builder for the whole application; each query opens and closes its own EntityManager
-        QueryBuilder qb = new QueryBuilder(emf);
-        // or on an EntityManager that you manage: the queries run on it (and in its transaction)
-        QueryBuilder qbOnEm = new QueryBuilder(em);
-        // @end
-        assertEquals(5, qb.from(Order.class).count());
-        assertEquals(5, qbOnEm.from(Order.class).count());
-        em.close();
+        try {
+            // @start region="create"
+            // one builder for the whole application; each query opens and closes its own EntityManager
+            QueryBuilder qb = new QueryBuilder(emf);
+            // or on an EntityManager that you manage: the queries run on it (and in its transaction)
+            QueryBuilder qbOnEm = new QueryBuilder(em);
+            // @end
+            assertEquals(5, qb.from(Order.class).count());
+            assertEquals(5, qbOnEm.from(Order.class).count());
+        } finally {
+            em.close();
+        }
     }
 
     // @start region="config"

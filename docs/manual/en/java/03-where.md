@@ -1,9 +1,6 @@
 <a id="3-conditions-where-java"></a>
 # 3. Conditions (`where`) (Java)
 
-> [!IMPORTANT]
-> This page is older than the Korean manual. See the [Korean page](../../ko/java/03-where.md) for the latest rules.
-
 [Java track](README.md) | [Manual home](../README.md) | Previous: [2. Getting started](02-getting-started.md) | Next: [4. Sorting and paging](04-order-paging.md) | [Kotlin version of this page](../kotlin/03-where.md)
 
 Common pages: [1. Overview](../01-overview.md) · [11. Errors and languages](../11-errors-and-languages.md)
@@ -155,8 +152,35 @@ Example code: [`SelectQueryTest.java`](https://github.com/lambdaql/lambdaql/blob
 | `o.getStatus() == 1` | `e0.status = 1` | |
 | `o.getStatus() != 1` | `e0.status <> 1` | |
 | `o.getPrice() > p` | `e0.price > :p1` | The same for `<`, `<=`, `>=` |
-| `o.getUpdateAt().compareTo(since) > 0` | `e0.updateAt > :p1` | Dates and times are also compared with `compareTo`. `isAfter` and `isBefore` are not supported (`LQL-3008`) |
+| `o.getUpdateAt().compareTo(since) > 0` | `e0.updateAt > :p1` | Dates and times are also compared with `compareTo` |
+| `o.getUpdateAt().isAfter(since)` | `e0.updateAt > :p1` | `isBefore` is `<`, `isEqual` is `=` |
+| `between(o.getUpdateAt(), from, to)` | `:p1 <= e0.updateAt and e0.updateAt <= :p2` | `org.lambdaql.Cond.between`. Both ends included (the same as SQL `between`) |
 | `o.getDescription().compareTo("m") < 0` | `e0.description < 'm'` | `compareTo(..) op 0` becomes `op` |
+
+<!-- region: TimeCompareTest.java#is-after -->
+```java
+SelectQuery<Order> after = qb.from(Order.class).where(o -> o.getUpdateAt().isAfter(since));
+assertEquals("select e0 from Order e0 where e0.updateAt > :p1", after.toHql().hql());
+
+SelectQuery<Order> before = qb.from(Order.class).where(o -> o.getUpdateAt().isBefore(since));
+assertEquals("select e0 from Order e0 where e0.updateAt < :p1", before.toHql().hql());
+
+SelectQuery<Order> same = qb.from(Order.class).where(o -> o.getUpdateAt().isEqual(since));
+assertEquals("select e0 from Order e0 where e0.updateAt = :p1", same.toHql().hql());
+```
+
+`isAfter`, `isBefore` and `isEqual` work as comparisons on the date and time types of `java.time` (`LocalDate`, `LocalDateTime`, `OffsetDateTime`, `Instant` and others).
+
+**Ranges.** `Cond.between(x, from, to)` is a range that includes both ends. Besides dates and times, you can use it with `Comparable` values such as numbers and strings.
+
+<!-- region: TimeCompareTest.java#between -->
+```java
+// Cond.between(x, from, to): both ends included, like SQL between
+SelectQuery<Order> q = qb.from(Order.class).where(o -> between(o.getUpdateAt(), from, to));
+assertEquals("select e0 from Order e0 where :p1 <= e0.updateAt and e0.updateAt <= :p2", q.toHql().hql());
+```
+
+For time ranges, the form that leaves out the end (`!o.getUpdateAt().isBefore(from) && o.getUpdateAt().isBefore(to)`) is recommended. If you choose a day or a month with `between`, the fractional seconds of the end time can be left out.
 
 A comparison with a number (one side is a primitive type, like `== 1` or `> 100.0`) follows the **SQL meaning**.
 Rows where the column is NULL are not returned.
@@ -202,7 +226,7 @@ assertEquals("select e0 from Order e0 where e0.cnt in (2.5BD, 3.0BD)", in.hql())
 **Floating point:** for `float`/`double` columns, lambdaQL does not promise results that are the same as Java down to the bit.
 A captured `NaN` or `Infinity` value is rejected when the query runs.
 
-Example code: [`SqlMeaningTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/SqlMeaningTest.java) (`whole-number`).
+Example code: [`SqlMeaningTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/SqlMeaningTest.java) (`whole-number`), [`TimeCompareTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/TimeCompareTest.java) (`is-after`, `between`).
 
 <a id="35-and-or-not"></a>
 ## 3.5 AND, OR, NOT
@@ -304,13 +328,22 @@ ExecutableUpdate<Order> u = qb.update(Order.class).set(o -> o.setPrice(o.getPric
 assertEquals("update Order e0 set e0.price = case when e0.price > 100.0 then (e0.price * 0.9) else e0.price end", u.toHql().hql());
 ```
 
+A toggle (`!o.isActive()`) is also a value chosen by a condition, so it becomes `case when`.
+
+<!-- region: CaseWhenTest.java#case-toggle -->
+```java
+// a toggle is a value chosen by a condition too
+ExecutableUpdate<Order> u = qb.update(Order.class).set(o -> o.setActive(!o.isActive())).all();
+assertEquals("update Order e0 set e0.active = case when e0.active = false then true else false end", u.toHql().hql());
+```
+
 Rules:
 
 - `case` checks the branches in order from the top. So the conditions of the second and later branches are the same as the conditions written in the lambda expression.
 - A `case` compared in `where` is computed for each row, so the database cannot use the indexes of the columns in it. In this case lambdaQL logs `LQL-5013` at `WARN` level.
 - A form that chooses the sort function chain itself by a condition (`flag ? desc(o.getPrice()) : asc(o.getId())`) is rejected (`LQL-2023`). Write the condition inside the key value.
 
-Example code: [`CaseWhenTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/CaseWhenTest.java) (`case-where`, `case-select`, `case-group`, `case-sort`, `case-set`).
+Example code: [`CaseWhenTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/CaseWhenTest.java) (`case-where`, `case-select`, `case-group`, `case-sort`, `case-set`, `case-toggle`).
 
 <a id="36-null-rules"></a>
 ## 3.6 NULL rules
@@ -678,17 +711,14 @@ assertEquals("select e0 from Order e0 where e0.description like '%all' escape '!
 - `endsWith` and `contains` have `%` at the start of the pattern, so they cannot use a normal index on the column.
 - On MariaDB and MySQL, `like` is case-insensitive with the default collation. So the result can differ from Java's `startsWith`.
 - If a captured value used as the search text is `null`, it is an error (`LQL-4047`).
-- Other string methods, such as `trim()` and `toUpperCase()`, are not supported (`LQL-3008`).
-- String `+` in a lambda expression is rejected (`LQL-2007`). This is also true when only captured values are joined. Build the string before the lambda expression.
+- Methods such as `trim()`, `toLowerCase()` and string `+` become SQL functions ([3.8.1](#381-string-functions)).
+- Methods that have no SQL function of the same meaning (`strip()` and others) are rejected (`LQL-3008`).
 
 <!-- region: ManualJavaWhereTest.java#rejected-forms -->
 ```java
-// a String method on an entity value other than startsWith, endsWith and contains
+// a String method that has no SQL function of the same meaning
 assertEquals("LQL-3008", assertThrows(LambdaQLException.class,
-        () -> qb.from(Order.class).where(o -> o.getDescription().trim().equals("a"))).code());
-// string concatenation inside the lambda, even of captured values only
-assertEquals("LQL-2007", assertThrows(LambdaQLException.class,
-        () -> qb.from(Order.class).where(o -> o.getDescription().equals("A" + code))).code());
+        () -> qb.from(Order.class).where(o -> o.getDescription().strip().equals("a"))).code());
 // an entity compared with an entity: compare the ids
 assertEquals("LQL-3011", assertThrows(LambdaQLException.class,
         () -> qb.from(Order.class).where(o -> o.getCustomer() == c)).code());
@@ -700,6 +730,130 @@ assertEquals("LQL-2013", assertThrows(LambdaQLException.class,
 ```
 
 Example code: [`SelectQueryTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/SelectQueryTest.java) (`string-literal`), [`ManualJavaWhereTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/ManualJavaWhereTest.java) (`rejected-forms`), [`LikeTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/LikeTest.java) (`like`).
+
+<a id="381-string-functions"></a>
+### 3.8.1 String functions
+
+String methods on entity values become HQL standard functions.
+
+<!-- region: StringFunctionTest.java#lower -->
+```java
+SelectQuery<Order> q = qb.from(Order.class).where(o -> o.getDescription().toLowerCase().equals("park"));
+assertEquals("select e0 from Order e0 where lower(e0.description) = 'park'", q.toHql().hql());
+```
+
+| Java | HQL |
+|---|---|
+| `toLowerCase()`, `toUpperCase()` | `lower(x)`, `upper(x)` |
+| `trim()` | `trim(x)` |
+| `length()` | `length(x)` |
+| `isEmpty()` | `length(x) = 0` |
+| `isBlank()` | `length(trim(x)) = 0` |
+| `equalsIgnoreCase(s)` | `lower(x) = lower(s)` |
+| `substring(a)`, `substring(a, b)` | `substring(x, a + 1)`, `substring(x, a + 1, b - a)` |
+| `indexOf(s)` | `locate(s, x) - 1` |
+| `replace(a, b)` | `replace(x, a, b)` |
+| `+`, `concat(s)` | `concat(...)` |
+
+<!-- region: StringFunctionTest.java#trim-length -->
+```java
+SelectQuery<Order> trimmed = qb.from(Order.class).where(o -> o.getDescription().trim().equals("Kim"));
+assertEquals("select e0 from Order e0 where trim(e0.description) = 'Kim'", trimmed.toHql().hql());
+
+SelectQuery<Order> longer = qb.from(Order.class).where(o -> o.getDescription().length() > 3);
+assertEquals("select e0 from Order e0 where length(e0.description) > 3", longer.toHql().hql());
+```
+
+<!-- region: StringFunctionTest.java#empty-blank -->
+```java
+SelectQuery<Order> empty = qb.from(Order.class).where(o -> o.getDescription().isEmpty());
+assertEquals("select e0 from Order e0 where length(e0.description) = 0", empty.toHql().hql());
+
+SelectQuery<Order> blank = qb.from(Order.class).where(o -> o.getDescription().isBlank());
+assertEquals("select e0 from Order e0 where length(trim(e0.description)) = 0", blank.toHql().hql());
+```
+
+<!-- region: StringFunctionTest.java#ignore-case -->
+```java
+String name = "Park";
+SelectQuery<Order> q = qb.from(Order.class).where(o -> o.getDescription().equalsIgnoreCase(name));
+assertEquals("select e0 from Order e0 where lower(e0.description) = lower(:p1)", q.toHql().hql());
+```
+
+Java counts positions from 0, and SQL counts them from 1. lambdaQL moves the positions by 1.
+
+<!-- region: StringFunctionTest.java#substring -->
+```java
+// Java counts from 0, SQL from 1: substring(0, 3) is the first three characters
+SelectQuery<Order> q = qb.from(Order.class).where(o -> o.getDescription().substring(0, 3).equals("lee"));
+assertEquals("select e0 from Order e0 where substring(e0.description, 1, 3) = 'lee'", q.toHql().hql());
+```
+
+<!-- region: StringFunctionTest.java#index-of -->
+```java
+// Java gives -1 when not found and SQL locate gives 0, so 1 is taken away
+SelectQuery<Order> q = qb.from(Order.class).where(o -> o.getDescription().indexOf("-") == 3);
+assertEquals("select e0 from Order e0 where (locate('-', e0.description) - 1) = 3", q.toHql().hql());
+```
+
+<!-- region: StringFunctionTest.java#replace -->
+```java
+SelectQuery<Order> q = qb.from(Order.class).where(o -> o.getDescription().replace("-", "_").equals("lee_01"));
+assertEquals("select e0 from Order e0 where replace(e0.description, '-', '_') = 'lee_01'", q.toHql().hql());
+```
+
+String `+` becomes `concat(...)`. A value that is not a string is converted with `str(x)`.
+
+<!-- region: StringFunctionTest.java#concat -->
+```java
+String prefix = "A-";
+SelectQuery<Order> q = qb.from(Order.class).where(o -> (prefix + o.getDescription() + "!").equals("A-PARK!"));
+assertEquals("select e0 from Order e0 where concat(:p1, e0.description, '!') = 'A-PARK!'", q.toHql().hql());
+
+// a number is converted with str()
+ValueQuery<String> labels = qb.from(Order.class).where(o -> o.getStatus() == 2).select(o -> o.getDescription() + "#" + o.getStatus());
+assertEquals("select concat(e0.description, '#', str(e0.status)) from Order e0 where e0.status = 2", labels.toHql().hql());
+```
+
+If you join only captured values, the string is built in Java and bound.
+
+<!-- region: StringFunctionTest.java#concat-captured -->
+```java
+// only captured values: the text is made in Java and bound
+String code = "01";
+SelectQuery<Order> q = qb.from(Order.class).where(o -> o.getDescription().equals("lee-" + code));
+assertEquals("select e0 from Order e0 where e0.description = :p1", q.toHql().hql());
+```
+
+String functions can also be used in `select`, in sort keys and in `set` values.
+
+<!-- region: StringFunctionTest.java#select-sort-set -->
+```java
+ValueQuery<String> upper = qb.from(Order.class).where(o -> o.getStatus() == 2).select(o -> o.getDescription().toUpperCase());
+assertEquals("select upper(e0.description) from Order e0 where e0.status = 2", upper.toHql().hql());
+
+OrderedSelectQuery<Order> sorted = qb.from(Order.class).orderBy(o -> asc(o.getDescription().length()).asc(o.getId()));
+assertEquals("select e0 from Order e0 order by length(e0.description) asc nulls first, e0.id asc", sorted.toHql().hql());
+
+ExecutableUpdate<Order> trim = qb.update(Order.class).set(o -> o.setDescription(o.getDescription().trim())).all();
+assertEquals("update Order e0 set e0.description = trim(e0.description)", trim.toHql().hql());
+```
+
+Cases where the result differs from Java:
+
+- If the text is NULL, Java throws `NullPointerException`, but the SQL function gives NULL. That row does not match the condition.
+- If you join NULL with `+`, Java gives `"null"`, and SQL gives NULL. Oracle joins NULL as if it were an empty string.
+- If the range of `substring` goes past the length of the text, Java throws an exception, but SQL returns only what is there.
+- Java's `trim()` removes all characters with code 32 or less, but SQL `trim` removes only spaces.
+- Length is counted in UTF-16 units in Java and in characters in the database (run as `character_length` on MySQL, MariaDB and PostgreSQL, and as `length` on Oracle). The values can differ for supplementary characters such as emoji.
+- The `Locale` of `toLowerCase(Locale)` is not used. Case conversion and comparison follow the database rules and collation.
+- Oracle stores `''` as NULL, so on Oracle no rows match `isEmpty()` and `isBlank()`.
+
+When a function wraps a column in `where`, a normal index on that column cannot be used.
+In this case lambdaQL logs `LQL-5001` at `WARN` level, and in `SargableMode.STRICT` the analysis fails.
+It is not logged when Oracle or PostgreSQL has a function-based index on the same expression (`lower(description)`).
+
+Example code: [`StringFunctionTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/StringFunctionTest.java) (`lower`, `trim-length`, `empty-blank`, `ignore-case`, `substring`, `index-of`, `replace`, `concat`, `concat-captured`, `select-sort-set`).
 
 <a id="39-in-with-a-captured-collection"></a>
 ## 3.9 IN with a captured collection
@@ -766,9 +920,23 @@ where o1_0.description not in (?,?)
 | Empty collection | `contains` is FALSE, `!contains` is TRUE (Hibernate writes `1=0` / `1=1`) |
 | 1,500 elements | Works as one statement on H2, MariaDB and Oracle 23ai (older Oracle versions have a limit of 1,000. Not checked on older versions) |
 | The receiver is an entity collection: `c.getOrders().contains(order)` | **Rejected**. Use an `exists` subquery ([5. Subqueries](05-subquery.md)) |
-| A collection built inside the lambda expression: `List.of(1, 2).contains(o.getStatus())` | **Rejected**. Build it outside and capture it |
+| A collection built inside the lambda expression: `List.of(1, 2).contains(o.getCnt())`, `Arrays.asList(...)` | Supported. Like a captured collection, it is built in Java and bound when the query runs |
 
-Example code: [`SelectQueryTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/SelectQueryTest.java) (`in`, `not-in`).
+A collection built inside the lambda expression gives the same SQL as a captured collection.
+
+<!-- region: InListTest.java#in-made-in-lambda -->
+```java
+// a collection made in the lambda is computed in Java and bound like a captured collection
+SelectQuery<Order> listOf = qb.from(Order.class).where(o -> List.of(1, 2).contains(o.getCnt()));
+assertEquals("select e0 from Order e0 where e0.cnt in (:p1)", listOf.toHql().hql());
+
+SelectQuery<Order> asList = qb.from(Order.class).where(o -> Arrays.asList("a", "b").contains(o.getDescription()));
+assertEquals("select e0 from Order e0 where e0.description in (:p1)", asList.toHql().hql());
+```
+
+The elements are converted to the column type and compared by value. For example, `List.of(1, 2).contains(o.getStatus())` on a `short` column becomes `status in (1, 2)`. In Java it is always false, because `Short` and `Integer` are not equal by `equals`.
+
+Example code: [`SelectQueryTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/SelectQueryTest.java) (`in`, `not-in`), [`InListTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/InListTest.java) (`in-made-in-lambda`).
 
 <a id="310-association-paths"></a>
 ## 3.10 Association paths
@@ -953,7 +1121,7 @@ Rules:
 - The parts that do not use the entity are computed in Java **each time the query runs**. The result becomes a bind parameter.
 - A compile-time constant (`static final int MAX = 5;`) is not a captured value. javac copies the value into the lambda expression, so it becomes a literal like `5` (see [3.3](#33-basic-form)).
 - A lambda expression is analyzed once, and the result is cached. New captured values are read on each call.
-- Only the entity parts become SQL. `form.text().trim()` is computed in Java. `o.getDescription().trim()` on an entity value is rejected (`LQL-3008`).
+- Only the entity parts become SQL. `form.text().trim()` is computed in Java, and `o.getDescription().trim()` on an entity value becomes SQL `trim(e0.description)` ([3.8.1](#381-string-functions)).
 - In Java, a captured local variable must be effectively final. If the value changes, compute it into a new variable before the lambda expression.
 - A lambda expression that uses a field captures `this`. See [9.8](09-java-notes.md#98-lambdas-in-instance-methods-capture-this).
 
@@ -991,9 +1159,8 @@ See [11. Errors and languages](../11-errors-and-languages.md).
 | A loop, `switch` or local variable in a block lambda expression | `o -> { int x = 1; return ...; }` | Write one expression |
 | A general boolean ternary operator | `c ? x : y` | Use an allowed form from [3.5](#35-and-or-not) |
 | Operators that do not short-circuit (`LQL-2013`) | `a & b`, `a \| b`, `a ^ b` | Use `&&`, `\|\|` |
-| String `+` (`LQL-2007`) | `o.getDescription().equals("A" + code)` | Build the string before the lambda expression |
 | A lambda expression or stream inside the lambda expression | `o -> list.stream().anyMatch(...)` | Use `contains` ([3.9](#39-in-with-a-captured-collection)) or a subquery |
-| String methods on entity values (`LQL-3008`) | `o.getDescription().trim()` (`startsWith`, `endsWith` and `contains` are supported, [3.8](#38-strings)) | Not supported |
+| String methods that have no SQL function of the same meaning (`LQL-3008`) | `o.getDescription().strip()` (for the supported methods, see [3.8.1](#381-string-functions)) | Not supported |
 | Other methods of the entity | `o.calcSomething()` | Use only getters |
 | An entity collection path | `c.getOrders().size() > 0` (`Customer.orders`) | An `exists` subquery |
 | Comparing an entity with an entity (`LQL-3011`) | `o.getCustomer() == c` | Compare the ids |

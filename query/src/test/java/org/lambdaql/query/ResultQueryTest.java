@@ -42,28 +42,32 @@ class ResultQueryTest {
     void seed() {
         qb = new QueryBuilder(emf);
         EntityManager em = emf.createEntityManager();
-        em.getTransaction().begin();
-        em.createQuery("delete from Order").executeUpdate();
-        em.createQuery("delete from Customer").executeUpdate();
-        Object[][] rows = {
-                // price, status, active, kind
-                {50.0, 1, true, Order.Kind.NORMAL},
-                {150.0, 1, true, Order.Kind.RUSH},
-                {250.0, 2, false, Order.Kind.NORMAL},
-                {120.0, 1, false, null},
-                {80.0, 3, true, Order.Kind.RUSH},
-        };
-        for (Object[] r : rows) {
-            Order o = new Order();
-            o.setPrice((Double) r[0]);
-            o.setStatus(((Integer) r[1]).shortValue());
-            o.setActive((Boolean) r[2]);
-            o.setKind((Order.Kind) r[3]);
-            em.persist(o);
+        try {
+            em.getTransaction().begin();
+            em.createQuery("delete from Order").executeUpdate();
+            em.createQuery("delete from Customer").executeUpdate();
+            Object[][] rows = {
+                    // price, status, active, kind
+                    {50.0, 1, true, Order.Kind.NORMAL},
+                    {150.0, 1, true, Order.Kind.RUSH},
+                    {250.0, 2, false, Order.Kind.NORMAL},
+                    {120.0, 1, false, null},
+                    {80.0, 3, true, Order.Kind.RUSH},
+            };
+            for (Object[] r : rows) {
+                Order o = new Order();
+                o.setPrice((Double) r[0]);
+                o.setStatus(((Integer) r[1]).shortValue());
+                o.setActive((Boolean) r[2]);
+                o.setKind((Order.Kind) r[3]);
+                em.persist(o);
+            }
+            em.getTransaction().commit();
+            all = em.createQuery("select o from Order o", Order.class).getResultList();
+        } finally {
+            if (em.getTransaction().isActive()) em.getTransaction().rollback();
+            em.close();
         }
-        em.getTransaction().commit();
-        all = em.createQuery("select o from Order o", Order.class).getResultList();
-        em.close();
     }
 
     @Test
@@ -139,12 +143,16 @@ class ResultQueryTest {
     @Test
     void toSetSizeCheck() {
         EntityManager em = emf.createEntityManager();
-        em.getTransaction().begin();
-        em.createQuery("delete from Tag").executeUpdate();
-        em.persist(new Tag(1L, "same"));
-        em.persist(new Tag(2L, "same"));
-        em.getTransaction().commit();
-        em.close();
+        try {
+            em.getTransaction().begin();
+            em.createQuery("delete from Tag").executeUpdate();
+            em.persist(new Tag(1L, "same"));
+            em.persist(new Tag(2L, "same"));
+            em.getTransaction().commit();
+        } finally {
+            if (em.getTransaction().isActive()) em.getTransaction().rollback();
+            em.close();
+        }
         // @start region="to-set-check"
         // Tag.equals compares only the name: two different rows would become one element, so toSet() refuses
         assertThrows(IllegalStateException.class, () -> qb.from(Tag.class).toSet());

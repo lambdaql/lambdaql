@@ -1,9 +1,6 @@
 <a id="10-rules-and-limits-kotlin"></a>
 # 10. ルールと制限（Kotlin）
 
-> [!IMPORTANT]
-> このページは韓国語版のマニュアルより古い内容です。最新のルールは[韓国語のページ](../../ko/kotlin/10-rules-and-limits.md)を参照してください。
-
 [Kotlin トラック](README.md) | [マニュアルのホーム](../README.md) | 前: [9. Kotlin の注意点](09-kotlin-notes.md) | 次: [11. エラーと言語](../11-errors-and-languages.md) | [このページの Java 版](../java/10-rules-and-limits.md)
 
 共通ページ: [1. 概要](../01-overview.md) · [11. エラーと言語](../11-errors-and-languages.md)
@@ -215,10 +212,10 @@ MariaDB では、`NOT DETERMINISTIC`（デフォルト）の関数は引数が�
 | R15 | `?:` | 値では `coalesce(a, b)`。条件の中の boolean のエルビスは `(x is not null and x = true)` になる。値として使う boolean のエルビスは拒否される（KC21） |
 | R16 | 関連の結合 | R24 に置き換えられた |
 | R17 | `===`、`!==` | `==` と同じく値の等価性 |
-| R18 | 範囲 `in a..b`、`until`、`..<`、`!in` | `a <= x and x < b + 1`（定数）、`:p1 <= x and x <= :p2`（キャプチャした値）、`a > x or x >= b + 1`（`!in`）。自動の null ガードなし |
+| R18 | 範囲 `in a..b`、`until`、`..<`、`!in` | `a <= x and x < b + 1`（定数）、`:p1 <= x and x <= :p2`（キャプチャした値、日付・時刻の範囲、キャプチャした範囲）、`a > x or x >= b + 1`（`!in`）。自動の null ガードなし。nullable な対象は拒否 |
 | R19 | コレクション `x in c`、`x !in c`（キャプチャした `c`） | `x in (:p)`、`x not in (:p)`（SQL の意味）。null の要素: エラー。空のコレクション: FALSE / TRUE |
 | R20 | `true`/`false` で終わる分岐を持つ、対象のない `when { }` | 条件の `OR`。対象のある `when (subject)` は拒否（`LQL-2010`） |
-| R21 | Kotlin の文字列関数 | `startsWith`、`endsWith`、`contains`（`ignoreCase` を含む）は `like`。`equals(ignoreCase)`、`lowercase`、`length`、`isNullOrEmpty` は拒否（`LQL-3008`）。`equals(text)` は `==` と同じ |
+| R21 | Kotlin の文字列関数 | `startsWith`、`endsWith`、`contains`（`ignoreCase` を含む）は `like`。`lowercase`、`trim`、`length`、`substring`、`indexOf`、`replace`、テンプレートは HQL の標準関数（位置は 1 ずつずらす）。`isEmpty`、`isNullOrEmpty`、`isBlank`、`isNullOrBlank`、`equals(ignoreCase = true)` は条件。`equals(text)` は `==` と同じ |
 | R22 | Kotlin のホストの値（キャプチャした `var`、private プロパティ、`companion` の値） | 実行するたびに読む。書き込みは拒否される |
 | R23 | プロパティ参照 `Order::price` | 条件では拒否（`LQL-1009`）。ラムダ式 `{ it.price }` を使ってください |
 | R24 | 関連のパス（`it.customer?.name`、`it.customer!!.name`、Java のエンティティの `it.customer.name`） | カラム。to-one の関連: where、order by、select が共有する別名。`where` では、関連のない行が条件に一致しうるなら `left join`、一致しえないなら inner join（`!!` か印なしで通った比較は関連のある行でだけ真、`?.` と `!!` は混ぜて使ってよい）、order by や select にだけ使うと `left join`（必須の関連 `optional = false` は inner join、A4）。埋め込み: 同じテーブル。対象の `@Id` で終わるか、関連を `null` と比較: 外部キーのカラム、結合なし。コレクション: エラー |
@@ -227,7 +224,7 @@ Java 専用のルール R4（エンティティの値に対する `equals`）と
 
 その他のルール:
 
-- `x.compareTo(y) > 0` は `x > y` になります。`isBefore`、`isAfter` は拒否されます（`LQL-3008`）。
+- `x.compareTo(y) > 0` は `x > y` になります。`isBefore`、`isAfter`、`isEqual` も `<`、`>`、`=` になります。
 - ラムダ式に直接書いた定数（`const val` を含む）はリテラルです: `it.price > 100.0` は `e0.price > 100.0`、`"O'Brien"` は `'O''Brien'`。キャプチャした値と計算した値（`BigDecimal("1.5")`）はバインドパラメーターです。例外: 整数のカラムと比較する小数のキャプチャした値は小数リテラル（`2.5BD`）。
 - コンパイラーはときどき `!` の位置を動かします（ド・モルガン、二重否定）。それでも結果は変わりません。
   lambdaQL は各条件をちょうど 1 回ずつ残し、書いた論理を「単純化」しません。
@@ -265,7 +262,8 @@ Java 専用のルール R4（エンティティの値に対する `equals`）と
 | `BigDecimal` の割り算と関数の結果 | Kotlin のスケールのルール（`HALF_EVEN`） | スケールは DB が決める（例: 関数の結果に対して H2 は 1、MariaDB と Oracle は 0） | 文書化 |
 | Unicode の大文字と小文字の無視（`ſ`、`İ`） | Kotlin のルール | DB の照合順序 | DB に従う |
 | 文字列の長さ | UTF-16 の単位 | H2 は UTF-16 の単位、MariaDB はコードポイント | 文書化 |
-| NULL を含む文字列テンプレート | `"null"` というテキスト | NULL（Oracle: `NULL \|\| 'x'` は `'x'`） | 文字列の連結は拒否（`LQL-2007`） |
+| NULL を含む文字列テンプレート | `"null"` というテキスト | NULL（Oracle: `NULL \|\| 'x'` は `'x'`） | DB に従う。キャプチャした値だけを使うテンプレートは Kotlin で計算 |
+| 文字列の位置 | 0 から数える。`indexOf` は見つからないと -1 | 1 から数える。`locate` は見つからないと 0 | 位置を 1 ずつずらす（`substring(x, a + 1)`、`locate(s, x) - 1`） |
 | nullable な範囲の対象 | false。`!in` は true | 返されない。`!in` でも同じ | SQL の意味 |
 | non-null 型の `String` | null ではない | カラムは NULL になりうる | lambdaQL は JPA のメタデータを使う |
 | ラムダ式の中の `LocalDateTime.now()` | アプリケーションの時刻 | – | **アプリケーションの時刻** でバインド。DB の時刻（`current_timestamp`）はサポートしない |
@@ -375,13 +373,11 @@ lambdaQL は、このリストのすべての形について明確なエラー�
 | 値オブジェクト（`@Embedded`）の大小の比較、別の型との比較（`LQL-3012`） | フィールドを比較する。同じ型との `==`、`!=`、`null` との比較はサポート |
 | コレクションのパス（`it.items...`、`@OneToMany`、`@ManyToMany`） | `exists()` サブクエリか結合 |
 | `item in it.items` | `exists()` サブクエリ |
-| ラムダ式の中で作ったコレクション（`listOf(1, 2)`、`setOf(...)`） | 外で作ってキャプチャする。（`groupBy` のキーは例外） |
 | 範囲の `step` | 2 つの比較か、キャプチャしたコレクション |
 | キャプチャしたコレクションの中の `null` の要素 | null を取り除く。NULL の行が必要なら `\|\| it.x == null` を追加 |
 | キャプチャした `NaN` / `Infinity` | クエリの前に値をチェックする |
 | `isNaN()` | – |
 | エンティティの値に対するその他の関数呼び出し（自分で作った inline でない関数、`operator` 関数） | プロパティで条件を書くか、関数を `inline` にする |
-| 文字列テンプレートや `+`（`LQL-2007`） | 文字列はラムダ式の外で作ってキャプチャする |
 | エンティティのパスに対する `it.tags["k"]`、`it.lines[0]` | – |
 
 <a id="functions-and-strings"></a>
@@ -389,8 +385,8 @@ lambdaQL は、このリストのすべての形について明確なエラー�
 
 | サポートしていない | 代わりの書き方 |
 |---|---|
-| エンティティの値に対する文字列関数: `lowercase`、`length`、`isNullOrEmpty`、`isBlank`、`equals(s, ignoreCase = true)`（`LQL-3008`） | 直接比較する。`startsWith`、`endsWith`、`contains` はサポート |
-| カラムに対する `trim`、`coerceAtLeast`、`toLocalDate` とその他の stdlib の関数 | 直接比較するか、DB 関数（`@SqlFunction`） |
+| 同じ意味の SQL 関数がない文字列関数（`padStart`、`split`、`LQL-3008`）。サポートする関数は [3.8.1](03-where.md#381-string-functions) | 直接比較する |
+| カラムに対する `coerceAtLeast`、`toLocalDate` とその他の stdlib の関数 | 直接比較するか、DB 関数（`@SqlFunction`） |
 | 日付の関数（`YEAR(col) == 2024`） | 範囲: `it.updateAt!! >= from && it.updateAt!! < to` |
 | ジェネリックな戻り値の型（`fun <X> nvl(a: X, b: X): X`）、エンティティ、コレクション、`Unit` を返す `@SqlFunction` | 次のどれか: `Double`、`Integer`（`Int`）、`Long`、`BigDecimal`、`String`、`LocalDate`、`LocalDateTime`、`Boolean` |
 | Hibernate の組み込み関数と同じ名前の `@SqlFunction`（`COALESCE`、`ROUND`、`SYSDATE`、...） | 接頭辞かスキーマ名を使う（`PUBLIC.SQ_FN`） |
@@ -447,7 +443,6 @@ lambdaQL は、このリストのすべての形について明確なエラー�
 | 関連の `@Id` でないプロパティの設定（`it.customer?.name = x`） | `Customer` を直接更新する |
 | 任意でないカラム（`@Id`、`nullable = false`、プリミティブ型）に `null` | – |
 | `@Version` プロパティへの直接の書き込み | lambdaQL が代わりに `update versioned` を使う |
-| 値の中の文字列テンプレート（`LQL-2007`） | 文字列はラムダ式の外で作ってキャプチャする |
 | update や delete の明示的な結合 | 追加しない。関連のパスか `sub` を使う |
 | 明示的な結合のある `insert ... select` | 多対一のパスを使う |
 | 同時の挿入でアトミックな `onConflict { ... }.ignore()` | キーの重複エラーを処理する（`ignore()` は `not exists` を使う。[7.6](07-6-upsert.md) を参照） |

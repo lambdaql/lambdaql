@@ -40,17 +40,21 @@ class MappingRulesTest {
     void seed() {
         qb = new QueryBuilder(emf);
         EntityManager em = emf.createEntityManager();
-        em.getTransaction().begin();
-        for (String e : List.of("OrderLine", "Item", "Order", "Customer")) em.createQuery("delete from " + e).executeUpdate();
-        for (double price : new double[]{30, 10, 20}) {
-            Order o = new Order();
-            o.setPrice(price);
-            o.setActive(true);
-            em.persist(o);
-            em.persist(new OrderLine(o, "memo " + price));
+        try {
+            em.getTransaction().begin();
+            for (String e : List.of("OrderLine", "Item", "Order", "Customer")) em.createQuery("delete from " + e).executeUpdate();
+            for (double price : new double[]{30, 10, 20}) {
+                Order o = new Order();
+                o.setPrice(price);
+                o.setActive(true);
+                em.persist(o);
+                em.persist(new OrderLine(o, "memo " + price));
+            }
+            em.getTransaction().commit();
+        } finally {
+            if (em.getTransaction().isActive()) em.getTransaction().rollback();
+            em.close();
         }
-        em.getTransaction().commit();
-        em.close();
         prices = List.of(10.0, 20.0, 30.0);
     }
 
@@ -136,11 +140,15 @@ class MappingRulesTest {
     @Test
     void embeddedCompare() {
         EntityManager em = emf.createEntityManager();
-        em.getTransaction().begin();
-        em.createQuery("update Order o set o.address.city = 'Seoul', o.address.zip = '04524' where o.price = 10").executeUpdate();
-        em.createQuery("update Order o set o.address.city = 'Seoul' where o.price = 20").executeUpdate();
-        em.getTransaction().commit();
-        em.close();
+        try {
+            em.getTransaction().begin();
+            em.createQuery("update Order o set o.address.city = 'Seoul', o.address.zip = '04524' where o.price = 10").executeUpdate();
+            em.createQuery("update Order o set o.address.city = 'Seoul' where o.price = 20").executeUpdate();
+            em.getTransaction().commit();
+        } finally {
+            if (em.getTransaction().isActive()) em.getTransaction().rollback();
+            em.close();
+        }
         // @start region="embedded-compare"
         // address is @Embedded (city, zip): comparing the whole value object compares each column
         Address addr = new Address("Seoul", "04524");

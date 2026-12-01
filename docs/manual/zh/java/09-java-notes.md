@@ -1,9 +1,6 @@
 <a id="9-java-notes"></a>
 # 9. Java 说明
 
-> [!IMPORTANT]
-> 本页比韩文手册旧。最新规则请参见[韩文页面](../../ko/java/09-java-notes.md)。
-
 [Java 路线](README.md) | [手册首页](../README.md) | 上一章：[8. 存储过程与数据库函数](08-procedures-functions.md) | 下一章：[10. 规则与限制](10-rules-and-limits.md) | [本页的 Kotlin 版本](../kotlin/09-kotlin-notes.md)
 
 公共页面：[1. 概述](../01-overview.md) · [11. 错误与语言](../11-errors-and-languages.md)
@@ -173,8 +170,8 @@ assertEquals("select e0 from Order e0 where e0.cnt is null", nullCnt.toHql().hql
 - `==`、`equals`、`Objects.equals` 对 NULL 的处理相同。列为 NULL 或 `p` 为 `null` 时没有匹配的行。需要 NULL 行时，请直接写 `o.getDescription() == null`。
 - 比较遵循**数据库排序规则（collation）**，而不是 Java。MariaDB 的 `_ci` 排序规则忽略大小写和尾部空格。Oracle 把 `''` 存储为 NULL。
 - 直接写在 Lambda 中的字符串常量成为 HQL 字面量，单引号会被转义（`'O''Brien'`）。捕获的字符串始终是绑定参数（见 [3.3](03-where.md#33-basic-form)）。
-- 列上的 `startsWith`、`endsWith`、`contains` 变为 `like`（[3.8](03-where.md#38-strings)）。`trim`、`toUpperCase` 等其他字符串方法不支持（`LQL-3008`）。
-- Lambda 中的字符串 `+` 会被拒绝（`LQL-2007`），即使只用到捕获值也一样（javac 把 `+` 编译为 `invokedynamic`）。请在 Lambda 之前构建字符串。
+- 列上的 `startsWith`、`endsWith`、`contains` 变为 `like`（[3.8](03-where.md#38-strings)）。`trim`、`toUpperCase`、`substring` 等方法变为 SQL 函数（[3.8.1](03-where.md#381-string-functions)）。
+- Lambda 中的字符串 `+` 变为 `concat(...)`。只拼接捕获值时，在 Java 中构建字符串后绑定。像下面这样在 Lambda 之外构建，结果也相同。
 
 <!-- region: ManualJavaNotesTest.java#string-outside -->
 ```java
@@ -344,7 +341,7 @@ lambdaQL 的静态辅助类 `By`（排序函数）、`Agg`（聚合）、`Dml`�
 | Q 类、`Order_.price` | getter：`o.getPrice()` |
 | `count()`、`sum(...)` 等 | `Agg.count()`、`Agg.sum(...)`（[6](06-select-group.md)） |
 | `coalesce(a, b)` | `set` 值中的 `Objects.requireNonNullElse(a, b)` |
-| `like(...)`、`lower(...)`、`upper(...)` | 不支持（列上的字符串函数） |
+| `like(...)`、`lower(...)`、`upper(...)` | `startsWith`、`toLowerCase()`、`toUpperCase()` 等 `String` 方法（[3.8.1](03-where.md#381-string-functions)） |
 | `currentTimestamp()` | `LocalDateTime.now()`。在应用程序中计算并绑定 |
 | 作用于实体值的自定义静态工具方法 | **拒绝**。带有 `@SqlFunction` 的数据库函数除外（[8](08-procedures-functions.md)） |
 
@@ -375,8 +372,8 @@ assertEquals("LQL-3008", assertThrows(LambdaQLException.class,
 | 三元运算符 `c ? x : y` | 只允许 `c ? x : false`、`c ? true : x`、`c ? false : true`（[3.5](03-where.md#35-and-or-not)） |
 | 布尔值上的 `&`、`\|`、`^` | 拒绝。请使用 `&&`、`\|\|` |
 | Stream、嵌套 Lambda（`sub` 子查询除外） | 拒绝 |
-| Lambda 中的 `List.of(...)` | 拒绝。作为 `groupBy` 键时除外 |
-| `compareTo(...) < 0` | 变为 `<`、`>`。`LocalDateTime` 的 `isBefore`、`isAfter` 被拒绝（`LQL-3008`） |
+| Lambda 中的 `List.of(...)`、`Arrays.asList(...)` | 作为 `contains` 的接收对象时在 Java 中创建并绑定（`in (:p1)`）。在 `groupBy` 中是键列表 |
+| `compareTo(...) < 0` | 变为 `<`、`>`。`java.time` 的 `isBefore`、`isAfter`、`isEqual` 也变为 `<`、`>`、`=` |
 | `captured.length`（捕获值的数组） | 在 Java 中计算 |
 | Record | 作为结果类型（`select`），以及派生表和 CTE 的行类型（用 `r.total()` 读取） |
 | `var` | 可用于构建器变量。类型为 `SelectQuery<T>`、`OrderedSelectQuery<T>`、`ValueQuery<R>` 等 |

@@ -1,9 +1,6 @@
 <a id="3-conditions-where-java"></a>
 # 3. 条件（`where`）（Java）
 
-> [!IMPORTANT]
-> このページは韓国語版のマニュアルより古い内容です。最新のルールは[韓国語のページ](../../ko/java/03-where.md)を参照してください。
-
 [Java トラック](README.md) | [マニュアルのホーム](../README.md) | 前: [2. はじめよう](02-getting-started.md) | 次: [4. ソートとページング](04-order-paging.md) | [このページの Kotlin 版](../kotlin/03-where.md)
 
 共通ページ: [1. 概要](../01-overview.md) · [11. エラーと言語](../11-errors-and-languages.md)
@@ -155,8 +152,35 @@ where o1_0.kind='RUSH'
 | `o.getStatus() == 1` | `e0.status = 1` | |
 | `o.getStatus() != 1` | `e0.status <> 1` | |
 | `o.getPrice() > p` | `e0.price > :p1` | `<`、`<=`、`>=` も同様 |
-| `o.getUpdateAt().compareTo(since) > 0` | `e0.updateAt > :p1` | 日付と時刻も `compareTo` で比較。`isAfter`、`isBefore` はサポートしない（`LQL-3008`） |
+| `o.getUpdateAt().compareTo(since) > 0` | `e0.updateAt > :p1` | 日付と時刻も `compareTo` で比較 |
+| `o.getUpdateAt().isAfter(since)` | `e0.updateAt > :p1` | `isBefore` は `<`、`isEqual` は `=` |
+| `between(o.getUpdateAt(), from, to)` | `:p1 <= e0.updateAt and e0.updateAt <= :p2` | `org.lambdaql.Cond.between`。両端を含む（SQL の `between` と同じ） |
 | `o.getDescription().compareTo("m") < 0` | `e0.description < 'm'` | `compareTo(..) op 0` は `op` になる |
+
+<!-- region: TimeCompareTest.java#is-after -->
+```java
+SelectQuery<Order> after = qb.from(Order.class).where(o -> o.getUpdateAt().isAfter(since));
+assertEquals("select e0 from Order e0 where e0.updateAt > :p1", after.toHql().hql());
+
+SelectQuery<Order> before = qb.from(Order.class).where(o -> o.getUpdateAt().isBefore(since));
+assertEquals("select e0 from Order e0 where e0.updateAt < :p1", before.toHql().hql());
+
+SelectQuery<Order> same = qb.from(Order.class).where(o -> o.getUpdateAt().isEqual(since));
+assertEquals("select e0 from Order e0 where e0.updateAt = :p1", same.toHql().hql());
+```
+
+`isAfter`、`isBefore`、`isEqual` は、`java.time` の日付と時刻の型（`LocalDate`、`LocalDateTime`、`OffsetDateTime`、`Instant` など）で比較になります。
+
+**範囲。** `Cond.between(x, from, to)` は両端を含む範囲です。日付と時刻のほかに、数値や文字列などの `Comparable` の値にも使えます。
+
+<!-- region: TimeCompareTest.java#between -->
+```java
+// Cond.between(x, from, to): both ends included, like SQL between
+SelectQuery<Order> q = qb.from(Order.class).where(o -> between(o.getUpdateAt(), from, to));
+assertEquals("select e0 from Order e0 where :p1 <= e0.updateAt and e0.updateAt <= :p2", q.toHql().hql());
+```
+
+時刻の範囲は、終わりを含まない形（`!o.getUpdateAt().isBefore(from) && o.getUpdateAt().isBefore(to)`）をおすすめします。`between` で 1 日や 1 か月を選ぶと、終わりの時刻の小数秒の分が範囲から漏れることがあります。
 
 数値との比較（`== 1` や `> 100.0` のように片方がプリミティブ型）は **SQL の意味** に従います。
 カラムが NULL の行は返されません。
@@ -202,7 +226,7 @@ assertEquals("select e0 from Order e0 where e0.cnt in (2.5BD, 3.0BD)", in.hql())
 **浮動小数点:** `float`/`double` のカラムについて、lambdaQL は Java とビット単位まで同じ結果を約束しません。
 キャプチャした `NaN` や `Infinity` の値は、クエリの実行時に拒否されます。
 
-コード例: [`SqlMeaningTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/SqlMeaningTest.java)（`whole-number`）。
+コード例: [`SqlMeaningTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/SqlMeaningTest.java)（`whole-number`）、[`TimeCompareTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/TimeCompareTest.java)（`is-after`、`between`）。
 
 <a id="35-and-or-not"></a>
 ## 3.5 AND, OR, NOT
@@ -304,13 +328,22 @@ ExecutableUpdate<Order> u = qb.update(Order.class).set(o -> o.setPrice(o.getPric
 assertEquals("update Order e0 set e0.price = case when e0.price > 100.0 then (e0.price * 0.9) else e0.price end", u.toHql().hql());
 ```
 
+トグル（`!o.isActive()`）も条件で選ぶ値なので、`case when` になります。
+
+<!-- region: CaseWhenTest.java#case-toggle -->
+```java
+// a toggle is a value chosen by a condition too
+ExecutableUpdate<Order> u = qb.update(Order.class).set(o -> o.setActive(!o.isActive())).all();
+assertEquals("update Order e0 set e0.active = case when e0.active = false then true else false end", u.toHql().hql());
+```
+
 ルール:
 
 - `case` は分岐を上から順に検査します。そのため、2 番目以降の分岐の条件は、ラムダ式に書いた条件のままです。
 - `where` で比較する `case` は行ごとに計算されるので、データベースはその中のカラムのインデックスを使えません。lambdaQL はこのとき `WARN` レベルで `LQL-5013` を記録します。
 - ソート関数のチェーン自体を条件で選ぶ形（`flag ? desc(o.getPrice()) : asc(o.getId())`）は拒否されます（`LQL-2023`）。条件はキーの値の中に書いてください。
 
-コード例: [`CaseWhenTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/CaseWhenTest.java)（`case-where`、`case-select`、`case-group`、`case-sort`、`case-set`）。
+コード例: [`CaseWhenTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/CaseWhenTest.java)（`case-where`、`case-select`、`case-group`、`case-sort`、`case-set`、`case-toggle`）。
 
 <a id="36-null-rules"></a>
 ## 3.6 NULL のルール
@@ -678,17 +711,14 @@ assertEquals("select e0 from Order e0 where e0.description like '%all' escape '!
 - `endsWith` と `contains` はパターンの先頭が `%` なので、カラムの通常のインデックスを使えません。
 - MariaDB と MySQL は、デフォルトの照合順序では `like` が大文字小文字を区別しません。そのため、Java の `startsWith` と結果が違うことがあります。
 - 検索語に使ったキャプチャ値が `null` ならエラーです（`LQL-4047`）。
-- `trim()`、`toUpperCase()` のようなほかの文字列メソッドはサポートしません（`LQL-3008`）。
-- ラムダ式の中の文字列の `+` は拒否されます（`LQL-2007`）。キャプチャ値だけを連結する場合も同じです。文字列はラムダ式の前に作ってください。
+- `trim()`、`toLowerCase()`、文字列の `+` のようなメソッドは SQL 関数になります（[3.8.1](#381-string-functions)）。
+- 同じ意味の SQL 関数がないメソッド（`strip()` など）は拒否されます（`LQL-3008`）。
 
 <!-- region: ManualJavaWhereTest.java#rejected-forms -->
 ```java
-// a String method on an entity value other than startsWith, endsWith and contains
+// a String method that has no SQL function of the same meaning
 assertEquals("LQL-3008", assertThrows(LambdaQLException.class,
-        () -> qb.from(Order.class).where(o -> o.getDescription().trim().equals("a"))).code());
-// string concatenation inside the lambda, even of captured values only
-assertEquals("LQL-2007", assertThrows(LambdaQLException.class,
-        () -> qb.from(Order.class).where(o -> o.getDescription().equals("A" + code))).code());
+        () -> qb.from(Order.class).where(o -> o.getDescription().strip().equals("a"))).code());
 // an entity compared with an entity: compare the ids
 assertEquals("LQL-3011", assertThrows(LambdaQLException.class,
         () -> qb.from(Order.class).where(o -> o.getCustomer() == c)).code());
@@ -700,6 +730,130 @@ assertEquals("LQL-2013", assertThrows(LambdaQLException.class,
 ```
 
 コード例: [`SelectQueryTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/SelectQueryTest.java)（`string-literal`）、[`ManualJavaWhereTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/ManualJavaWhereTest.java)（`rejected-forms`）、[`LikeTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/LikeTest.java)（`like`）。
+
+<a id="381-string-functions"></a>
+### 3.8.1 文字列関数
+
+エンティティの値に対する文字列メソッドは、HQL の標準関数になります。
+
+<!-- region: StringFunctionTest.java#lower -->
+```java
+SelectQuery<Order> q = qb.from(Order.class).where(o -> o.getDescription().toLowerCase().equals("park"));
+assertEquals("select e0 from Order e0 where lower(e0.description) = 'park'", q.toHql().hql());
+```
+
+| Java | HQL |
+|---|---|
+| `toLowerCase()`、`toUpperCase()` | `lower(x)`、`upper(x)` |
+| `trim()` | `trim(x)` |
+| `length()` | `length(x)` |
+| `isEmpty()` | `length(x) = 0` |
+| `isBlank()` | `length(trim(x)) = 0` |
+| `equalsIgnoreCase(s)` | `lower(x) = lower(s)` |
+| `substring(a)`、`substring(a, b)` | `substring(x, a + 1)`、`substring(x, a + 1, b - a)` |
+| `indexOf(s)` | `locate(s, x) - 1` |
+| `replace(a, b)` | `replace(x, a, b)` |
+| `+`、`concat(s)` | `concat(...)` |
+
+<!-- region: StringFunctionTest.java#trim-length -->
+```java
+SelectQuery<Order> trimmed = qb.from(Order.class).where(o -> o.getDescription().trim().equals("Kim"));
+assertEquals("select e0 from Order e0 where trim(e0.description) = 'Kim'", trimmed.toHql().hql());
+
+SelectQuery<Order> longer = qb.from(Order.class).where(o -> o.getDescription().length() > 3);
+assertEquals("select e0 from Order e0 where length(e0.description) > 3", longer.toHql().hql());
+```
+
+<!-- region: StringFunctionTest.java#empty-blank -->
+```java
+SelectQuery<Order> empty = qb.from(Order.class).where(o -> o.getDescription().isEmpty());
+assertEquals("select e0 from Order e0 where length(e0.description) = 0", empty.toHql().hql());
+
+SelectQuery<Order> blank = qb.from(Order.class).where(o -> o.getDescription().isBlank());
+assertEquals("select e0 from Order e0 where length(trim(e0.description)) = 0", blank.toHql().hql());
+```
+
+<!-- region: StringFunctionTest.java#ignore-case -->
+```java
+String name = "Park";
+SelectQuery<Order> q = qb.from(Order.class).where(o -> o.getDescription().equalsIgnoreCase(name));
+assertEquals("select e0 from Order e0 where lower(e0.description) = lower(:p1)", q.toHql().hql());
+```
+
+Java は位置を 0 から、SQL は 1 から数えます。lambdaQL が位置を 1 ずつずらします。
+
+<!-- region: StringFunctionTest.java#substring -->
+```java
+// Java counts from 0, SQL from 1: substring(0, 3) is the first three characters
+SelectQuery<Order> q = qb.from(Order.class).where(o -> o.getDescription().substring(0, 3).equals("lee"));
+assertEquals("select e0 from Order e0 where substring(e0.description, 1, 3) = 'lee'", q.toHql().hql());
+```
+
+<!-- region: StringFunctionTest.java#index-of -->
+```java
+// Java gives -1 when not found and SQL locate gives 0, so 1 is taken away
+SelectQuery<Order> q = qb.from(Order.class).where(o -> o.getDescription().indexOf("-") == 3);
+assertEquals("select e0 from Order e0 where (locate('-', e0.description) - 1) = 3", q.toHql().hql());
+```
+
+<!-- region: StringFunctionTest.java#replace -->
+```java
+SelectQuery<Order> q = qb.from(Order.class).where(o -> o.getDescription().replace("-", "_").equals("lee_01"));
+assertEquals("select e0 from Order e0 where replace(e0.description, '-', '_') = 'lee_01'", q.toHql().hql());
+```
+
+文字列の `+` は `concat(...)` になります。文字列でない値は `str(x)` で変換します。
+
+<!-- region: StringFunctionTest.java#concat -->
+```java
+String prefix = "A-";
+SelectQuery<Order> q = qb.from(Order.class).where(o -> (prefix + o.getDescription() + "!").equals("A-PARK!"));
+assertEquals("select e0 from Order e0 where concat(:p1, e0.description, '!') = 'A-PARK!'", q.toHql().hql());
+
+// a number is converted with str()
+ValueQuery<String> labels = qb.from(Order.class).where(o -> o.getStatus() == 2).select(o -> o.getDescription() + "#" + o.getStatus());
+assertEquals("select concat(e0.description, '#', str(e0.status)) from Order e0 where e0.status = 2", labels.toHql().hql());
+```
+
+キャプチャ値だけをつなげる場合は、Java で文字列を作ってバインドします。
+
+<!-- region: StringFunctionTest.java#concat-captured -->
+```java
+// only captured values: the text is made in Java and bound
+String code = "01";
+SelectQuery<Order> q = qb.from(Order.class).where(o -> o.getDescription().equals("lee-" + code));
+assertEquals("select e0 from Order e0 where e0.description = :p1", q.toHql().hql());
+```
+
+文字列関数は `select`、ソートキー、`set` の値にも使えます。
+
+<!-- region: StringFunctionTest.java#select-sort-set -->
+```java
+ValueQuery<String> upper = qb.from(Order.class).where(o -> o.getStatus() == 2).select(o -> o.getDescription().toUpperCase());
+assertEquals("select upper(e0.description) from Order e0 where e0.status = 2", upper.toHql().hql());
+
+OrderedSelectQuery<Order> sorted = qb.from(Order.class).orderBy(o -> asc(o.getDescription().length()).asc(o.getId()));
+assertEquals("select e0 from Order e0 order by length(e0.description) asc nulls first, e0.id asc", sorted.toHql().hql());
+
+ExecutableUpdate<Order> trim = qb.update(Order.class).set(o -> o.setDescription(o.getDescription().trim())).all();
+assertEquals("update Order e0 set e0.description = trim(e0.description)", trim.toHql().hql());
+```
+
+Java と結果が違う場合:
+
+- テキストが NULL の場合、Java は `NullPointerException` を投げますが、SQL の関数は NULL を返します。その行は条件に一致しません。
+- `+` で NULL をつなげると、Java は `"null"` を、SQL は NULL を返します。Oracle は NULL を空文字列のようにつなげます。
+- `substring` の範囲がテキストの長さを超えると、Java は例外を投げますが、SQL はある分だけを返します。
+- Java の `trim()` はコード 32 以下のすべての文字を取り除きますが、SQL の `trim` は空白だけを取り除きます。
+- 長さは Java では UTF-16 の単位、DB では文字数です（MySQL、MariaDB、PostgreSQL は `character_length`、Oracle は `length` で実行されます）。絵文字のような補助文字では値が違うことがあります。
+- `toLowerCase(Locale)` の `Locale` は使われません。大文字小文字の変換と比較は、DB のルールと照合順序に従います。
+- Oracle は `''` を NULL として保存するので、Oracle では `isEmpty()` と `isBlank()` に一致する行がありません。
+
+`where` でカラムを関数で包むと、そのカラムの通常のインデックスを使えません。
+lambdaQL はこの場合 `LQL-5001` を `WARN` レベルで記録し、`SargableMode.STRICT` では解析が失敗します。
+Oracle と PostgreSQL に同じ式の関数ベースのインデックス（`lower(description)`）があれば記録しません。
+
+コード例: [`StringFunctionTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/StringFunctionTest.java)（`lower`、`trim-length`、`empty-blank`、`ignore-case`、`substring`、`index-of`、`replace`、`concat`、`concat-captured`、`select-sort-set`）。
 
 <a id="39-in-with-a-captured-collection"></a>
 ## 3.9 キャプチャしたコレクションを使う IN
@@ -766,9 +920,23 @@ where o1_0.description not in (?,?)
 | 空のコレクション | `contains` は FALSE、`!contains` は TRUE（Hibernate は `1=0` / `1=1` を書く） |
 | 要素 1,500 個 | H2、MariaDB、Oracle 23ai で 1 つの文として動作（以前の Oracle のバージョンには 1,000 個の制限がある。以前のバージョンでは未確認） |
 | レシーバーがエンティティのコレクション: `c.getOrders().contains(order)` | **拒否**。`exists` サブクエリを使ってください（[5. サブクエリ](05-subquery.md)） |
-| ラムダ式の中で作ったコレクション: `List.of(1, 2).contains(o.getStatus())` | **拒否**。外で作ってキャプチャしてください |
+| ラムダ式の中で作ったコレクション: `List.of(1, 2).contains(o.getCnt())`、`Arrays.asList(...)` | サポート。キャプチャしたコレクションと同じように、クエリの実行時に Java で作ってバインド |
 
-コード例: [`SelectQueryTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/SelectQueryTest.java)（`in`、`not-in`）。
+ラムダ式の中で作ったコレクションも、キャプチャしたコレクションと同じ SQL になります。
+
+<!-- region: InListTest.java#in-made-in-lambda -->
+```java
+// a collection made in the lambda is computed in Java and bound like a captured collection
+SelectQuery<Order> listOf = qb.from(Order.class).where(o -> List.of(1, 2).contains(o.getCnt()));
+assertEquals("select e0 from Order e0 where e0.cnt in (:p1)", listOf.toHql().hql());
+
+SelectQuery<Order> asList = qb.from(Order.class).where(o -> Arrays.asList("a", "b").contains(o.getDescription()));
+assertEquals("select e0 from Order e0 where e0.description in (:p1)", asList.toHql().hql());
+```
+
+要素はカラムの型に変換して、値で比較します。たとえば `short` のカラムに対する `List.of(1, 2).contains(o.getStatus())` は `status in (1, 2)` になります。Java では `Short` と `Integer` が `equals` で等しくならないので、常に false です。
+
+コード例: [`SelectQueryTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/SelectQueryTest.java)（`in`、`not-in`）、[`InListTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/InListTest.java)（`in-made-in-lambda`）。
 
 <a id="310-association-paths"></a>
 ## 3.10 関連のパス
@@ -953,7 +1121,7 @@ assertEquals("select e0 from Order e0 where e0.updateAt > :p1 and e0.status = :p
 - エンティティを使わない部分は、**クエリの実行のたびに** Java で計算します。その結果がバインドパラメーターになります。
 - コンパイル時の定数（`static final int MAX = 5;`）はキャプチャ値ではありません。javac がラムダ式の中に値をコピーするので、`5` のようにリテラルになります（[3.3](#33-basic-form) を参照）。
 - ラムダ式は 1 回解析され、結果はキャッシュされます。新しいキャプチャ値は呼び出しのたびに読みます。
-- エンティティの部分だけが SQL になります。`form.text().trim()` は Java で計算します。エンティティの値に対する `o.getDescription().trim()` は拒否されます（`LQL-3008`）。
+- エンティティの部分だけが SQL になります。`form.text().trim()` は Java で計算し、エンティティの値に対する `o.getDescription().trim()` は SQL の `trim(e0.description)` になります（[3.8.1](#381-string-functions)）。
 - Java でキャプチャするローカル変数は、事実上 final でなければなりません。値が変わる場合は、ラムダ式の前に新しい変数に計算しておいてください。
 - フィールドを使うラムダ式は `this` をキャプチャします。[9.8](09-java-notes.md#98-lambdas-in-instance-methods-capture-this) を参照してください。
 
@@ -991,9 +1159,8 @@ lambdaQL は解析に失敗すると、コード `[LQL-xxxx]` とソースの行
 | ブロックのラムダ式の中のループ、`switch`、ローカル変数 | `o -> { int x = 1; return ...; }` | 1 つの式で書く |
 | 一般的な boolean の三項演算子 | `c ? x : y` | [3.5](#35-and-or-not) の許可された形を使う |
 | 短絡評価をしない演算子（`LQL-2013`） | `a & b`、`a \| b`、`a ^ b` | `&&`、`\|\|` を使う |
-| 文字列の `+`（`LQL-2007`） | `o.getDescription().equals("A" + code)` | ラムダ式の前に文字列を作る |
 | ラムダ式の中のラムダ式やストリーム | `o -> list.stream().anyMatch(...)` | `contains`（[3.9](#39-in-with-a-captured-collection)）かサブクエリを使う |
-| エンティティの値に対する文字列メソッド（`LQL-3008`） | `o.getDescription().trim()`（`startsWith`、`endsWith`、`contains` はサポート、[3.8](#38-strings)） | サポートしない |
+| 同じ意味の SQL 関数がない文字列メソッド（`LQL-3008`） | `o.getDescription().strip()`（サポートするメソッドは [3.8.1](#381-string-functions)） | サポートしない |
 | エンティティのほかのメソッド | `o.calcSomething()` | getter だけを使う |
 | エンティティのコレクションのパス | `c.getOrders().size() > 0`（`Customer.orders`） | `exists` サブクエリ |
 | エンティティとエンティティの比較（`LQL-3011`） | `o.getCustomer() == c` | id を比較 |

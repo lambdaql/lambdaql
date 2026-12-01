@@ -1,9 +1,6 @@
 <a id="1-overview"></a>
 # 1. 概述
 
-> [!IMPORTANT]
-> 本页比韩文手册旧。最新规则请参见[韩文页面](../ko/01-overview.md)。
-
 [手册首页](README.md) | 路线：[Java](java/README.md) | [Kotlin](kotlin/README.md) | 下一章：2. 入门（[Java](java/02-getting-started.md) | [Kotlin](kotlin/02-getting-started.md)）
 
 本页适用于两种语言。代码分别展示在 **Java** 和 **Kotlin** 两个小节中。
@@ -241,7 +238,7 @@ lambdaQL 生成可以使用索引的 SQL（“SARGable”）。
 
 Java 和 Kotlin 使用同一个分析引擎。因此含义相同的 Kotlin Lambda 表达式和 Java Lambda 表达式生成相同的 HQL。
 例如 Java 的 `o.getPrice() > 100` 和 Kotlin 的 `it.price > 100.0` 都会成为 `e0.price > 100.0`。
-但并非所有语法都能转换为查询。使用循环、`switch` 和 Kotlin 带对象的 `when (x)`、作用于列的大部分字符串函数（`trim()` 等）这类语法时，lambdaQL 会在执行查询之前报错。
+但并非所有语法都能转换为查询。使用循环、`switch` 和 Kotlin 带对象的 `when (x)`、没有同等含义 SQL 函数的字符串函数（`strip()` 等）这类语法时，lambdaQL 会在执行查询之前报错。
 各语言的差异见第 9 章（[Java 说明](java/09-java-notes.md) | [Kotlin 说明](kotlin/09-kotlin-notes.md)）。
 
 <a id="fail-loudly"></a>

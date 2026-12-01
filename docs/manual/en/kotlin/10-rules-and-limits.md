@@ -1,9 +1,6 @@
 <a id="10-rules-and-limits-kotlin"></a>
 # 10. Rules and limits (Kotlin)
 
-> [!IMPORTANT]
-> This page is older than the Korean manual. See the [Korean page](../../ko/kotlin/10-rules-and-limits.md) for the latest rules.
-
 [Kotlin track](README.md) | [Manual home](../README.md) | Previous: [9. Kotlin notes](09-kotlin-notes.md) | Next: [11. Errors and languages](../11-errors-and-languages.md) | [Java version of this page](../java/10-rules-and-limits.md)
 
 Common pages: [1. Overview](../01-overview.md) · [11. Errors and languages](../11-errors-and-languages.md)
@@ -215,10 +212,10 @@ This is a short version, in Kotlin forms, of the rule table in the design (secti
 | R15 | `?:` | `coalesce(a, b)` for values. Boolean elvis in a condition becomes `(x is not null and x = true)`. Boolean elvis as a value is rejected (KC21) |
 | R16 | Association join | Replaced by R24 |
 | R17 | `===`, `!==` | Value equality, like `==` |
-| R18 | Ranges `in a..b`, `until`, `..<`, `!in` | `a <= x and x < b + 1` (constants), `:p1 <= x and x <= :p2` (captured values), `a > x or x >= b + 1` (`!in`). No automatic null guard |
+| R18 | Ranges `in a..b`, `until`, `..<`, `!in` | `a <= x and x < b + 1` (constants), `:p1 <= x and x <= :p2` (captured values, date and time ranges, captured ranges), `a > x or x >= b + 1` (`!in`). No automatic null guard. A nullable subject is rejected |
 | R19 | Collections `x in c`, `x !in c` (captured `c`) | `x in (:p)`, `x not in (:p)` (SQL meaning). Null element: error. Empty collection: FALSE / TRUE |
 | R20 | `when { }` without a subject, with branches that end with `true`/`false` | `OR` of the conditions. `when (subject)` with a subject is rejected (`LQL-2010`) |
-| R21 | Kotlin string functions | `startsWith`, `endsWith` and `contains` (also with `ignoreCase`) are `like`. `equals(ignoreCase)`, `lowercase`, `length` and `isNullOrEmpty` are rejected (`LQL-3008`). `equals(text)` is the same as `==` |
+| R21 | Kotlin string functions | `startsWith`, `endsWith` and `contains` (also with `ignoreCase`) are `like`. `lowercase`, `trim`, `length`, `substring`, `indexOf`, `replace` and templates are HQL standard functions (positions are moved by 1). `isEmpty`, `isNullOrEmpty`, `isBlank`, `isNullOrBlank` and `equals(ignoreCase = true)` are conditions. `equals(text)` is the same as `==` |
 | R22 | Kotlin host values (captured `var`, private properties, `companion` values) | Read on each run. Writing is rejected |
 | R23 | Property reference `Order::price` | Rejected in conditions (`LQL-1009`). Use the lambda `{ it.price }` |
 | R24 | Association paths (`it.customer?.name`, `it.customer!!.name`, `it.customer.name` of a Java entity) | A column. To-one association: an alias shared by where, order by and select. In `where`, a `left join` if a row without the association can match the condition, otherwise an inner join (a comparison passed with `!!` or no mark is true only for rows that have the association, and `?.` and `!!` can be mixed). If used only in order by or select, a `left join` (a required association `optional = false` is an inner join, A4). Embedded: the same table. Ending with the target's `@Id`, or comparing the association with `null`: foreign key column, no join. Collection: error |
@@ -227,7 +224,7 @@ The Java-only rules R4 (`equals` on entity values) and R5 (Java null-safe helper
 
 Other rules:
 
-- `x.compareTo(y) > 0` becomes `x > y`. `isBefore` and `isAfter` are rejected (`LQL-3008`).
+- `x.compareTo(y) > 0` becomes `x > y`. `isBefore`, `isAfter` and `isEqual` also become `<`, `>`, `=`.
 - Constants written directly in the lambda (including `const val`) are literals: `it.price > 100.0` is `e0.price > 100.0`, and `"O'Brien"` is `'O''Brien'`. Captured values and computed values (`BigDecimal("1.5")`) are bind parameters. Exception: a captured decimal value compared with an integer column is a decimal literal (`2.5BD`).
 - The compiler sometimes moves `!` (De Morgan, double negation). The result still does not change.
   lambdaQL keeps each condition exactly once and does not "simplify" the logic you wrote.
@@ -265,7 +262,8 @@ Other differences:
 | `BigDecimal` division and function results | Kotlin scale rules (`HALF_EVEN`) | The DB decides the scale (for example, for function results H2 gives 1, MariaDB and Oracle give 0) | Documented |
 | Unicode case-insensitive matching (`ſ`, `İ`) | Kotlin rules | DB collation | Follows the DB |
 | String length | UTF-16 units | H2 uses UTF-16 units, MariaDB uses code points | Documented |
-| String template with NULL | The text `"null"` | NULL (Oracle: `NULL \|\| 'x'` is `'x'`) | String concatenation is rejected (`LQL-2007`) |
+| String template with NULL | The text `"null"` | NULL (Oracle: `NULL \|\| 'x'` is `'x'`) | Follows the database. A template that uses only captured values is computed in Kotlin |
+| String positions | Counted from 0. `indexOf` gives -1 when not found | Counted from 1. `locate` gives 0 when not found | Positions are moved by 1 (`substring(x, a + 1)`, `locate(s, x) - 1`) |
 | Nullable range subject | false. `!in` is true | Not returned. The same with `!in` | SQL meaning |
 | A non-null `String` type | Never null | The column can be NULL | lambdaQL uses the JPA metadata |
 | `LocalDateTime.now()` in a lambda | Application time | – | Bound as **application time**. DB time (`current_timestamp`) is not supported |
@@ -375,13 +373,11 @@ lambdaQL throws a clear error for every form in this list.
 | Ordering comparison of a value object (`@Embedded`), comparison with another type (`LQL-3012`) | Compare the fields. `==`, `!=` with the same type and comparison with `null` are supported |
 | Collection paths (`it.items...`, `@OneToMany`, `@ManyToMany`) | An `exists()` subquery or a join |
 | `item in it.items` | An `exists()` subquery |
-| A collection built inside the lambda (`listOf(1, 2)`, `setOf(...)`) | Build it outside and capture it. (`groupBy` keys are the exception) |
 | `step` in a range | Two comparisons or a captured collection |
 | A `null` element in a captured collection | Remove the null. If you need NULL rows, add `\|\| it.x == null` |
 | A captured `NaN` / `Infinity` | Check the value before the query |
 | `isNaN()` | – |
 | Other function calls on entity values (your own non-inline functions, `operator` functions) | Write the condition with properties, or make the function `inline` |
-| String templates or `+` (`LQL-2007`) | Build the string outside the lambda and capture it |
 | `it.tags["k"]`, `it.lines[0]` on entity paths | – |
 
 <a id="functions-and-strings"></a>
@@ -389,8 +385,8 @@ lambdaQL throws a clear error for every form in this list.
 
 | Not supported | Write instead |
 |---|---|
-| String functions on entity values: `lowercase`, `length`, `isNullOrEmpty`, `isBlank`, `equals(s, ignoreCase = true)` (`LQL-3008`) | Compare directly. `startsWith`, `endsWith` and `contains` are supported |
-| `trim`, `coerceAtLeast`, `toLocalDate` and other stdlib functions on columns | Compare directly, or use a DB function (`@SqlFunction`) |
+| String functions that have no SQL function of the same meaning (`padStart`, `split`, `LQL-3008`). For the supported functions, see [3.8.1](03-where.md#381-string-functions) | Compare directly |
+| `coerceAtLeast`, `toLocalDate` and other stdlib functions on columns | Compare directly, or use a DB function (`@SqlFunction`) |
 | Date functions (`YEAR(col) == 2024`) | A range: `it.updateAt!! >= from && it.updateAt!! < to` |
 | A `@SqlFunction` that returns a generic type (`fun <X> nvl(a: X, b: X): X`), an entity, a collection or `Unit` | One of: `Double`, `Integer` (`Int`), `Long`, `BigDecimal`, `String`, `LocalDate`, `LocalDateTime`, `Boolean` |
 | A `@SqlFunction` with the same name as a Hibernate built-in function (`COALESCE`, `ROUND`, `SYSDATE`, ...) | Use a prefix or a schema name (`PUBLIC.SQ_FN`) |
@@ -447,7 +443,6 @@ lambdaQL throws a clear error for every form in this list.
 | Setting a property of an association that is not the `@Id` (`it.customer?.name = x`) | Update `Customer` directly |
 | `null` for a non-optional column (`@Id`, `nullable = false`, primitive) | – |
 | Writing the `@Version` property directly | lambdaQL uses `update versioned` instead |
-| String templates in values (`LQL-2007`) | Build the string outside the lambda and capture it |
 | Explicit joins in update or delete | Not added. Use association paths or `sub` |
 | `insert ... select` with explicit joins | Use many-to-one paths |
 | An atomic `onConflict { ... }.ignore()` for concurrent inserts | Handle the duplicate key error (`ignore()` uses `not exists`. See [7.6](07-6-upsert.md)) |

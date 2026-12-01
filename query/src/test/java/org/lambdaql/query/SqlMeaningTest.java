@@ -40,21 +40,25 @@ class SqlMeaningTest {
     void seed() {
         qb = new QueryBuilder(emf);
         EntityManager em = emf.createEntityManager();
-        em.getTransaction().begin();
-        for (String e : List.of("Item", "Order", "Customer", "Coded")) em.createQuery("delete from " + e).executeUpdate();
-        String[][] rows = {{"a", "a"}, {"a", "b"}, {null, "a"}, {null, null}, {"b", null}};
-        for (String[] r : rows) {
-            Order o = new Order();
-            o.setDescription(r[0]);
-            o.setCustName(r[1]);
-            o.setActive(true);
-            em.persist(o);
+        try {
+            em.getTransaction().begin();
+            for (String e : List.of("Item", "Order", "Customer", "Coded")) em.createQuery("delete from " + e).executeUpdate();
+            String[][] rows = {{"a", "a"}, {"a", "b"}, {null, "a"}, {null, null}, {"b", null}};
+            for (String[] r : rows) {
+                Order o = new Order();
+                o.setDescription(r[0]);
+                o.setCustName(r[1]);
+                o.setActive(true);
+                em.persist(o);
+            }
+            em.persist(new Coded("t", true));
+            em.persist(new Coded("f", false));
+            em.persist(new Coded("n", null));
+            em.getTransaction().commit();
+        } finally {
+            if (em.getTransaction().isActive()) em.getTransaction().rollback();
+            em.close();
         }
-        em.persist(new Coded("t", true));
-        em.persist(new Coded("f", false));
-        em.persist(new Coded("n", null));
-        em.getTransaction().commit();
-        em.close();
     }
 
     private static List<String> pairs(List<Order> rows) {
@@ -120,11 +124,15 @@ class SqlMeaningTest {
     @Test
     void wholeNumberColumn() {
         EntityManager em = emf.createEntityManager();
-        em.getTransaction().begin();
-        em.createQuery("update Order o set o.cnt = 2 where o.description = 'a'").executeUpdate();
-        em.createQuery("update Order o set o.cnt = 3 where o.description = 'b'").executeUpdate();
-        em.getTransaction().commit();
-        em.close();
+        try {
+            em.getTransaction().begin();
+            em.createQuery("update Order o set o.cnt = 2 where o.description = 'a'").executeUpdate();
+            em.createQuery("update Order o set o.cnt = 3 where o.description = 'b'").executeUpdate();
+            em.getTransaction().commit();
+        } finally {
+            if (em.getTransaction().isActive()) em.getTransaction().rollback();
+            em.close();
+        }
         // @start region="whole-number"
         // cnt is a whole number; 2.5 is compared as written (it is never cut to 2): a decimal literal
         double half = 2.5;

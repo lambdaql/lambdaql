@@ -1,9 +1,6 @@
 <a id="3-conditions-where-kotlin"></a>
 # 3. Conditions (`where`) (Kotlin)
 
-> [!IMPORTANT]
-> This page is older than the Korean manual. See the [Korean page](../../ko/kotlin/03-where.md) for the latest rules.
-
 [Kotlin track](README.md) | [Manual home](../README.md) | Previous: [2. Getting started](02-getting-started.md) | Next: [4. Sorting and paging](04-order-paging.md) | [Java version of this page](../java/03-where.md)
 
 Common pages: [1. Overview](../01-overview.md) · [11. Errors and languages](../11-errors-and-languages.md)
@@ -121,9 +118,21 @@ Example code: [`ManualKotlinStartTest.kt`](https://github.com/lambdaql/lambdaql/
 | `it.status != 1` | `e0.status <> 1` | NULL rows are not returned (see [3.6](#36-null-rules)) |
 | `it.price!! > p` | `e0.price > :p1` | Also `<`, `<=`, `>=` |
 | `it.updateAt!! > since` | `e0.updateAt > :p1` | In Kotlin, dates are compared with `<` and `>` |
-| `it.updateAt!!.isAfter(since)` | `e0.updateAt > :p1` | `isBefore` is `<` |
+| `it.updateAt!!.isAfter(since)` | `e0.updateAt > :p1` | `isBefore` is `<`, `isEqual` is `=` |
 | `it.description!! < "m"` | `e0.description < 'm'` | Also `BigDecimal`, `LocalDate`, `BigInteger` |
 | `it.status!!.compareTo(3) > 0` | `e0.status > 3` | `compareTo(..) op 0` becomes `op` |
+
+<!-- region: KotlinTimeCompareTest.kt#is-after -->
+```kotlin
+val after = qb.from(Order::class.java).where { it.updateAt!!.isAfter(since) }
+assertEquals("select e0 from Order e0 where e0.updateAt > :p1", after.toHql().hql())
+
+val before = qb.from(Order::class.java).where { it.updateAt!!.isBefore(since) }
+assertEquals("select e0 from Order e0 where e0.updateAt < :p1", before.toHql().hql())
+
+val same = qb.from(Order::class.java).where { it.updateAt!!.isEqual(since) }
+assertEquals("select e0 from Order e0 where e0.updateAt = :p1", same.toHql().hql())
+```
 
 A comparison with a nullable column follows the **SQL meaning**.
 Rows where the column is NULL are not returned.
@@ -165,7 +174,7 @@ assertEquals("select e0 from Order e0 where e0.cnt >= 2.5BD", captured.toHql().h
 **Floating point:** for `Float`/`Double` columns, lambdaQL does not promise results that are the same as Kotlin down to the bit.
 A captured `NaN` or `Infinity` value is rejected when the query runs.
 
-Example code: [`ManualKotlinWhereTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinWhereTest.kt) (`whole-number`).
+Example code: [`ManualKotlinWhereTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinWhereTest.kt) (`whole-number`), [`KotlinTimeCompareTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinTimeCompareTest.kt) (`is-after`).
 
 <a id="35-and-or-not"></a>
 ## 3.5 AND, OR, NOT
@@ -555,27 +564,142 @@ assertEquals("select e0 from Order e0 where lower(e0.description) like '%all%' e
 - `endsWith` and `contains` put `%` in front of the pattern, so the normal index of the column cannot be used.
 - On MariaDB and MySQL, `like` does not tell upper and lower case apart with the default collation. So the result can differ from Kotlin's `startsWith`.
 - A captured value used as search text that is `null` is an error (`LQL-4047`).
-- Other string functions, such as `lowercase()`, `isBlank()` and `trim()`, are not supported (`LQL-3008`).
-- String templates and `+` in a lambda are rejected (`LQL-2007`). This also applies to a template that uses only captured values (`"$a-$b"`), so build the string before the lambda and capture it.
+- Functions such as `lowercase()`, `trim()` and string templates become SQL functions ([3.8.1](#381-string-functions)).
+- Functions that have no SQL function of the same meaning (`padStart()` and others) are rejected (`LQL-3008`).
 
 <!-- region: ManualKotlinWhereTest.kt#string-rejected -->
 ```kotlin
-// string functions on a column other than startsWith, endsWith and contains are not translated
+// a string function that has no SQL function of the same meaning is not translated
 val f = assertThrows<LambdaQLException> {
-    qb.from(Order::class.java).where { it.description.lowercase() == "a" }.toHql()
+    qb.from(Order::class.java).where { it.description!!.padStart(5) == "a" }.toHql()
 }
 assertTrue(f.message!!.startsWith("[LQL-3008]"))
-
-// string building in the lambda is rejected: build the string before the lambda
-val a = "x"
-val b = "y"
-val t = assertThrows<LambdaQLException> {
-    qb.from(Order::class.java).where { "$a-$b" == it.description }.toHql()
-}
-assertTrue(t.message!!.startsWith("[LQL-2007]"))
 ```
 
 Example code: [`ManualKotlinWhereTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinWhereTest.kt) (`string-rejected`), [`KotlinLikeTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinLikeTest.kt) (`like`).
+
+<a id="381-string-functions"></a>
+### 3.8.1 String functions
+
+String functions on entity values become HQL standard functions.
+
+<!-- region: KotlinStringFunctionTest.kt#lowercase -->
+```kotlin
+val q = qb.from(Order::class.java).where { it.description?.lowercase() == "park" }
+assertEquals("select e0 from Order e0 where lower(e0.description) = 'park'", q.toHql().hql())
+```
+
+| Kotlin | HQL |
+|---|---|
+| `lowercase()`, `uppercase()` | `lower(x)`, `upper(x)` |
+| `trim()` | `trim(x)` |
+| `length` | `length(x)` |
+| `isEmpty()` | `length(x) = 0` |
+| `isNullOrEmpty()` | `x is null or length(x) = 0` |
+| `isBlank()` | `length(trim(x)) = 0` |
+| `isNullOrBlank()` | `x is null or length(trim(x)) = 0` |
+| `equals(s, ignoreCase = true)` | `lower(x) = lower(s)` |
+| `substring(a)`, `substring(a, b)` | `substring(x, a + 1)`, `substring(x, a + 1, b - a)` |
+| `indexOf(s)` | `locate(s, x) - 1` |
+| `replace(a, b)` | `replace(x, a, b)` |
+| `+`, string templates | `concat(...)` |
+
+<!-- region: KotlinStringFunctionTest.kt#trim-length -->
+```kotlin
+val trimmed = qb.from(Order::class.java).where { it.description?.trim() == "Kim" }
+assertEquals("select e0 from Order e0 where trim(e0.description) = 'Kim'", trimmed.toHql().hql())
+
+val longer = qb.from(Order::class.java).where { it.description!!.length > 3 }
+assertEquals("select e0 from Order e0 where length(e0.description) > 3", longer.toHql().hql())
+```
+
+<!-- region: KotlinStringFunctionTest.kt#empty-blank -->
+```kotlin
+val empty = qb.from(Order::class.java).where { it.description!!.isEmpty() }
+assertEquals("select e0 from Order e0 where length(e0.description) = 0", empty.toHql().hql())
+
+// isNullOrEmpty() is inline: a null check and a length check
+val nullOrEmpty = qb.from(Order::class.java).where { it.description.isNullOrEmpty() }
+assertEquals("select e0 from Order e0 where e0.description is null or length(e0.description) = 0", nullOrEmpty.toHql().hql())
+
+val blank = qb.from(Order::class.java).where { it.description!!.isBlank() }
+assertEquals("select e0 from Order e0 where length(trim(e0.description)) = 0", blank.toHql().hql())
+```
+
+<!-- region: KotlinStringFunctionTest.kt#ignore-case -->
+```kotlin
+val name = "Park"
+val q = qb.from(Order::class.java).where { it.description.equals(name, ignoreCase = true) }
+assertEquals("select e0 from Order e0 where lower(e0.description) = lower(:p1)", q.toHql().hql())
+```
+
+Kotlin counts positions from 0, and SQL counts them from 1. lambdaQL moves the positions by 1.
+
+<!-- region: KotlinStringFunctionTest.kt#substring-index-replace -->
+```kotlin
+val head = qb.from(Order::class.java).where { it.description!!.substring(0, 3) == "lee" }
+assertEquals("select e0 from Order e0 where substring(e0.description, 1, 3) = 'lee'", head.toHql().hql())
+
+val dash = qb.from(Order::class.java).where { it.description!!.indexOf("-") == 3 }
+assertEquals("select e0 from Order e0 where (locate('-', e0.description) - 1) = 3", dash.toHql().hql())
+
+val replaced = qb.from(Order::class.java).where { it.description!!.replace("-", "_") == "lee_01" }
+assertEquals("select e0 from Order e0 where replace(e0.description, '-', '_') = 'lee_01'", replaced.toHql().hql())
+```
+
+String templates and `+` become `concat(...)`. A value that is not a string is converted with `str(x)`.
+
+<!-- region: KotlinStringFunctionTest.kt#template -->
+```kotlin
+val prefix = "A-"
+val q = qb.from(Order::class.java).where { "$prefix${it.description}!" == "A-PARK!" }
+assertEquals("select e0 from Order e0 where concat(:p1, e0.description, '!') = 'A-PARK!'", q.toHql().hql())
+
+val labels = qb.from(Order::class.java).where { it.status.toInt() == 2 }.select { it.description + "#" + it.status }
+assertEquals("select concat(e0.description, '#', str(e0.status)) from Order e0 where e0.status = 2", labels.toHql().hql())
+```
+
+A template that uses only captured values is built as a string in Kotlin and bound.
+
+<!-- region: KotlinStringFunctionTest.kt#template-captured -->
+```kotlin
+// only captured values: the text is made in Kotlin and bound
+val a = "lee"
+val b = "01"
+val q = qb.from(Order::class.java).where { "$a-$b" == it.description }
+assertEquals("select e0 from Order e0 where e0.description = :p1", q.toHql().hql())
+```
+
+String functions can also be used in `select`, in sort keys and in `set` values.
+
+<!-- region: KotlinStringFunctionTest.kt#select-sort-set -->
+```kotlin
+val upper = qb.from(Order::class.java).where { it.status.toInt() == 2 }.select { it.description?.uppercase() }
+assertEquals("select upper(e0.description) from Order e0 where e0.status = 2", upper.toHql().hql())
+
+val sorted = qb.from(Order::class.java).orderBy { asc(it.description?.length).asc(it.id) }
+assertEquals("select e0 from Order e0 order by length(e0.description) asc nulls first, e0.id asc", sorted.toHql().hql())
+
+val trim = qb.update(Order::class.java).set { it.description = it.description?.trim() }.all()
+assertEquals("update Order e0 set e0.description = trim(e0.description)", trim.toHql().hql())
+```
+
+Cases where the result differs from Kotlin:
+
+- If the text is NULL, the SQL function gives NULL. That row does not match the condition.
+- If NULL goes into a template or `+`, Kotlin gives `"null"`, and SQL gives NULL. Oracle joins NULL as if it were an empty string.
+- In `equals(s, ignoreCase = true)`, if both sides are `null`, Kotlin gives `true`, but in SQL no rows match.
+- If the range of `substring` goes past the length of the text, Kotlin throws an exception, but SQL returns only what is there.
+- Kotlin's `trim()` and `isBlank()` remove all Unicode whitespace characters, but SQL `trim` removes only spaces.
+- Length is counted in UTF-16 units in Kotlin and in characters in the database (run as `character_length` on MySQL, MariaDB and PostgreSQL, and as `length` on Oracle). The values can differ for supplementary characters such as emoji.
+- Case conversion and comparison follow the database rules and collation.
+- Oracle stores `''` as NULL, so on Oracle no rows match `isEmpty()` and `isBlank()`.
+
+When a function wraps a column in `where`, a normal index on that column cannot be used.
+In this case lambdaQL logs `LQL-5001` at `WARN` level, and in `SargableMode.STRICT` the analysis fails.
+It is not logged when Oracle or PostgreSQL has a function-based index on the same expression (`lower(description)`).
+
+Example code: [`KotlinStringFunctionTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinStringFunctionTest.kt) (`lowercase`, `trim-length`, `empty-blank`, `ignore-case`, `substring-index-replace`, `template`, `template-captured`, `select-sort-set`).
 
 <a id="39-in-with-a-captured-collection"></a>
 ## 3.9 IN with a captured collection
@@ -619,15 +743,40 @@ Rows whose value is NULL do not match `not in`, and lambdaQL logs `LQL-5009` at 
 | Case | Result |
 |---|---|
 | The collection is a captured `List`, `Set` or other `Collection` | Supported |
+| A captured array (`Array<Short>`, `IntArray` and others) | Supported |
 | The collection has a `null` element | Exception when the query runs |
 | Empty collection | `in` is FALSE, `!in` is TRUE (Hibernate writes `1=0` / `1=1`) |
 | 1,500 elements | Works as one statement on H2, MariaDB and Oracle 23ai (older Oracle versions have a limit of 1,000. Not verified) |
 | The collection is an entity collection: `item in it.items` | **Rejected**. Use an `exists()` subquery ([5. Subqueries](05-subquery.md)) |
-| A collection built inside the lambda: `it.status in listOf(1, 2)` | **Rejected**. Build it outside and capture it |
+| A collection or array built inside the lambda: `it.cnt in listOf(1, 2)`, `setOf(...)`, `arrayOf(...)` | Supported. Like a captured collection, it is built in Kotlin and bound when the query runs |
+
+A collection built inside the lambda gives the same SQL as a captured collection.
+
+<!-- region: KotlinInListTest.kt#in-made-in-lambda -->
+```kotlin
+// a collection made in the lambda is computed in Kotlin and bound like a captured collection
+val list = qb.from(Order::class.java).where { it.cnt in listOf(1, 2) }
+assertEquals("select e0 from Order e0 where e0.cnt in (:p1)", list.toHql().hql())
+
+val notIn = qb.from(Order::class.java).where { it.description !in setOf("a", "b") }
+assertEquals("select e0 from Order e0 where e0.description not in (:p1)", notIn.toHql().hql())
+```
+
+An array is used like a collection.
+
+<!-- region: KotlinInListTest.kt#in-array -->
+```kotlin
+// an array works like a collection: captured, or made in the lambda
+val captured = qb.from(Order::class.java).where { it.status in codes }
+assertEquals("select e0 from Order e0 where e0.status in (:p1)", captured.toHql().hql())
+
+val made = qb.from(Order::class.java).where { it.description in arrayOf("a", "c") }
+assertEquals("select e0 from Order e0 where e0.description in (:p1)", made.toHql().hql())
+```
 
 Kotlin also has ranges (`it.status in 1..5`) and `when` with constants. See [3.14](#314-ranges-kotlin-only) and [3.15](#315-when-kotlin-only).
 
-Example code: [`ManualKotlinWhereTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinWhereTest.kt) (`in-ids`), [`KotlinSelectTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinSelectTest.kt) (`in`).
+Example code: [`ManualKotlinWhereTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinWhereTest.kt) (`in-ids`), [`KotlinSelectTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinSelectTest.kt) (`in`), [`KotlinInListTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinInListTest.kt) (`in-made-in-lambda`, `in-array`).
 
 <a id="310-association-paths"></a>
 ## 3.10 Association paths
@@ -924,12 +1073,10 @@ See [11. Errors and languages](../11-errors-and-languages.md).
 | Local `val`/`var`, loops, a block with several statements | `{ val x = 1; it.status == x }` | Write one expression |
 | A general `if (c) x else y` | | Use the allowed forms in [3.5](#35-and-or-not) |
 | Infix `and`, `or`, `xor` | `it.isActive and (it.price > 100.0)` | Use `&&`, `\|\|` |
-| A string template or `+` in the lambda (`LQL-2007`) | `it.description == "A" + it.status` | Build the string before the lambda and capture it |
-| A collection built inside the lambda | `it.status in listOf(1, 2)` | Build it outside and capture it |
 | A lambda inside the lambda | `ids.any { id -> id == it.id }` | Use `in` ([3.9](#39-in-with-a-captured-collection)) or a subquery |
-| Kotlin string functions and other stdlib functions (`LQL-3008`). `startsWith`, `endsWith`, `contains` are supported ([3.8](#38-strings)) | `it.description?.trim()`, `isBlank()`, `lowercase()` | Compare directly |
+| String functions that have no SQL function of the same meaning and other stdlib functions (`LQL-3008`). For the supported functions, see [3.8.1](#381-string-functions) | `it.description!!.padStart(5)`, `split(",")` | Compare directly |
 | A `when` compiled to a `switch` (`LQL-2010`) | `when (it.status.toInt()) { 1, 2 -> true; else -> false }` | Comparisons joined with `\|\|` ([3.15](#315-when-kotlin-only)) |
-| A range that needs a range object (`LQL-3008`) | `it.customer?.grade in 1..5`, a `LocalDateTime` range | Write two comparisons ([3.14](#314-ranges-kotlin-only)) |
+| A range on a nullable subject (`LQL-3008`) | `it.customer?.grade in 1..5` | Write two comparisons ([3.14](#314-ranges-kotlin-only)) |
 | Your own non-inline extension function | `it.isOpen()` | Make it an `inline fun` or write the condition directly |
 | Other methods of the entity | `it.calcSomething()` | Use properties only |
 | An entity collection path | `it.items.size > 0` | An `exists()` subquery |
@@ -985,31 +1132,56 @@ assertEquals("select e0 from Order e0 where e0.description >= 'a' and e0.descrip
 | `a..b`, `a until b`, `a..<b` (on `Int`, `Double`, `String`) | Yes. Two comparisons |
 | `!in` | Yes. The comparisons are reversed and joined with `or` |
 | Captured bounds (`lo..hi`) | Yes. Bind parameters |
-| A nullable subject (`Int?`), `LocalDate` and `LocalDateTime` ranges | No (`LQL-3008`) |
+| Ranges of dates and times and other `Comparable` values (`LocalDate`, `LocalDateTime`, `BigDecimal`), a captured range (`val period = from..to`) | Yes. Two comparisons |
+| A nullable subject (`Int?`) | No (`LQL-3008`) |
 | `downTo`, `step` | Yes. The values are expanded and bound as `in (:p1)` |
 
 **A subject that can be NULL.** An `Integer` property of a Java entity (`cnt`) is a platform type, so the compiler compiles it into two comparisons. lambdaQL does **not** add a null guard, so rows where `cnt` is NULL are not returned (SQL meaning).
-An `Int?` subject from `?.` and date ranges are compiled into range objects, so they are rejected. Write them as two comparisons.
+An `Int?` subject from `?.` is compiled into a range object, so it is rejected. Write it as two comparisons.
 
 <!-- region: ManualKotlinWhereTest.kt#range-rejected -->
 ```kotlin
-// a range object is not translated: a nullable subject, or a range of dates
+// a range of a nullable subject is a range object: not translated
 val nullable = assertThrows<LambdaQLException> {
     qb.from(Order::class.java).where { it.customer?.grade in 1..5 }.toHql()
 }
 assertTrue(nullable.message!!.startsWith("[LQL-3008]"))
 
-val dates = assertThrows<LambdaQLException> {
-    qb.from(Order::class.java).where { it.updateAt in from..to }.toHql()
-}
-assertTrue(dates.message!!.startsWith("[LQL-3008]"))
-
 // write the two comparisons instead
-val q = qb.from(Order::class.java).where { it.updateAt >= from && it.updateAt <= to }
-assertEquals("select e0 from Order e0 where e0.updateAt >= :p1 and e0.updateAt <= :p2", q.toHql().hql())
+val q = qb.from(Order::class.java).where { it.customer?.grade != null && it.customer!!.grade!! >= 1 && it.customer!!.grade!! <= 5 }
+assertEquals("select e0 from Order e0 join e0.customer j1 where j1.grade is not null and j1.grade >= 1 and j1.grade <= 5", q.toHql().hql())
 ```
 
-Example code: [`ManualKotlinWhereTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinWhereTest.kt) (`ranges`, `range-rejected`).
+**Ranges of dates and times.** Ranges of `LocalDate`, `LocalDateTime` and similar types also become two comparisons. `..<` leaves out the end.
+For a captured range, both ends are read and bound when the query runs.
+
+<!-- region: KotlinTimeCompareTest.kt#range -->
+```kotlin
+// a range of dates: two comparisons; ..< leaves out the end
+val closed = qb.from(Order::class.java).where { it.updateAt in from..to }
+assertEquals("select e0 from Order e0 where :p1 <= e0.updateAt and e0.updateAt <= :p2", closed.toHql().hql())
+
+val halfOpen = qb.from(Order::class.java).where { it.updateAt in from..<to }
+assertEquals("select e0 from Order e0 where :p1 <= e0.updateAt and e0.updateAt < :p2", halfOpen.toHql().hql())
+
+// a captured range: its ends are read when the query runs
+val period = from..to
+val captured = qb.from(Order::class.java).where { it.updateAt in period }
+assertEquals("select e0 from Order e0 where :p1 <= e0.updateAt and e0.updateAt <= :p2", captured.toHql().hql())
+```
+
+For time ranges, `from..<to`, which leaves out the end, is recommended. If you choose a day or a month with `from..to`, the fractional seconds of the end time can be left out.
+
+If you need an extension function such as `it.updateAt.isBetween(from, to)`, write your own as `inline`. The body of an `inline` function is read as part of the lambda.
+
+<!-- region: KotlinTimeCompareTest.kt#own-extension -->
+```kotlin
+// your own inline extension: its body is read as part of the lambda (the compiler writes two compareTo calls)
+val own = qb.from(Order::class.java).where { it.updateAt.isBetween(from, to) }
+assertEquals("select e0 from Order e0 where e0.updateAt >= :p1 and e0.updateAt <= :p2", own.toHql().hql())
+```
+
+Example code: [`ManualKotlinWhereTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinWhereTest.kt) (`ranges`, `range-rejected`), [`KotlinTimeCompareTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinTimeCompareTest.kt) (`range`, `own-extension`).
 
 <a id="315-when-kotlin-only"></a>
 ## 3.15 `when` (Kotlin only)

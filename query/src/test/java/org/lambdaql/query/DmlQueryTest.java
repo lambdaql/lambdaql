@@ -49,35 +49,39 @@ class DmlQueryTest {
     void seed() {
         qb = new QueryBuilder(emf);
         EntityManager em = emf.createEntityManager();
-        em.getTransaction().begin();
-        for (String e : List.of("Item", "Order", "Customer", "Archive", "VOrder", "IdOrder")) {
-            em.createQuery("delete from " + e).executeUpdate();
+        try {
+            em.getTransaction().begin();
+            for (String e : List.of("Item", "Order", "Customer", "Archive", "VOrder", "IdOrder")) {
+                em.createQuery("delete from " + e).executeUpdate();
+            }
+            Customer kim = new Customer(1, "Kim", null);
+            Customer noName = new Customer(2, null, null);
+            em.persist(kim);
+            em.persist(noName);
+            Object[][] rows = {
+                    // price, status, customer
+                    {50.0, 1, kim},
+                    {150.0, 1, noName},
+                    {250.0, 2, null},
+                    {120.0, 3, kim},
+            };
+            for (Object[] r : rows) {
+                Order o = new Order();
+                o.setPrice((Double) r[0]);
+                o.setStatus(((Integer) r[1]).shortValue());
+                o.setActive(true);
+                o.setCustomer((Customer) r[2]);
+                em.persist(o);
+            }
+            VOrder v = new VOrder();
+            v.setId(1L);
+            v.setStatus(1);
+            em.persist(v);
+            em.getTransaction().commit();
+        } finally {
+            if (em.getTransaction().isActive()) em.getTransaction().rollback();
+            em.close();
         }
-        Customer kim = new Customer(1, "Kim", null);
-        Customer noName = new Customer(2, null, null);
-        em.persist(kim);
-        em.persist(noName);
-        Object[][] rows = {
-                // price, status, customer
-                {50.0, 1, kim},
-                {150.0, 1, noName},
-                {250.0, 2, null},
-                {120.0, 3, kim},
-        };
-        for (Object[] r : rows) {
-            Order o = new Order();
-            o.setPrice((Double) r[0]);
-            o.setStatus(((Integer) r[1]).shortValue());
-            o.setActive(true);
-            o.setCustomer((Customer) r[2]);
-            em.persist(o);
-        }
-        VOrder v = new VOrder();
-        v.setId(1L);
-        v.setStatus(1);
-        em.persist(v);
-        em.getTransaction().commit();
-        em.close();
     }
 
     private List<Order> orders() {
@@ -144,17 +148,21 @@ class DmlQueryTest {
 
     private void items() {
         EntityManager em = emf.createEntityManager();
-        em.getTransaction().begin();
-        List<Order> all = em.createQuery("select o from Order o order by o.id", Order.class).getResultList();
-        double[][] lines = {{0, 10}, {0, 20}, {2, 5}};     // order index, price
-        for (double[] l : lines) {
-            Item i = new Item();
-            i.setOrder(all.get((int) l[0]));
-            i.setPrice(l[1]);
-            em.persist(i);
+        try {
+            em.getTransaction().begin();
+            List<Order> all = em.createQuery("select o from Order o order by o.id", Order.class).getResultList();
+            double[][] lines = {{0, 10}, {0, 20}, {2, 5}};     // order index, price
+            for (double[] l : lines) {
+                Item i = new Item();
+                i.setOrder(all.get((int) l[0]));
+                i.setPrice(l[1]);
+                em.persist(i);
+            }
+            em.getTransaction().commit();
+        } finally {
+            if (em.getTransaction().isActive()) em.getTransaction().rollback();
+            em.close();
         }
-        em.getTransaction().commit();
-        em.close();
     }
 
     @Test

@@ -1,9 +1,6 @@
 <a id="11-errors-and-languages"></a>
 # 11. Errors and languages
 
-> [!IMPORTANT]
-> This page is older than the Korean manual. See the [Korean page](../ko/11-errors-and-languages.md) for the latest rules.
-
 [Manual home](README.md) | Tracks: [Java](java/README.md) | [Kotlin](kotlin/README.md) | Previous: 10. Rules and limits ([Java](java/10-rules-and-limits.md) | [Kotlin](kotlin/10-rules-and-limits.md)) | Next: 12. Spring Data JPA ([Java](java/12-spring-data-jpa.md) | [Kotlin](kotlin/12-spring-data-jpa.md))
 
 This page is for both languages. It shows code in separate **Java** and **Kotlin** sections.
@@ -412,7 +409,7 @@ Warnings that lambdaQL logs now:
 | Code | When |
 |---|---|
 | `LQL-4045` | A captured value of `=` or `<>` (`==`, `!=`, `equals`, `Objects.equals`) is `null`, so no row matches (SQL meaning). It is known only at run time. Logged at `WARN` level. When the value goes through an unboxing to its own primitive type (`min.doubleValue()`), as in a size comparison, the level is `DEBUG`. To find NULL, write `x == null` (see 3.6: [Java](java/03-where.md#36-null-rules) \| [Kotlin](kotlin/03-where.md#36-null-rules)) |
-| `LQL-5001` | A DB function wraps a column in a condition (`OrderFns.discount(o.getPrice()) > 10`, a Boolean function on a column, a function inside `IN` or `IS NULL`). A normal index cannot be used. Logged at `WARN` level, once per `where` lambda expression. Not logged when Oracle or PostgreSQL has a function-based (expression) index on the same expression (see [8.9](java/08-procedures-functions.md#89-warning-functions-on-columns-and-indexes-sargable)) |
+| `LQL-5001` | A DB function wraps a column in a condition (`OrderFns.discount(o.getPrice()) > 10`, a Boolean function on a column, a function inside `IN` or `IS NULL`, a standard function from a `String` method such as `lower(e0.description)`). A normal index cannot be used. Logged at `WARN` level, once per `where` lambda expression. Not logged when Oracle or PostgreSQL has a function-based (expression) index on the same expression (see [8.9](java/08-procedures-functions.md#89-warning-functions-on-columns-and-indexes-sargable)) |
 | `LQL-5002` | A subquery has `orderBy` but no `limit`, so lambdaQL removes the sort (the sort does not change the result) |
 | `LQL-5003` | An outside sort (Spring `Sort`, `SortSpec.ofPath`) uses a name that is not in the sort rules, and the mode is `SortMode.INFO` (the default, logged at `INFO` level) or `SortMode.WARN` (logged at `WARN` level). The sort runs. Logged once per entity and name (see [4.10 Sort policy](java/04-order-paging.md#sort-policy)) |
 | `LQL-5004` | The class file does not have the argument names of a procedure stub (compiled without `-parameters` or Kotlin `-java-parameters`, and no `@DbParam`), and two neighboring arguments have the same type. Logged at `INFO` level, once per procedure (see [8.4](java/08-procedures-functions.md#84-warning-argument-order)) |

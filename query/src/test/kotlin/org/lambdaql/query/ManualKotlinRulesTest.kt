@@ -31,14 +31,18 @@ class ManualKotlinRulesTest {
     fun seed() {
         qb = QueryBuilder(emf)
         val em = emf.createEntityManager()
-        em.transaction.begin()
-        for (e in listOf("Summary", "Archive", "Item", "Order", "Customer")) em.createQuery("delete from $e").executeUpdate()
-        for ((status, active) in listOf(1 to true, 1 to false, 2 to true, 3 to false)) {
-            em.persist(Order().apply { this.status = status.toShort(); price = 10.0 * status; isActive = active })
+        try {
+            em.transaction.begin()
+            for (e in listOf("Summary", "Archive", "Item", "Order", "Customer")) em.createQuery("delete from $e").executeUpdate()
+            for ((status, active) in listOf(1 to true, 1 to false, 2 to true, 3 to false)) {
+                em.persist(Order().apply { this.status = status.toShort(); price = 10.0 * status; isActive = active })
+            }
+            em.transaction.commit()
+            orders = em.createQuery("select o from Order o", Order::class.java).resultList
+        } finally {
+            if (em.transaction.isActive) em.transaction.rollback()
+            em.close()
         }
-        em.transaction.commit()
-        orders = em.createQuery("select o from Order o", Order::class.java).resultList
-        em.close()
     }
 
     private fun ids(list: List<Order>) = list.map { it.id }.sorted()

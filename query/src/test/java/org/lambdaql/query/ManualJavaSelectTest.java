@@ -50,33 +50,37 @@ class ManualJavaSelectTest {
     void seed() {
         qb = new QueryBuilder(emf);
         EntityManager em = emf.createEntityManager();
-        em.getTransaction().begin();
-        em.createQuery("delete from Item").executeUpdate();
-        em.createQuery("delete from Order").executeUpdate();
-        em.createQuery("delete from Customer").executeUpdate();
-        Customer kim = new Customer(1, "Kim", null);
-        Customer lee = new Customer(2, "Lee", null);
-        em.persist(kim);
-        em.persist(lee);
-        Object[][] rows = {
-                // price, status, customer
-                {50.0, 1, kim},
-                {150.0, 1, kim},
-                {250.0, 2, lee},
-                {120.0, 1, null},
-                {80.0, 2, kim},
-        };
-        for (Object[] r : rows) {
-            Order o = new Order();
-            o.setPrice((Double) r[0]);
-            o.setStatus(((Integer) r[1]).shortValue());
-            o.setActive(true);
-            o.setCustomer((Customer) r[2]);
-            em.persist(o);
+        try {
+            em.getTransaction().begin();
+            em.createQuery("delete from Item").executeUpdate();
+            em.createQuery("delete from Order").executeUpdate();
+            em.createQuery("delete from Customer").executeUpdate();
+            Customer kim = new Customer(1, "Kim", null);
+            Customer lee = new Customer(2, "Lee", null);
+            em.persist(kim);
+            em.persist(lee);
+            Object[][] rows = {
+                    // price, status, customer
+                    {50.0, 1, kim},
+                    {150.0, 1, kim},
+                    {250.0, 2, lee},
+                    {120.0, 1, null},
+                    {80.0, 2, kim},
+            };
+            for (Object[] r : rows) {
+                Order o = new Order();
+                o.setPrice((Double) r[0]);
+                o.setStatus(((Integer) r[1]).shortValue());
+                o.setActive(true);
+                o.setCustomer((Customer) r[2]);
+                em.persist(o);
+            }
+            em.getTransaction().commit();
+            all = em.createQuery("select o from Order o left join fetch o.customer", Order.class).getResultList();
+        } finally {
+            if (em.getTransaction().isActive()) em.getTransaction().rollback();
+            em.close();
         }
-        em.getTransaction().commit();
-        all = em.createQuery("select o from Order o left join fetch o.customer", Order.class).getResultList();
-        em.close();
     }
 
     @Test

@@ -43,42 +43,46 @@ class ManualKotlinNotesTest {
     fun seed() {
         qb = QueryBuilder(emf)
         val em = emf.createEntityManager()
-        em.transaction.begin()
-        for (e in listOf("Summary", "Archive", "Item", "Order", "Customer", "Coded")) em.createQuery("delete from $e").executeUpdate()
-        val kim = Customer(1, "Kim", null).apply { grade = 5 }
-        val lee = Customer(2, "Lee", null).apply { grade = 2 }
-        val noName = Customer(3, null, null)
-        for (c in listOf(kim, lee, noName)) em.persist(c)
-        // status, price, active, customer, description, total, cnt
-        data class Row(val status: Int, val price: Double, val active: Boolean, val customer: Customer?, val description: String?, val total: Double?, val cnt: Int?)
-        val rows = listOf(
-            Row(1, 50.0, true, kim, "x", null, 1),
-            Row(1, 150.0, false, lee, "", 2.0, 2),
-            Row(2, 250.0, true, null, null, 5.0, null),
-            Row(3, 80.0, true, noName, "abcd", null, 1),
-            Row(1, 120.0, false, kim, "abc", 4.0, null),
-        )
-        val saved = rows.map { r ->
-            Order().apply {
-                status = r.status.toShort()
-                price = r.price
-                isActive = r.active
-                customer = r.customer
-                description = r.description
-                total = r.total
-                cnt = r.cnt
-                custName = if (r.status == 2 || r.description == "x") r.description else "other"   // NULL = NULL in the third row
-            }.also { em.persist(it) }
+        try {
+            em.transaction.begin()
+            for (e in listOf("Summary", "Archive", "Item", "Order", "Customer", "Coded")) em.createQuery("delete from $e").executeUpdate()
+            val kim = Customer(1, "Kim", null).apply { grade = 5 }
+            val lee = Customer(2, "Lee", null).apply { grade = 2 }
+            val noName = Customer(3, null, null)
+            for (c in listOf(kim, lee, noName)) em.persist(c)
+            // status, price, active, customer, description, total, cnt
+            data class Row(val status: Int, val price: Double, val active: Boolean, val customer: Customer?, val description: String?, val total: Double?, val cnt: Int?)
+            val rows = listOf(
+                Row(1, 50.0, true, kim, "x", null, 1),
+                Row(1, 150.0, false, lee, "", 2.0, 2),
+                Row(2, 250.0, true, null, null, 5.0, null),
+                Row(3, 80.0, true, noName, "abcd", null, 1),
+                Row(1, 120.0, false, kim, "abc", 4.0, null),
+            )
+            val saved = rows.map { r ->
+                Order().apply {
+                    status = r.status.toShort()
+                    price = r.price
+                    isActive = r.active
+                    customer = r.customer
+                    description = r.description
+                    total = r.total
+                    cnt = r.cnt
+                    custName = if (r.status == 2 || r.description == "x") r.description else "other"   // NULL = NULL in the third row
+                }.also { em.persist(it) }
+            }
+            val its = listOf(saved[0] to 5, saved[0] to 20, saved[2] to 15)
+            for ((o, qty) in its) em.persist(Item().apply { order = o; this.qty = qty; price = 1.0 })
+            for ((code, vip) in listOf("A" to true, "B" to false, "C" to null)) em.persist(Coded(code, vip))
+            em.transaction.commit()
+            items = its.map { it.first.id to it.second }
+            em.clear()          // read the rows back from the database (Oracle stores "" as NULL)
+            orders = em.createQuery("select o from Order o left join fetch o.customer", Order::class.java).resultList
+            codes = em.createQuery("select c from Coded c", Coded::class.java).resultList
+        } finally {
+            if (em.transaction.isActive) em.transaction.rollback()
+            em.close()
         }
-        val its = listOf(saved[0] to 5, saved[0] to 20, saved[2] to 15)
-        for ((o, qty) in its) em.persist(Item().apply { order = o; this.qty = qty; price = 1.0 })
-        for ((code, vip) in listOf("A" to true, "B" to false, "C" to null)) em.persist(Coded(code, vip))
-        em.transaction.commit()
-        items = its.map { it.first.id to it.second }
-        em.clear()          // read the rows back from the database (Oracle stores "" as NULL)
-        orders = em.createQuery("select o from Order o left join fetch o.customer", Order::class.java).resultList
-        codes = em.createQuery("select c from Coded c", Coded::class.java).resultList
-        em.close()
     }
 
     private fun ids(list: List<Order>) = list.map { it.id }.sorted()

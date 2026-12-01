@@ -64,24 +64,28 @@ class ProjectionTest {
     void seed() {
         qb = new QueryBuilder(emf);
         EntityManager em = emf.createEntityManager();
-        em.getTransaction().begin();
-        for (String e : List.of("Summary", "Item", "Order", "Customer")) em.createQuery("delete from " + e).executeUpdate();
-        Customer kim = new Customer(1, "Kim", null);
-        Customer lee = new Customer(2, "Lee", null);
-        em.persist(kim);
-        em.persist(lee);
-        Object[][] rows = {{1, 50.0, kim}, {1, 150.0, kim}, {2, 250.0, lee}, {1, 120.0, null}, {3, 80.0, kim}, {1, 150.0, lee}};
-        for (Object[] r : rows) {
-            Order o = new Order();
-            o.setStatus(((Integer) r[0]).shortValue());
-            o.setPrice((Double) r[1]);
-            o.setActive(true);
-            o.setCustomer((Customer) r[2]);
-            em.persist(o);
+        try {
+            em.getTransaction().begin();
+            for (String e : List.of("Summary", "Item", "Order", "Customer")) em.createQuery("delete from " + e).executeUpdate();
+            Customer kim = new Customer(1, "Kim", null);
+            Customer lee = new Customer(2, "Lee", null);
+            em.persist(kim);
+            em.persist(lee);
+            Object[][] rows = {{1, 50.0, kim}, {1, 150.0, kim}, {2, 250.0, lee}, {1, 120.0, null}, {3, 80.0, kim}, {1, 150.0, lee}};
+            for (Object[] r : rows) {
+                Order o = new Order();
+                o.setStatus(((Integer) r[0]).shortValue());
+                o.setPrice((Double) r[1]);
+                o.setActive(true);
+                o.setCustomer((Customer) r[2]);
+                em.persist(o);
+            }
+            em.getTransaction().commit();
+            orders = em.createQuery("select o from Order o left join fetch o.customer", Order.class).getResultList();
+        } finally {
+            if (em.getTransaction().isActive()) em.getTransaction().rollback();
+            em.close();
         }
-        em.getTransaction().commit();
-        orders = em.createQuery("select o from Order o left join fetch o.customer", Order.class).getResultList();
-        em.close();
     }
 
     private static Integer customerId(Order o) {

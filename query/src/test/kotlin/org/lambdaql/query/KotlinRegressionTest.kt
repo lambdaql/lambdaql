@@ -38,20 +38,24 @@ class KotlinRegressionTest {
     fun seed() {
         qb = QueryBuilder(emf)
         val em = emf.createEntityManager()
-        em.transaction.begin()
-        for (e in listOf("Summary", "Archive", "Item", "Order", "Customer")) em.createQuery("delete from $e").executeUpdate()
-        // status, total, cnt
-        for ((status, total, cnt) in listOf(Triple(1, null, 1), Triple(2, 2.0, 2), Triple(3, 5.0, null), Triple(4, null, 1), Triple(5, 4.0, null))) {
-            em.persist(Order().apply {
-                this.status = status.toShort()
-                this.price = 10.0 * status
-                this.isActive = true
-                this.total = total
-                this.cnt = cnt
-            })
+        try {
+            em.transaction.begin()
+            for (e in listOf("Summary", "Archive", "Item", "Order", "Customer")) em.createQuery("delete from $e").executeUpdate()
+            // status, total, cnt
+            for ((status, total, cnt) in listOf(Triple(1, null, 1), Triple(2, 2.0, 2), Triple(3, 5.0, null), Triple(4, null, 1), Triple(5, 4.0, null))) {
+                em.persist(Order().apply {
+                    this.status = status.toShort()
+                    this.price = 10.0 * status
+                    this.isActive = true
+                    this.total = total
+                    this.cnt = cnt
+                })
+            }
+            em.transaction.commit()
+        } finally {
+            if (em.transaction.isActive) em.transaction.rollback()
+            em.close()
         }
-        em.transaction.commit()
-        em.close()
     }
 
     private fun orders(): List<Order> {
@@ -128,16 +132,20 @@ class KotlinRegressionTest {
     @Test
     fun twoStepPath() {
         val em = emf.createEntityManager()
-        em.transaction.begin()
-        val kim = Customer(1, "Kim", null)
-        em.persist(kim)
-        val withCustomer = Order().apply { status = 7; price = 1.0; isActive = true; customer = kim }
-        val withoutCustomer = Order().apply { status = 7; price = 1.0; isActive = true }
-        em.persist(withCustomer)
-        em.persist(withoutCustomer)
-        for (o in listOf(withCustomer, withoutCustomer, null)) em.persist(Item().apply { order = o; price = 1.0; qty = 1 })
-        em.transaction.commit()
-        em.close()
+        try {
+            em.transaction.begin()
+            val kim = Customer(1, "Kim", null)
+            em.persist(kim)
+            val withCustomer = Order().apply { status = 7; price = 1.0; isActive = true; customer = kim }
+            val withoutCustomer = Order().apply { status = 7; price = 1.0; isActive = true }
+            em.persist(withCustomer)
+            em.persist(withoutCustomer)
+            for (o in listOf(withCustomer, withoutCustomer, null)) em.persist(Item().apply { order = o; price = 1.0; qty = 1 })
+            em.transaction.commit()
+        } finally {
+            if (em.transaction.isActive) em.transaction.rollback()
+            em.close()
+        }
         // the comparison goes through !! at the last step: no item without an order or a customer can match,
         // so both steps are inner joins
         val kimItems = qb.from(Item::class.java).where { it.order?.customer!!.name == "Kim" }

@@ -1,9 +1,6 @@
 <a id="11-errors-and-languages"></a>
 # 11. エラーと言語
 
-> [!IMPORTANT]
-> このページは韓国語版のマニュアルより古い内容です。最新のルールは[韓国語のページ](../ko/11-errors-and-languages.md)を参照してください。
-
 [マニュアルのホーム](README.md) | トラック: [Java](java/README.md) | [Kotlin](kotlin/README.md) | 前: 10. ルールと制限（[Java](java/10-rules-and-limits.md) | [Kotlin](kotlin/10-rules-and-limits.md)） | 次: 12. Spring Data JPA（[Java](java/12-spring-data-jpa.md) | [Kotlin](kotlin/12-spring-data-jpa.md)）
 
 このページは両方の言語向けです。コードは **Java** と **Kotlin** のセクションに分けて載せています。
@@ -412,7 +409,7 @@ lambdaQL は **SLF4J API** でログを出します。
 | コード | 発生する条件 |
 |---|---|
 | `LQL-4045` | `=`・`<>`（`==`、`!=`、`equals`、`Objects.equals`）でキャプチャした値が `null` のため、合う行がないとき（SQL の意味）。実行するときにだけ分かる。`WARN` レベルで出る。大小比較のように同じ基本型へのアンボクシング（`min.doubleValue()`）を経た場合は `DEBUG` レベル。NULL を探すには `x == null`（3.6 を参照: [Java](java/03-where.md#36-null-rules) \| [Kotlin](kotlin/03-where.md#36-null-rules)） |
-| `LQL-5001` | 条件で DB 関数がカラムを包んでいるとき（`OrderFns.discount(o.getPrice()) > 10`、カラムに適用した Boolean の関数、`IN` や `IS NULL` の中の関数）。通常のインデックスを使えない。`where` のラムダ式ごとに 1 回、`WARN` レベルで出る。Oracle や PostgreSQL で同じ式の関数ベース（式）インデックスがあれば出ない（[8.9](java/08-procedures-functions.md#89-warning-functions-on-columns-and-indexes-sargable) を参照） |
+| `LQL-5001` | 条件で DB 関数がカラムを包んでいるとき（`OrderFns.discount(o.getPrice()) > 10`、カラムに適用した Boolean の関数、`IN` や `IS NULL` の中の関数、`String` のメソッドから来た `lower(e0.description)` のような標準関数）。通常のインデックスを使えない。`where` のラムダ式ごとに 1 回、`WARN` レベルで出る。Oracle や PostgreSQL で同じ式の関数ベース（式）インデックスがあれば出ない（[8.9](java/08-procedures-functions.md#89-warning-functions-on-columns-and-indexes-sargable) を参照） |
 | `LQL-5002` | サブクエリに `orderBy` があって `limit` がないため、lambdaQL がソートを取り除くとき（ソートは結果に影響しない） |
 | `LQL-5003` | 外部のソート（Spring の `Sort`、`SortSpec.ofPath`）がソートのルールにない名前を使い、モードが `SortMode.INFO`（デフォルト、`INFO` レベルで出る）か `SortMode.WARN`（`WARN` レベルで出る）のとき。ソートは実行される。エンティティと名前ごとに 1 回出る（[4.10 ソートポリシー](java/04-order-paging.md#sort-policy) を参照） |
 | `LQL-5004` | クラスファイルにプロシージャのスタブの引数名がなく（`-parameters`、Kotlin の `-java-parameters` なしでコンパイルし、`@DbParam` もない）、隣り合う 2 つの引数の型が同じとき。プロシージャごとに 1 回、`INFO` レベルで出る（[8.4](java/08-procedures-functions.md#84-warning-argument-order) を参照） |

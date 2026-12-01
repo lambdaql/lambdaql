@@ -664,6 +664,8 @@ assertEquals("select concat(e0.description, '#', str(e0.status)) from Order e0 w
 <!-- region: KotlinStringFunctionTest.kt#template-captured -->
 ```kotlin
 // only captured values: the text is made in Kotlin and bound
+val a = "lee"
+val b = "01"
 val q = qb.from(Order::class.java).where { "$a-$b" == it.description }
 assertEquals("select e0 from Order e0 where e0.description = :p1", q.toHql().hql())
 ```
@@ -1170,7 +1172,7 @@ assertEquals("select e0 from Order e0 where :p1 <= e0.updateAt and e0.updateAt <
 
 시간 범위는 끝을 빼는 `from..<to`를 권합니다. `from..to`로 하루나 한 달을 고르면 끝 시각의 소수 초가 빠질 수 있습니다.
 
-`it.updateAt.between(from, to)` 같은 확장 함수가 필요하면 `inline`으로 직접 만드십시오. `inline` 함수의 본문은 람다 표현식의 일부로 읽힙니다.
+`it.updateAt.isBetween(from, to)` 같은 확장 함수가 필요하면 `inline`으로 직접 만드십시오. `inline` 함수의 본문은 람다 표현식의 일부로 읽힙니다.
 
 <!-- region: KotlinTimeCompareTest.kt#own-extension -->
 ```kotlin

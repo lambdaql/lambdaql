@@ -30,17 +30,21 @@ class KotlinSelectEntityTest {
     fun seed() {
         qb = QueryBuilder(emf)
         val em = emf.createEntityManager()
-        em.transaction.begin()
-        for (e in listOf("Item", "Order", "Customer")) em.createQuery("delete from $e").executeUpdate()
-        val kim = Customer().apply { id = 1; name = "Kim" }
-        val lee = Customer().apply { id = 2; name = "Lee" }
-        em.persist(kim)
-        em.persist(lee)
-        for ((i, owner) in listOf(kim, kim, lee, null).withIndex()) {
-            em.persist(Order().apply { price = 100.0 * (i + 1); customer = owner })
+        try {
+            em.transaction.begin()
+            for (e in listOf("Item", "Order", "Customer")) em.createQuery("delete from $e").executeUpdate()
+            val kim = Customer().apply { id = 1; name = "Kim" }
+            val lee = Customer().apply { id = 2; name = "Lee" }
+            em.persist(kim)
+            em.persist(lee)
+            for ((i, owner) in listOf(kim, kim, lee, null).withIndex()) {
+                em.persist(Order().apply { price = 100.0 * (i + 1); customer = owner })
+            }
+            em.transaction.commit()
+        } finally {
+            if (em.transaction.isActive) em.transaction.rollback()
+            em.close()
         }
-        em.transaction.commit()
-        em.close()
     }
 
     private fun all(): List<Order> {

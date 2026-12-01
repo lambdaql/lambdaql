@@ -133,36 +133,44 @@ class FunctionTest {
     void seed() {
         qb = new QueryBuilder(emf);
         EntityManager em = emf.createEntityManager();
-        em.getTransaction().begin();
-        for (String sql : CREATE.get(DB)) em.createNativeQuery(sql).executeUpdate();
-        for (String e : List.of("Item", "Order", "Customer")) em.createQuery("delete from " + e).executeUpdate();
-        Customer kim = new Customer(1, "Kim", null);
-        kim.setGrade(5);
-        Customer lee = new Customer(2, "Lee", null);
-        lee.setGrade(2);
-        em.persist(kim);
-        em.persist(lee);
-        Object[][] rows = {{50.0, kim}, {150.0, kim}, {250.0, lee}, {120.0, null}};
-        for (Object[] r : rows) {
-            Order o = new Order();
-            o.setStatus((short) 1);
-            o.setPrice((Double) r[0]);
-            o.setActive(true);
-            o.setCustomer((Customer) r[1]);
-            em.persist(o);
+        try {
+            em.getTransaction().begin();
+            for (String sql : CREATE.get(DB)) em.createNativeQuery(sql).executeUpdate();
+            for (String e : List.of("Item", "Order", "Customer")) em.createQuery("delete from " + e).executeUpdate();
+            Customer kim = new Customer(1, "Kim", null);
+            kim.setGrade(5);
+            Customer lee = new Customer(2, "Lee", null);
+            lee.setGrade(2);
+            em.persist(kim);
+            em.persist(lee);
+            Object[][] rows = {{50.0, kim}, {150.0, kim}, {250.0, lee}, {120.0, null}};
+            for (Object[] r : rows) {
+                Order o = new Order();
+                o.setStatus((short) 1);
+                o.setPrice((Double) r[0]);
+                o.setActive(true);
+                o.setCustomer((Customer) r[1]);
+                em.persist(o);
+            }
+            em.getTransaction().commit();
+            orders = em.createQuery("select o from Order o left join fetch o.customer", Order.class).getResultList();
+        } finally {
+            if (em.getTransaction().isActive()) em.getTransaction().rollback();
+            em.close();
         }
-        em.getTransaction().commit();
-        orders = em.createQuery("select o from Order o left join fetch o.customer", Order.class).getResultList();
-        em.close();
     }
 
     @AfterAll
     void dropFunctions() {
         EntityManager em = emf.createEntityManager();
-        em.getTransaction().begin();
-        for (String sql : DROP.get(DB)) em.createNativeQuery(sql).executeUpdate();
-        em.getTransaction().commit();
-        em.close();
+        try {
+            em.getTransaction().begin();
+            for (String sql : DROP.get(DB)) em.createNativeQuery(sql).executeUpdate();
+            em.getTransaction().commit();
+        } finally {
+            if (em.getTransaction().isActive()) em.getTransaction().rollback();
+            em.close();
+        }
     }
 
     private static List<Long> idsOf(List<Order> list) {

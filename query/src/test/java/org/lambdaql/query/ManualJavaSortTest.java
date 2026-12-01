@@ -41,36 +41,40 @@ class ManualJavaSortTest {
     void seed() {
         qb = new QueryBuilder(emf);
         EntityManager em = emf.createEntityManager();
-        em.getTransaction().begin();
-        em.createQuery("delete from Item").executeUpdate();
-        em.createQuery("delete from Order").executeUpdate();
-        em.createQuery("delete from Customer").executeUpdate();
-        Customer kim = new Customer(1, "Kim", null);
-        Customer lee = new Customer(2, "Lee", null);
-        em.persist(kim);
-        em.persist(lee);
-        Object[][] rows = {
-                // price, status, active, description, customer, updateAt (day of January 2026)
-                {50.0, 1, true, "a", kim, 3},
-                {150.0, 1, true, "b", lee, 1},
-                {250.0, 2, false, null, kim, 5},
-                {120.0, 1, true, "c", null, 2},
-                {80.0, 1, true, null, kim, 4},
-                {90.0, 1, false, "d", lee, 6},
-        };
-        for (Object[] r : rows) {
-            Order o = new Order();
-            o.setPrice((Double) r[0]);
-            o.setStatus(((Integer) r[1]).shortValue());
-            o.setActive((Boolean) r[2]);
-            o.setDescription((String) r[3]);
-            o.setCustomer((Customer) r[4]);
-            o.setUpdateAt(LocalDateTime.of(2026, 1, (Integer) r[5], 0, 0));
-            em.persist(o);
+        try {
+            em.getTransaction().begin();
+            em.createQuery("delete from Item").executeUpdate();
+            em.createQuery("delete from Order").executeUpdate();
+            em.createQuery("delete from Customer").executeUpdate();
+            Customer kim = new Customer(1, "Kim", null);
+            Customer lee = new Customer(2, "Lee", null);
+            em.persist(kim);
+            em.persist(lee);
+            Object[][] rows = {
+                    // price, status, active, description, customer, updateAt (day of January 2026)
+                    {50.0, 1, true, "a", kim, 3},
+                    {150.0, 1, true, "b", lee, 1},
+                    {250.0, 2, false, null, kim, 5},
+                    {120.0, 1, true, "c", null, 2},
+                    {80.0, 1, true, null, kim, 4},
+                    {90.0, 1, false, "d", lee, 6},
+            };
+            for (Object[] r : rows) {
+                Order o = new Order();
+                o.setPrice((Double) r[0]);
+                o.setStatus(((Integer) r[1]).shortValue());
+                o.setActive((Boolean) r[2]);
+                o.setDescription((String) r[3]);
+                o.setCustomer((Customer) r[4]);
+                o.setUpdateAt(LocalDateTime.of(2026, 1, (Integer) r[5], 0, 0));
+                em.persist(o);
+            }
+            em.getTransaction().commit();
+            all = em.createQuery("select o from Order o left join fetch o.customer", Order.class).getResultList();
+        } finally {
+            if (em.getTransaction().isActive()) em.getTransaction().rollback();
+            em.close();
         }
-        em.getTransaction().commit();
-        all = em.createQuery("select o from Order o left join fetch o.customer", Order.class).getResultList();
-        em.close();
     }
 
     @AfterEach

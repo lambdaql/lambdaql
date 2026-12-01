@@ -1,9 +1,6 @@
 <a id="7-update-insert-delete-kotlin"></a>
 # 7. 更新、挿入、削除（Kotlin）
 
-> [!IMPORTANT]
-> このページは韓国語版のマニュアルより古い内容です。最新のルールは[韓国語のページ](../../ko/kotlin/07-dml.md)を参照してください。
-
 [Kotlin トラック](README.md) | [マニュアルのホーム](../README.md) | 前: [6. 選択、集計、グループ化](06-select-group.md) | 次: [8. プロシージャと DB 関数](08-procedures-functions.md) | [このページの Java 版](../java/07-dml.md)
 
 共通ページ: [1. 概要](../01-overview.md) · [11. エラーと言語](../11-errors-and-languages.md)
@@ -415,7 +412,6 @@ Upsert のルールは [7.6 Upsert](07-6-upsert.md#rules) にあります。
 |---|---|
 | 代入を選ぶためのラムダ式の中の `if`: `LQL-2009` | `set()` を何回も呼ぶ |
 | `++`、`--`、`apply`、`with`、`also`: `LQL-2003` | `+= 1` か直接の代入を使う |
-| 文字列テンプレートや `+`（`"${it.description}_x"`）: `LQL-2007` | 文字列はラムダ式の外で作ってキャプチャする |
 | `insert ... select` の明示的な結合 | 多対一のパスを使う |
 | `returning` | DML の後にもう一度選択する |
 | データベースの時刻（`current_timestamp`） | アプリケーションの時刻をバインドする |

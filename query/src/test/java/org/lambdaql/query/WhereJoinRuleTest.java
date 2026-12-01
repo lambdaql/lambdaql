@@ -34,27 +34,31 @@ class WhereJoinRuleTest {
     void seed() {
         qb = new QueryBuilder(emf);
         EntityManager em = emf.createEntityManager();
-        em.getTransaction().begin();
-        for (String e : List.of("Item", "Order", "Customer", "Archive", "VOrder", "IdOrder")) {
-            em.createQuery("delete from " + e).executeUpdate();
+        try {
+            em.getTransaction().begin();
+            for (String e : List.of("Item", "Order", "Customer", "Archive", "VOrder", "IdOrder")) {
+                em.createQuery("delete from " + e).executeUpdate();
+            }
+            Customer kim = new Customer(1, "Kim", null);
+            Customer lee = new Customer(2, "Lee", null);
+            Customer noName = new Customer(3, null, null);
+            em.persist(kim);
+            em.persist(lee);
+            em.persist(noName);
+            Object[][] rows = {{1, kim}, {1, null}, {2, lee}, {2, null}, {3, noName}};
+            for (Object[] r : rows) {
+                Order o = new Order();
+                o.setStatus(((Integer) r[0]).shortValue());
+                o.setPrice(10.0);
+                o.setActive(true);
+                o.setCustomer((Customer) r[1]);
+                em.persist(o);
+            }
+            em.getTransaction().commit();
+        } finally {
+            if (em.getTransaction().isActive()) em.getTransaction().rollback();
+            em.close();
         }
-        Customer kim = new Customer(1, "Kim", null);
-        Customer lee = new Customer(2, "Lee", null);
-        Customer noName = new Customer(3, null, null);
-        em.persist(kim);
-        em.persist(lee);
-        em.persist(noName);
-        Object[][] rows = {{1, kim}, {1, null}, {2, lee}, {2, null}, {3, noName}};
-        for (Object[] r : rows) {
-            Order o = new Order();
-            o.setStatus(((Integer) r[0]).shortValue());
-            o.setPrice(10.0);
-            o.setActive(true);
-            o.setCustomer((Customer) r[1]);
-            em.persist(o);
-        }
-        em.getTransaction().commit();
-        em.close();
     }
 
     private List<Order> orders() {

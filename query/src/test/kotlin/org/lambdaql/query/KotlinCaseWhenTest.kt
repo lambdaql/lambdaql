@@ -32,11 +32,15 @@ class KotlinCaseWhenTest {
     fun seed() {
         qb = QueryBuilder(emf)
         val em = emf.createEntityManager()
-        em.transaction.begin()
-        for (e in listOf("Item", "Order", "Customer", "Archive", "Summary")) em.createQuery("delete from $e").executeUpdate()
-        for (i in 1..6) em.persist(Order().apply { status = (i % 3).toShort(); price = 40.0 * i; isActive = i % 2 == 0 })
-        em.transaction.commit()
-        em.close()
+        try {
+            em.transaction.begin()
+            for (e in listOf("Item", "Order", "Customer", "Archive", "Summary")) em.createQuery("delete from $e").executeUpdate()
+            for (i in 1..6) em.persist(Order().apply { status = (i % 3).toShort(); price = 40.0 * i; isActive = i % 2 == 0 })
+            em.transaction.commit()
+        } finally {
+            if (em.transaction.isActive) em.transaction.rollback()
+            em.close()
+        }
     }
 
     private fun all(): List<Order> {

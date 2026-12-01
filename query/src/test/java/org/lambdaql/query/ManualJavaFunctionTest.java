@@ -108,35 +108,43 @@ class ManualJavaFunctionTest {
     void seed() {
         qb = new QueryBuilder(emf);
         EntityManager em = emf.createEntityManager();
-        em.getTransaction().begin();
-        for (String sql : CREATE.get(DB)) em.createNativeQuery(sql).executeUpdate();
-        for (String e : List.of("Item", "Order", "Customer")) em.createQuery("delete from " + e).executeUpdate();
-        Customer kim = new Customer(1, "Kim", null);
-        Customer lee = new Customer(2, "Lee", null);
-        Customer park = new Customer(3, "Park", null);
-        em.persist(kim);
-        em.persist(lee);
-        em.persist(park);
-        Object[][] rows = {{50.0, kim}, {150.0, kim}, {250.0, lee}, {120.0, null}, {60.0, park}};
-        for (Object[] r : rows) {
-            Order o = new Order();
-            o.setStatus((short) 1);
-            o.setPrice((Double) r[0]);
-            o.setActive(true);
-            o.setCustomer((Customer) r[1]);
-            em.persist(o);
+        try {
+            em.getTransaction().begin();
+            for (String sql : CREATE.get(DB)) em.createNativeQuery(sql).executeUpdate();
+            for (String e : List.of("Item", "Order", "Customer")) em.createQuery("delete from " + e).executeUpdate();
+            Customer kim = new Customer(1, "Kim", null);
+            Customer lee = new Customer(2, "Lee", null);
+            Customer park = new Customer(3, "Park", null);
+            em.persist(kim);
+            em.persist(lee);
+            em.persist(park);
+            Object[][] rows = {{50.0, kim}, {150.0, kim}, {250.0, lee}, {120.0, null}, {60.0, park}};
+            for (Object[] r : rows) {
+                Order o = new Order();
+                o.setStatus((short) 1);
+                o.setPrice((Double) r[0]);
+                o.setActive(true);
+                o.setCustomer((Customer) r[1]);
+                em.persist(o);
+            }
+            em.getTransaction().commit();
+        } finally {
+            if (em.getTransaction().isActive()) em.getTransaction().rollback();
+            em.close();
         }
-        em.getTransaction().commit();
-        em.close();
     }
 
     @AfterAll
     void dropFunction() {
         EntityManager em = emf.createEntityManager();
-        em.getTransaction().begin();
-        for (String sql : DROP.get(DB)) em.createNativeQuery(sql).executeUpdate();
-        em.getTransaction().commit();
-        em.close();
+        try {
+            em.getTransaction().begin();
+            for (String sql : DROP.get(DB)) em.createNativeQuery(sql).executeUpdate();
+            em.getTransaction().commit();
+        } finally {
+            if (em.getTransaction().isActive()) em.getTransaction().rollback();
+            em.close();
+        }
     }
 
     @Test

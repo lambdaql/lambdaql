@@ -1,9 +1,6 @@
 <a id="7-update-insert-delete-java"></a>
 # 7. 更新、插入、删除（Java）
 
-> [!IMPORTANT]
-> 本页比韩文手册旧。最新规则请参见[韩文页面](../../ko/java/07-dml.md)。
-
 [Java 路线](README.md) | [手册首页](../README.md) | 上一章：[6. 查询列、聚合与分组](06-select-group.md) | 下一章：[8. 存储过程与数据库函数](08-procedures-functions.md) | [本页的 Kotlin 版本](../kotlin/07-dml.md)
 
 公共页面：[1. 概述](../01-overview.md) · [11. 错误与语言](../11-errors-and-languages.md)
@@ -215,8 +212,8 @@ assertEquals("update Order e0 set e0.price = coalesce((select sum(s1.price) from
 | `Objects.requireNonNullElse(a, b)` | `coalesce(a, b)` |
 | `o.setCnt(o.getCnt() + 1)` | 支持。javac 会对值拆箱和装箱，但 lambdaQL 忽略这些 |
 | `o.setStatus((short) 1)` | javac 对 `short` 或 `byte` 字段要求的类型转换。常量保持为字面量 |
-| `o.setActive(!o.isActive())`（切换） | **不支持**（条件值）。使用 `where` 不同的两次 update |
-| `o.setDescription(o.getDescription() + "_x")` | **不支持**（字符串拼接） |
+| `o.setActive(!o.isActive())`（切换）、选择值的三元运算符 | `case when`（[3.5.1](03-where.md#351-values-chosen-by-a-condition)） |
+| `o.setDescription(o.getDescription() + "_x")` | `concat(e0.description, '_x')`（[3.8.1](03-where.md#381-string-functions)） |
 | 作为值的 `LocalDateTime.now()` | 在应用程序中计算后绑定 |
 | `UpdateSet<Order> u = qb.update(...).set(...)`（或 `var`） | 分步构建 update（见 [PATCH](07-2-update.md#many-set-calls-patch)） |
 
@@ -442,9 +439,7 @@ Upsert 的规则见 [7.6 Upsert](07-6-upsert.md#rules)。
 
 | 项目 | 替代做法 |
 |---|---|
-| 条件值（`c ? a : b`、作为值的 `!o.isActive()`） | – |
 | 在 Lambda 表达式中用 `if` 选择赋值 | 多次调用 `set()` |
-| 字符串拼接（`o.getDescription() + "_x"`） | – |
 | `insert ... select` 中的显式 join | 使用 many-to-one 路径 |
 | `returning` | – |
 | 数据库时间（`current_timestamp`） | 绑定应用程序时间 |

@@ -33,12 +33,16 @@ class ConvertTest {
     void seed() {
         qb = new QueryBuilder(emf);
         EntityManager em = emf.createEntityManager();
-        em.getTransaction().begin();
-        em.createQuery("delete from Coded").executeUpdate();
-        em.persist(new Coded("abc", true));
-        em.persist(new Coded("xyz", false));
-        em.getTransaction().commit();
-        em.close();
+        try {
+            em.getTransaction().begin();
+            em.createQuery("delete from Coded").executeUpdate();
+            em.persist(new Coded("abc", true));
+            em.persist(new Coded("xyz", false));
+            em.getTransaction().commit();
+        } finally {
+            if (em.getTransaction().isActive()) em.getTransaction().rollback();
+            em.close();
+        }
     }
 
     private static List<String> codes(List<Coded> rows) {

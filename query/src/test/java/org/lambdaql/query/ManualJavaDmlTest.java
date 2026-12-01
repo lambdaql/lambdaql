@@ -46,46 +46,50 @@ class ManualJavaDmlTest {
     void seed() {
         qb = new QueryBuilder(emf);
         EntityManager em = emf.createEntityManager();
-        em.getTransaction().begin();
-        for (String e : List.of("Item", "Order", "Customer", "Archive", "VOrder", "IdOrder")) {
-            em.createQuery("delete from " + e).executeUpdate();
+        try {
+            em.getTransaction().begin();
+            for (String e : List.of("Item", "Order", "Customer", "Archive", "VOrder", "IdOrder")) {
+                em.createQuery("delete from " + e).executeUpdate();
+            }
+            kim = new Customer(1, "Kim", null);
+            kim.setGrade(5);
+            lee = new Customer(2, "Lee", null);
+            lee.setGrade(2);
+            em.persist(kim);
+            em.persist(lee);
+            Object[][] rows = {
+                    // price, status, customer, cnt, total
+                    {50.0, 1, kim, 1, null},
+                    {150.0, 1, lee, null, 10.0},
+                    {250.0, 2, null, 3, null},
+                    {120.0, 3, kim, 2, 5.0},
+            };
+            for (Object[] r : rows) {
+                Order o = new Order();
+                o.setPrice((Double) r[0]);
+                o.setStatus(((Integer) r[1]).shortValue());
+                o.setActive(true);
+                o.setDescription("d");
+                o.setCustomer((Customer) r[2]);
+                o.setCnt((Integer) r[3]);
+                o.setTotal((Double) r[4]);
+                em.persist(o);
+            }
+            Order first = em.createQuery("select o from Order o where o.price = 50.0", Order.class).getSingleResult();
+            Item item = new Item();
+            item.setOrder(first);
+            item.setPrice(1.0);
+            item.setQty(1);
+            em.persist(item);
+            VOrder v = new VOrder();
+            v.setId(1L);
+            v.setStatus(1);
+            em.persist(v);
+            em.getTransaction().commit();
+        } finally {
+            if (em.getTransaction().isActive()) em.getTransaction().rollback();
+            em.close();
         }
-        kim = new Customer(1, "Kim", null);
-        kim.setGrade(5);
-        lee = new Customer(2, "Lee", null);
-        lee.setGrade(2);
-        em.persist(kim);
-        em.persist(lee);
-        Object[][] rows = {
-                // price, status, customer, cnt, total
-                {50.0, 1, kim, 1, null},
-                {150.0, 1, lee, null, 10.0},
-                {250.0, 2, null, 3, null},
-                {120.0, 3, kim, 2, 5.0},
-        };
-        for (Object[] r : rows) {
-            Order o = new Order();
-            o.setPrice((Double) r[0]);
-            o.setStatus(((Integer) r[1]).shortValue());
-            o.setActive(true);
-            o.setDescription("d");
-            o.setCustomer((Customer) r[2]);
-            o.setCnt((Integer) r[3]);
-            o.setTotal((Double) r[4]);
-            em.persist(o);
-        }
-        Order first = em.createQuery("select o from Order o where o.price = 50.0", Order.class).getSingleResult();
-        Item item = new Item();
-        item.setOrder(first);
-        item.setPrice(1.0);
-        item.setQty(1);
-        em.persist(item);
-        VOrder v = new VOrder();
-        v.setId(1L);
-        v.setStatus(1);
-        em.persist(v);
-        em.getTransaction().commit();
-        em.close();
     }
 
     private List<Order> orders() {
@@ -403,8 +407,11 @@ class ManualJavaDmlTest {
         assertEquals(10.0, find(Archive.class, 501L).getPrice(), 1e-9);
         assertEquals(20.0, find(Archive.class, 502L).getPrice(), 1e-9);
         EntityManager em = emf.createEntityManager();
-        assertEquals(2L, em.createQuery("select count(a) from Archive a", Long.class).getSingleResult());
-        em.close();
+        try {
+            assertEquals(2L, em.createQuery("select count(a) from Archive a", Long.class).getSingleResult());
+        } finally {
+            em.close();
+        }
     }
 
     /** Minimal Spring context: the datasource chosen by application-test.yaml and the test entities. */

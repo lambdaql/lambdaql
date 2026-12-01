@@ -46,39 +46,43 @@ class SubqueryTest {
         qb = new QueryBuilder(emf);
         items.clear();
         EntityManager em = emf.createEntityManager();
-        em.getTransaction().begin();
-        for (String e : List.of("Item", "Order", "Customer")) em.createQuery("delete from " + e).executeUpdate();
-        Customer kim = new Customer(1, "Kim", null);
-        kim.setGrade(5);
-        Customer lee = new Customer(2, "Lee", null);
-        lee.setGrade(2);
-        Customer park = new Customer(3, "Park", null);       // grade NULL
-        em.persist(kim);
-        em.persist(lee);
-        em.persist(park);
-        Object[][] rows = {{"o1", 1, 50.0, kim}, {"o2", 1, 150.0, kim}, {"o3", 2, 250.0, lee}, {"o4", 1, 120.0, null}, {"o5", 3, 80.0, park}};
-        for (Object[] r : rows) {
-            Order o = new Order();
-            o.setStatus(((Integer) r[1]).shortValue());
-            o.setPrice((Double) r[2]);
-            o.setActive(true);
-            o.setCustomer((Customer) r[3]);
-            em.persist(o);
-            ids.put((String) r[0], o.getId());
+        try {
+            em.getTransaction().begin();
+            for (String e : List.of("Item", "Order", "Customer")) em.createQuery("delete from " + e).executeUpdate();
+            Customer kim = new Customer(1, "Kim", null);
+            kim.setGrade(5);
+            Customer lee = new Customer(2, "Lee", null);
+            lee.setGrade(2);
+            Customer park = new Customer(3, "Park", null);       // grade NULL
+            em.persist(kim);
+            em.persist(lee);
+            em.persist(park);
+            Object[][] rows = {{"o1", 1, 50.0, kim}, {"o2", 1, 150.0, kim}, {"o3", 2, 250.0, lee}, {"o4", 1, 120.0, null}, {"o5", 3, 80.0, park}};
+            for (Object[] r : rows) {
+                Order o = new Order();
+                o.setStatus(((Integer) r[1]).shortValue());
+                o.setPrice((Double) r[2]);
+                o.setActive(true);
+                o.setCustomer((Customer) r[3]);
+                em.persist(o);
+                ids.put((String) r[0], o.getId());
+            }
+            Object[][] its = {{"o1", 5}, {"o1", 20}, {"o2", 15}, {"o3", 1}, {"o4", 12}};
+            for (Object[] r : its) {
+                Item i = new Item();
+                i.setOrder(em.find(Order.class, ids.get((String) r[0])));
+                i.setQty((Integer) r[1]);
+                i.setPrice(1.0);
+                em.persist(i);
+                items.add(new long[]{ids.get((String) r[0]), (Integer) r[1]});
+            }
+            em.getTransaction().commit();
+            orders = em.createQuery("select o from Order o left join fetch o.customer", Order.class).getResultList();
+            customers = em.createQuery("select c from Customer c", Customer.class).getResultList();
+        } finally {
+            if (em.getTransaction().isActive()) em.getTransaction().rollback();
+            em.close();
         }
-        Object[][] its = {{"o1", 5}, {"o1", 20}, {"o2", 15}, {"o3", 1}, {"o4", 12}};
-        for (Object[] r : its) {
-            Item i = new Item();
-            i.setOrder(em.find(Order.class, ids.get((String) r[0])));
-            i.setQty((Integer) r[1]);
-            i.setPrice(1.0);
-            em.persist(i);
-            items.add(new long[]{ids.get((String) r[0]), (Integer) r[1]});
-        }
-        em.getTransaction().commit();
-        orders = em.createQuery("select o from Order o left join fetch o.customer", Order.class).getResultList();
-        customers = em.createQuery("select c from Customer c", Customer.class).getResultList();
-        em.close();
     }
 
     private static List<Long> idsOf(List<Order> list) {

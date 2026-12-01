@@ -67,27 +67,31 @@ class ManualKotlinStartTest {
     fun seed() {
         qb = QueryBuilder(emf)
         val em = emf.createEntityManager()
-        em.transaction.begin()
-        for (e in listOf("Summary", "Archive", "Item", "Order", "Customer", "Tag")) em.createQuery("delete from $e").executeUpdate()
-        val kim = Customer(1, "Kim", null).apply { grade = 5 }
-        val lee = Customer(2, "Lee", null).apply { grade = 2 }
-        em.persist(kim)
-        em.persist(lee)
-        // status, price, active, customer
-        val rows = listOf(
-            listOf(1, 50.0, true, kim), listOf(1, 150.0, true, lee), listOf(2, 250.0, false, null),
-            listOf(1, 120.0, false, null), listOf(3, 80.0, true, kim))
-        for (r in rows) {
-            em.persist(Order().apply {
-                status = (r[0] as Int).toShort()
-                price = r[1] as Double
-                isActive = r[2] as Boolean
-                customer = r[3] as Customer?
-            })
+        try {
+            em.transaction.begin()
+            for (e in listOf("Summary", "Archive", "Item", "Order", "Customer", "Tag")) em.createQuery("delete from $e").executeUpdate()
+            val kim = Customer(1, "Kim", null).apply { grade = 5 }
+            val lee = Customer(2, "Lee", null).apply { grade = 2 }
+            em.persist(kim)
+            em.persist(lee)
+            // status, price, active, customer
+            val rows = listOf(
+                listOf(1, 50.0, true, kim), listOf(1, 150.0, true, lee), listOf(2, 250.0, false, null),
+                listOf(1, 120.0, false, null), listOf(3, 80.0, true, kim))
+            for (r in rows) {
+                em.persist(Order().apply {
+                    status = (r[0] as Int).toShort()
+                    price = r[1] as Double
+                    isActive = r[2] as Boolean
+                    customer = r[3] as Customer?
+                })
+            }
+            em.transaction.commit()
+            orders = em.createQuery("select o from Order o left join fetch o.customer", Order::class.java).resultList
+        } finally {
+            if (em.transaction.isActive) em.transaction.rollback()
+            em.close()
         }
-        em.transaction.commit()
-        orders = em.createQuery("select o from Order o left join fetch o.customer", Order::class.java).resultList
-        em.close()
     }
 
     private fun ids(list: Collection<Order>) = list.map { it.id }.sorted()
@@ -250,11 +254,15 @@ class ManualKotlinStartTest {
     @Test
     fun toSetSizeCheck() {
         val em = emf.createEntityManager()
-        em.transaction.begin()
-        em.persist(Tag(1L, "same"))
-        em.persist(Tag(2L, "same"))
-        em.transaction.commit()
-        em.close()
+        try {
+            em.transaction.begin()
+            em.persist(Tag(1L, "same"))
+            em.persist(Tag(2L, "same"))
+            em.transaction.commit()
+        } finally {
+            if (em.transaction.isActive) em.transaction.rollback()
+            em.close()
+        }
         // @start region="to-set-check"
         // Tag.equals compares only the name: two different rows would become one element, so toSet() refuses
         assertThrows<IllegalStateException> { qb.from(Tag::class.java).toSet() }

@@ -29,11 +29,15 @@ class KotlinLikeTest {
     fun seed() {
         qb = QueryBuilder(emf)
         val em = emf.createEntityManager()
-        em.transaction.begin()
-        for (e in listOf("Item", "Order", "Customer", "Archive", "Summary")) em.createQuery("delete from $e").executeUpdate()
-        for (t in texts) em.persist(Order().apply { status = 1; price = 10.0; isActive = true; description = t })
-        em.transaction.commit()
-        em.close()
+        try {
+            em.transaction.begin()
+            for (e in listOf("Item", "Order", "Customer", "Archive", "Summary")) em.createQuery("delete from $e").executeUpdate()
+            for (t in texts) em.persist(Order().apply { status = 1; price = 10.0; isActive = true; description = t })
+            em.transaction.commit()
+        } finally {
+            if (em.transaction.isActive) em.transaction.rollback()
+            em.close()
+        }
     }
 
     private fun kotlinIds(p: (String) -> Boolean): List<Long?> {

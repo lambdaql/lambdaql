@@ -35,19 +35,23 @@ class CaseWhenTest {
     void seed() {
         qb = new QueryBuilder(emf);
         EntityManager em = emf.createEntityManager();
-        em.getTransaction().begin();
-        for (String e : List.of("Item", "Order", "Customer", "Archive", "VOrder", "IdOrder")) {
-            em.createQuery("delete from " + e).executeUpdate();
+        try {
+            em.getTransaction().begin();
+            for (String e : List.of("Item", "Order", "Customer", "Archive", "VOrder", "IdOrder")) {
+                em.createQuery("delete from " + e).executeUpdate();
+            }
+            for (int i = 1; i <= 6; i++) {
+                Order o = new Order();
+                o.setStatus((short) (i % 3));
+                o.setPrice(40.0 * i);
+                o.setActive(i % 2 == 0);
+                em.persist(o);
+            }
+            em.getTransaction().commit();
+        } finally {
+            if (em.getTransaction().isActive()) em.getTransaction().rollback();
+            em.close();
         }
-        for (int i = 1; i <= 6; i++) {
-            Order o = new Order();
-            o.setStatus((short) (i % 3));
-            o.setPrice(40.0 * i);
-            o.setActive(i % 2 == 0);
-            em.persist(o);
-        }
-        em.getTransaction().commit();
-        em.close();
     }
 
     private List<Order> all() {

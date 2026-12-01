@@ -143,33 +143,41 @@ class ManualKotlinFunctionTest {
     fun seed() {
         qb = QueryBuilder(emf)
         val em = emf.createEntityManager()
-        em.transaction.begin()
-        for (sql in create.getValue(db)) em.createNativeQuery(sql).executeUpdate()
-        for (e in listOf("Summary", "Item", "Order", "Customer")) em.createQuery("delete from $e").executeUpdate()
-        val kim = Customer(1, "Kim", null).apply { grade = 5 }
-        val lee = Customer(2, "Lee", null).apply { grade = 2 }
-        em.persist(kim)
-        em.persist(lee)
-        for ((price, customer) in listOf(50.0 to kim, 150.0 to kim, 250.0 to lee, 120.0 to null)) {
-            em.persist(Order().apply {
-                this.status = 1
-                this.price = price
-                this.isActive = true
-                this.customer = customer
-            })
+        try {
+            em.transaction.begin()
+            for (sql in create.getValue(db)) em.createNativeQuery(sql).executeUpdate()
+            for (e in listOf("Summary", "Item", "Order", "Customer")) em.createQuery("delete from $e").executeUpdate()
+            val kim = Customer(1, "Kim", null).apply { grade = 5 }
+            val lee = Customer(2, "Lee", null).apply { grade = 2 }
+            em.persist(kim)
+            em.persist(lee)
+            for ((price, customer) in listOf(50.0 to kim, 150.0 to kim, 250.0 to lee, 120.0 to null)) {
+                em.persist(Order().apply {
+                    this.status = 1
+                    this.price = price
+                    this.isActive = true
+                    this.customer = customer
+                })
+            }
+            em.transaction.commit()
+            orders = em.createQuery("select o from Order o left join fetch o.customer", Order::class.java).resultList
+        } finally {
+            if (em.transaction.isActive) em.transaction.rollback()
+            em.close()
         }
-        em.transaction.commit()
-        orders = em.createQuery("select o from Order o left join fetch o.customer", Order::class.java).resultList
-        em.close()
     }
 
     @AfterAll
     fun dropFunctions() {
         val em = emf.createEntityManager()
-        em.transaction.begin()
-        for (sql in drop.getValue(db)) em.createNativeQuery(sql).executeUpdate()
-        em.transaction.commit()
-        em.close()
+        try {
+            em.transaction.begin()
+            for (sql in drop.getValue(db)) em.createNativeQuery(sql).executeUpdate()
+            em.transaction.commit()
+        } finally {
+            if (em.transaction.isActive) em.transaction.rollback()
+            em.close()
+        }
     }
 
     private fun ids(list: List<Order>) = list.map { it.id }.sorted()

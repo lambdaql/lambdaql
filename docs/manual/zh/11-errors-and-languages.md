@@ -1,9 +1,6 @@
 <a id="11-errors-and-languages"></a>
 # 11. 错误与语言
 
-> [!IMPORTANT]
-> 本页比韩文手册旧。最新规则请参见[韩文页面](../ko/11-errors-and-languages.md)。
-
 [手册首页](README.md) | 路线：[Java](java/README.md) | [Kotlin](kotlin/README.md) | 上一章：10. 规则与限制（[Java](java/10-rules-and-limits.md) | [Kotlin](kotlin/10-rules-and-limits.md)） | 下一章：12. Spring Data JPA（[Java](java/12-spring-data-jpa.md) | [Kotlin](kotlin/12-spring-data-jpa.md)）
 
 本页适用于两种语言。代码分别展示在 **Java** 和 **Kotlin** 两个小节中。
@@ -412,7 +409,7 @@ lambdaQL 目前记录的警告：
 | 错误码 | 发生条件 |
 |---|---|
 | `LQL-4045` | `=`、`<>`（`==`、`!=`、`equals`、`Objects.equals`）的捕获值为 `null`，因此没有匹配的行时（SQL 语义）。只有执行时才能知道。以 `WARN` 级别记录。像大小比较那样经过拆箱为自身基本类型（`min.doubleValue()`）时为 `DEBUG` 级别。要查找 NULL，请写 `x == null`（见 3.6：[Java](java/03-where.md#36-null-rules) \| [Kotlin](kotlin/03-where.md#36-null-rules)） |
-| `LQL-5001` | 条件中数据库函数包裹列时（`OrderFns.discount(o.getPrice()) > 10`、作用于列的 Boolean 函数、`IN` 或 `IS NULL` 中的函数）。无法使用普通索引。每个 `where` Lambda 表达式以 `WARN` 级别记录一次。在 Oracle 或 PostgreSQL 中存在相同表达式的基于函数（表达式）的索引时不记录（见 [8.9](java/08-procedures-functions.md#89-warning-functions-on-columns-and-indexes-sargable)） |
+| `LQL-5001` | 条件中数据库函数包裹列时（`OrderFns.discount(o.getPrice()) > 10`、作用于列的 Boolean 函数、`IN` 或 `IS NULL` 中的函数、由 `String` 方法生成的 `lower(e0.description)` 等标准函数）。无法使用普通索引。每个 `where` Lambda 表达式以 `WARN` 级别记录一次。在 Oracle 或 PostgreSQL 中存在相同表达式的基于函数（表达式）的索引时不记录（见 [8.9](java/08-procedures-functions.md#89-warning-functions-on-columns-and-indexes-sargable)） |
 | `LQL-5002` | 子查询有 `orderBy` 但没有 `limit`，lambdaQL 移除排序时（排序不影响结果） |
 | `LQL-5003` | 外部排序（Spring `Sort`、`SortSpec.ofPath`）使用了排序规则中没有的名称，且模式为 `SortMode.INFO`（默认值，以 `INFO` 级别记录）或 `SortMode.WARN`（以 `WARN` 级别记录）时。排序会执行。每个实体和名称记录一次（见 [4.10 排序策略](java/04-order-paging.md#sort-policy)） |
 | `LQL-5004` | 类文件中没有存储过程存根的参数名称（未使用 `-parameters`、Kotlin `-java-parameters` 编译，也没有 `@DbParam`），且相邻两个参数类型相同时。每个存储过程以 `INFO` 级别记录一次（见 [8.4](java/08-procedures-functions.md#84-warning-argument-order)） |

@@ -1,9 +1,6 @@
 <a id="7-update-insert-delete-kotlin"></a>
 # 7. 更新、插入、删除（Kotlin）
 
-> [!IMPORTANT]
-> 本页比韩文手册旧。最新规则请参见[韩文页面](../../ko/kotlin/07-dml.md)。
-
 [Kotlin 路线](README.md) | [手册首页](../README.md) | 上一章：[6. 查询列、聚合与分组](06-select-group.md) | 下一章：[8. 存储过程与数据库函数](08-procedures-functions.md) | [本页的 Java 版本](../java/07-dml.md)
 
 公共页面：[1. 概述](../01-overview.md) · [11. 错误与语言](../11-errors-and-languages.md)
@@ -415,7 +412,6 @@ Upsert 的规则见 [7.6 Upsert](07-6-upsert.md#rules)。
 |---|---|
 | 在 Lambda 表达式中用 `if` 选择赋值：`LQL-2009` | 多次调用 `set()` |
 | `++`、`--`、`apply`、`with`、`also`：`LQL-2003` | 使用 `+= 1` 或直接赋值 |
-| 字符串模板或 `+`（`"${it.description}_x"`）：`LQL-2007` | 在 Lambda 表达式外部构建字符串并捕获 |
 | `insert ... select` 中的显式 join | 使用多对一路径 |
 | `returning` | DML 之后再查询一次 |
 | 数据库时间（`current_timestamp`） | 绑定应用程序时间 |

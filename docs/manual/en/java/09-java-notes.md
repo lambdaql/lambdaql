@@ -1,9 +1,6 @@
 <a id="9-java-notes"></a>
 # 9. Java notes
 
-> [!IMPORTANT]
-> This page is older than the Korean manual. See the [Korean page](../../ko/java/09-java-notes.md) for the latest rules.
-
 [Java track](README.md) | [Manual home](../README.md) | Previous: [8. Procedures and DB functions](08-procedures-functions.md) | Next: [10. Rules and limits](10-rules-and-limits.md) | [Kotlin version of this page](../kotlin/09-kotlin-notes.md)
 
 Common pages: [1. Overview](../01-overview.md) · [11. Errors and languages](../11-errors-and-languages.md)
@@ -173,8 +170,8 @@ Remember:
 - `==`, `equals` and `Objects.equals` behave the same for NULL. If the column is NULL or `p` is `null`, no row matches. If you want NULL rows, write `o.getDescription() == null` yourself.
 - The comparison follows the **database collation**, not Java. MariaDB `_ci` collations ignore case and trailing spaces. Oracle stores `''` as NULL.
 - A string constant written directly in the lambda expression becomes an HQL literal, and single quotes are escaped (`'O''Brien'`). A captured string is always a bind parameter (see [3.3](03-where.md#33-basic-form)).
-- `startsWith`, `endsWith` and `contains` on a column become `like` ([3.8](03-where.md#38-strings)). Other string methods such as `trim` and `toUpperCase` are not supported (`LQL-3008`).
-- String `+` in a lambda expression is rejected (`LQL-2007`). This is true even with only captured values (javac compiles `+` into `invokedynamic`). Build the string before the lambda expression.
+- `startsWith`, `endsWith` and `contains` on a column become `like` ([3.8](03-where.md#38-strings)). Methods such as `trim`, `toUpperCase` and `substring` become SQL functions ([3.8.1](03-where.md#381-string-functions)).
+- String `+` in a lambda expression becomes `concat(...)`. If you join only captured values, the string is built in Java and bound. Building it outside the lambda expression, as below, gives the same result.
 
 <!-- region: ManualJavaNotesTest.java#string-outside -->
 ```java
@@ -344,7 +341,7 @@ The subquery factory comes in as a **lambda expression argument** (`sub`). Every
 | Q-classes, `Order_.price` | Getters: `o.getPrice()` |
 | `count()`, `sum(...)`, ... | `Agg.count()`, `Agg.sum(...)` ([6](06-select-group.md)) |
 | `coalesce(a, b)` | `Objects.requireNonNullElse(a, b)` in a `set` value |
-| `like(...)`, `lower(...)`, `upper(...)` | Not supported (string functions on columns) |
+| `like(...)`, `lower(...)`, `upper(...)` | `String` methods such as `startsWith`, `toLowerCase()` and `toUpperCase()` ([3.8.1](03-where.md#381-string-functions)) |
 | `currentTimestamp()` | `LocalDateTime.now()`. Computed in the application and bound |
 | Your own static utility methods on entity values | **Rejected**. DB functions with `@SqlFunction` are the exception ([8](08-procedures-functions.md)) |
 
@@ -375,8 +372,8 @@ Example code: [`ManualJavaNotesTest.java`](https://github.com/lambdaql/lambdaql/
 | Ternary operator `c ? x : y` | Only `c ? x : false`, `c ? true : x`, `c ? false : true` ([3.5](03-where.md#35-and-or-not)) |
 | `&`, `\|`, `^` on booleans | Rejected. Use `&&`, `\|\|` |
 | Streams, nested lambda expressions (except `sub` subqueries) | Rejected |
-| `List.of(...)` in a lambda expression | Rejected, except as `groupBy` keys |
-| `compareTo(...) < 0` | Becomes `<`, `>`. `isBefore` and `isAfter` of `LocalDateTime` are rejected (`LQL-3008`) |
+| `List.of(...)`, `Arrays.asList(...)` in a lambda expression | As the receiver of `contains`, built in Java and bound (`in (:p1)`). In `groupBy`, a list of keys |
+| `compareTo(...) < 0` | Becomes `<`, `>`. `isBefore`, `isAfter` and `isEqual` of `java.time` also become `<`, `>`, `=` |
 | `captured.length` (an array as a captured value) | Computed in Java |
 | Records | As result types (`select`), and as row types of derived tables and CTEs (read with `r.total()`) |
 | `var` | Can be used for builder variables. The types are `SelectQuery<T>`, `OrderedSelectQuery<T>`, `ValueQuery<R>` and so on |

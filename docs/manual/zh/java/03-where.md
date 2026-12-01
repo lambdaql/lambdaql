@@ -1,9 +1,6 @@
 <a id="3-conditions-where-java"></a>
 # 3. 条件（`where`）（Java）
 
-> [!IMPORTANT]
-> 本页比韩文手册旧。最新规则请参见[韩文页面](../../ko/java/03-where.md)。
-
 [Java 路线](README.md) | [手册首页](../README.md) | 上一章：[2. 入门](02-getting-started.md) | 下一章：[4. 排序与分页](04-order-paging.md) | [本页的 Kotlin 版本](../kotlin/03-where.md)
 
 公共页面：[1. 概述](../01-overview.md) · [11. 错误与语言](../11-errors-and-languages.md)
@@ -155,8 +152,35 @@ where o1_0.kind='RUSH'
 | `o.getStatus() == 1` | `e0.status = 1` | |
 | `o.getStatus() != 1` | `e0.status <> 1` | |
 | `o.getPrice() > p` | `e0.price > :p1` | `<`、`<=`、`>=` 同理 |
-| `o.getUpdateAt().compareTo(since) > 0` | `e0.updateAt > :p1` | 日期和时间也用 `compareTo` 比较。不支持 `isAfter`、`isBefore`（`LQL-3008`） |
+| `o.getUpdateAt().compareTo(since) > 0` | `e0.updateAt > :p1` | 日期和时间也用 `compareTo` 比较 |
+| `o.getUpdateAt().isAfter(since)` | `e0.updateAt > :p1` | `isBefore` 生成 `<`，`isEqual` 生成 `=` |
+| `between(o.getUpdateAt(), from, to)` | `:p1 <= e0.updateAt and e0.updateAt <= :p2` | `org.lambdaql.Cond.between`。包含两端（与 SQL `between` 相同） |
 | `o.getDescription().compareTo("m") < 0` | `e0.description < 'm'` | `compareTo(..) op 0` 变成 `op` |
+
+<!-- region: TimeCompareTest.java#is-after -->
+```java
+SelectQuery<Order> after = qb.from(Order.class).where(o -> o.getUpdateAt().isAfter(since));
+assertEquals("select e0 from Order e0 where e0.updateAt > :p1", after.toHql().hql());
+
+SelectQuery<Order> before = qb.from(Order.class).where(o -> o.getUpdateAt().isBefore(since));
+assertEquals("select e0 from Order e0 where e0.updateAt < :p1", before.toHql().hql());
+
+SelectQuery<Order> same = qb.from(Order.class).where(o -> o.getUpdateAt().isEqual(since));
+assertEquals("select e0 from Order e0 where e0.updateAt = :p1", same.toHql().hql());
+```
+
+`isAfter`、`isBefore`、`isEqual` 可用于 `java.time` 的日期和时间类型（`LocalDate`、`LocalDateTime`、`OffsetDateTime`、`Instant` 等）的比较。
+
+**范围。** `Cond.between(x, from, to)` 是包含两端的范围。除日期和时间外，也可用于数字、字符串等 `Comparable` 值。
+
+<!-- region: TimeCompareTest.java#between -->
+```java
+// Cond.between(x, from, to): both ends included, like SQL between
+SelectQuery<Order> q = qb.from(Order.class).where(o -> between(o.getUpdateAt(), from, to));
+assertEquals("select e0 from Order e0 where :p1 <= e0.updateAt and e0.updateAt <= :p2", q.toHql().hql());
+```
+
+时间范围建议使用不含终点的形式（`!o.getUpdateAt().isBefore(from) && o.getUpdateAt().isBefore(to)`）。用 `between` 选取一天或一个月时，终点时刻的小数秒部分可能被漏掉。
 
 与数字的比较（像 `== 1` 或 `> 100.0` 这样一侧是基本类型）遵循 **SQL 语义**。
 列为 NULL 的行不会返回。
@@ -202,7 +226,7 @@ assertEquals("select e0 from Order e0 where e0.cnt in (2.5BD, 3.0BD)", in.hql())
 **浮点数：** 对于 `float`/`double` 列，lambdaQL 不保证与 Java 逐位相同的结果。
 捕获的 `NaN` 或 `Infinity` 值会在执行查询时被拒绝。
 
-示例代码：[`SqlMeaningTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/SqlMeaningTest.java)（`whole-number`）。
+示例代码：[`SqlMeaningTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/SqlMeaningTest.java)（`whole-number`）、[`TimeCompareTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/TimeCompareTest.java)（`is-after`、`between`）。
 
 <a id="35-and-or-not"></a>
 ## 3.5 AND、OR、NOT
@@ -304,13 +328,22 @@ ExecutableUpdate<Order> u = qb.update(Order.class).set(o -> o.setPrice(o.getPric
 assertEquals("update Order e0 set e0.price = case when e0.price > 100.0 then (e0.price * 0.9) else e0.price end", u.toHql().hql());
 ```
 
+切换（`!o.isActive()`）也是按条件选择的值，因此变成 `case when`。
+
+<!-- region: CaseWhenTest.java#case-toggle -->
+```java
+// a toggle is a value chosen by a condition too
+ExecutableUpdate<Order> u = qb.update(Order.class).set(o -> o.setActive(!o.isActive())).all();
+assertEquals("update Order e0 set e0.active = case when e0.active = false then true else false end", u.toHql().hql());
+```
+
 规则：
 
 - `case` 从上到下依次检查分支。因此第二个及之后分支的条件就是 Lambda 表达式中写的条件本身。
 - 在 `where` 中比较的 `case` 按行计算，因此数据库无法使用其中列的索引。此时 lambdaQL 以 `WARN` 级别记录 `LQL-5013`。
 - 按条件选择排序函数链本身的形式（`flag ? desc(o.getPrice()) : asc(o.getId())`）会被拒绝（`LQL-2023`）。请把条件写在键值内部。
 
-示例代码：[`CaseWhenTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/CaseWhenTest.java)（`case-where`、`case-select`、`case-group`、`case-sort`、`case-set`）。
+示例代码：[`CaseWhenTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/CaseWhenTest.java)（`case-where`、`case-select`、`case-group`、`case-sort`、`case-set`、`case-toggle`）。
 
 <a id="36-null-rules"></a>
 ## 3.6 NULL 规则
@@ -678,17 +711,14 @@ assertEquals("select e0 from Order e0 where e0.description like '%all' escape '!
 - `endsWith` 和 `contains` 的模式以 `%` 开头，因此无法使用列的普通索引。
 - MariaDB 和 MySQL 在默认排序规则下 `like` 不区分大小写。因此结果可能与 Java 的 `startsWith` 不同。
 - 用作检索词的捕获值为 `null` 时报错（`LQL-4047`）。
-- 不支持 `trim()`、`toUpperCase()` 等其他字符串方法（`LQL-3008`）。
-- Lambda 表达式中的字符串 `+` 会被拒绝（`LQL-2007`）。只拼接捕获值时也一样。请在 Lambda 表达式之前构造字符串。
+- `trim()`、`toLowerCase()`、字符串 `+` 等方法变成 SQL 函数（[3.8.1](#381-string-functions)）。
+- 没有同等含义 SQL 函数的方法（`strip()` 等）会被拒绝（`LQL-3008`）。
 
 <!-- region: ManualJavaWhereTest.java#rejected-forms -->
 ```java
-// a String method on an entity value other than startsWith, endsWith and contains
+// a String method that has no SQL function of the same meaning
 assertEquals("LQL-3008", assertThrows(LambdaQLException.class,
-        () -> qb.from(Order.class).where(o -> o.getDescription().trim().equals("a"))).code());
-// string concatenation inside the lambda, even of captured values only
-assertEquals("LQL-2007", assertThrows(LambdaQLException.class,
-        () -> qb.from(Order.class).where(o -> o.getDescription().equals("A" + code))).code());
+        () -> qb.from(Order.class).where(o -> o.getDescription().strip().equals("a"))).code());
 // an entity compared with an entity: compare the ids
 assertEquals("LQL-3011", assertThrows(LambdaQLException.class,
         () -> qb.from(Order.class).where(o -> o.getCustomer() == c)).code());
@@ -700,6 +730,130 @@ assertEquals("LQL-2013", assertThrows(LambdaQLException.class,
 ```
 
 示例代码：[`SelectQueryTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/SelectQueryTest.java)（`string-literal`）、[`ManualJavaWhereTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/ManualJavaWhereTest.java)（`rejected-forms`）、[`LikeTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/LikeTest.java)（`like`）。
+
+<a id="381-string-functions"></a>
+### 3.8.1 字符串函数
+
+对实体值调用的字符串方法变成 HQL 标准函数。
+
+<!-- region: StringFunctionTest.java#lower -->
+```java
+SelectQuery<Order> q = qb.from(Order.class).where(o -> o.getDescription().toLowerCase().equals("park"));
+assertEquals("select e0 from Order e0 where lower(e0.description) = 'park'", q.toHql().hql());
+```
+
+| Java | HQL |
+|---|---|
+| `toLowerCase()`、`toUpperCase()` | `lower(x)`、`upper(x)` |
+| `trim()` | `trim(x)` |
+| `length()` | `length(x)` |
+| `isEmpty()` | `length(x) = 0` |
+| `isBlank()` | `length(trim(x)) = 0` |
+| `equalsIgnoreCase(s)` | `lower(x) = lower(s)` |
+| `substring(a)`、`substring(a, b)` | `substring(x, a + 1)`、`substring(x, a + 1, b - a)` |
+| `indexOf(s)` | `locate(s, x) - 1` |
+| `replace(a, b)` | `replace(x, a, b)` |
+| `+`、`concat(s)` | `concat(...)` |
+
+<!-- region: StringFunctionTest.java#trim-length -->
+```java
+SelectQuery<Order> trimmed = qb.from(Order.class).where(o -> o.getDescription().trim().equals("Kim"));
+assertEquals("select e0 from Order e0 where trim(e0.description) = 'Kim'", trimmed.toHql().hql());
+
+SelectQuery<Order> longer = qb.from(Order.class).where(o -> o.getDescription().length() > 3);
+assertEquals("select e0 from Order e0 where length(e0.description) > 3", longer.toHql().hql());
+```
+
+<!-- region: StringFunctionTest.java#empty-blank -->
+```java
+SelectQuery<Order> empty = qb.from(Order.class).where(o -> o.getDescription().isEmpty());
+assertEquals("select e0 from Order e0 where length(e0.description) = 0", empty.toHql().hql());
+
+SelectQuery<Order> blank = qb.from(Order.class).where(o -> o.getDescription().isBlank());
+assertEquals("select e0 from Order e0 where length(trim(e0.description)) = 0", blank.toHql().hql());
+```
+
+<!-- region: StringFunctionTest.java#ignore-case -->
+```java
+String name = "Park";
+SelectQuery<Order> q = qb.from(Order.class).where(o -> o.getDescription().equalsIgnoreCase(name));
+assertEquals("select e0 from Order e0 where lower(e0.description) = lower(:p1)", q.toHql().hql());
+```
+
+Java 从 0 开始计算位置，SQL 从 1 开始。lambdaQL 会把位置平移 1。
+
+<!-- region: StringFunctionTest.java#substring -->
+```java
+// Java counts from 0, SQL from 1: substring(0, 3) is the first three characters
+SelectQuery<Order> q = qb.from(Order.class).where(o -> o.getDescription().substring(0, 3).equals("lee"));
+assertEquals("select e0 from Order e0 where substring(e0.description, 1, 3) = 'lee'", q.toHql().hql());
+```
+
+<!-- region: StringFunctionTest.java#index-of -->
+```java
+// Java gives -1 when not found and SQL locate gives 0, so 1 is taken away
+SelectQuery<Order> q = qb.from(Order.class).where(o -> o.getDescription().indexOf("-") == 3);
+assertEquals("select e0 from Order e0 where (locate('-', e0.description) - 1) = 3", q.toHql().hql());
+```
+
+<!-- region: StringFunctionTest.java#replace -->
+```java
+SelectQuery<Order> q = qb.from(Order.class).where(o -> o.getDescription().replace("-", "_").equals("lee_01"));
+assertEquals("select e0 from Order e0 where replace(e0.description, '-', '_') = 'lee_01'", q.toHql().hql());
+```
+
+字符串 `+` 变成 `concat(...)`。非字符串的值用 `str(x)` 转换。
+
+<!-- region: StringFunctionTest.java#concat -->
+```java
+String prefix = "A-";
+SelectQuery<Order> q = qb.from(Order.class).where(o -> (prefix + o.getDescription() + "!").equals("A-PARK!"));
+assertEquals("select e0 from Order e0 where concat(:p1, e0.description, '!') = 'A-PARK!'", q.toHql().hql());
+
+// a number is converted with str()
+ValueQuery<String> labels = qb.from(Order.class).where(o -> o.getStatus() == 2).select(o -> o.getDescription() + "#" + o.getStatus());
+assertEquals("select concat(e0.description, '#', str(e0.status)) from Order e0 where e0.status = 2", labels.toHql().hql());
+```
+
+只拼接捕获值时，在 Java 中构造字符串后绑定。
+
+<!-- region: StringFunctionTest.java#concat-captured -->
+```java
+// only captured values: the text is made in Java and bound
+String code = "01";
+SelectQuery<Order> q = qb.from(Order.class).where(o -> o.getDescription().equals("lee-" + code));
+assertEquals("select e0 from Order e0 where e0.description = :p1", q.toHql().hql());
+```
+
+字符串函数也可以用在 `select`、排序键和 `set` 值中。
+
+<!-- region: StringFunctionTest.java#select-sort-set -->
+```java
+ValueQuery<String> upper = qb.from(Order.class).where(o -> o.getStatus() == 2).select(o -> o.getDescription().toUpperCase());
+assertEquals("select upper(e0.description) from Order e0 where e0.status = 2", upper.toHql().hql());
+
+OrderedSelectQuery<Order> sorted = qb.from(Order.class).orderBy(o -> asc(o.getDescription().length()).asc(o.getId()));
+assertEquals("select e0 from Order e0 order by length(e0.description) asc nulls first, e0.id asc", sorted.toHql().hql());
+
+ExecutableUpdate<Order> trim = qb.update(Order.class).set(o -> o.setDescription(o.getDescription().trim())).all();
+assertEquals("update Order e0 set e0.description = trim(e0.description)", trim.toHql().hql());
+```
+
+结果与 Java 不同的情况：
+
+- 文本为 NULL 时，Java 抛出 `NullPointerException`，而 SQL 函数返回 NULL。该行不满足条件。
+- 用 `+` 拼接 NULL 时，Java 得到 `"null"`，SQL 得到 NULL。Oracle 把 NULL 当作空字符串拼接。
+- `substring` 的范围超过文本长度时，Java 抛出异常，而 SQL 只返回现有的部分。
+- Java 的 `trim()` 删除代码 32 及以下的所有字符，而 SQL `trim` 只删除空格。
+- 长度在 Java 中按 UTF-16 单元计算，在数据库中按字符数计算（MySQL、MariaDB、PostgreSQL 以 `character_length` 执行，Oracle 以 `length` 执行）。对表情符号等增补字符，值可能不同。
+- `toLowerCase(Locale)` 的 `Locale` 不起作用。大小写转换和比较遵循数据库的规则和排序规则。
+- Oracle 把 `''` 存为 NULL，因此在 Oracle 中没有满足 `isEmpty()` 和 `isBlank()` 的行。
+
+在 `where` 中用函数包裹列时，无法使用该列的普通索引。
+这种情况下 lambdaQL 以 `WARN` 级别记录 `LQL-5001`，在 `SargableMode.STRICT` 下分析失败。
+Oracle 和 PostgreSQL 中存在相同表达式的基于函数的索引（`lower(description)`）时不记录。
+
+示例代码：[`StringFunctionTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/StringFunctionTest.java)（`lower`、`trim-length`、`empty-blank`、`ignore-case`、`substring`、`index-of`、`replace`、`concat`、`concat-captured`、`select-sort-set`）。
 
 <a id="39-in-with-a-captured-collection"></a>
 ## 3.9 使用捕获集合的 IN
@@ -766,9 +920,23 @@ where o1_0.description not in (?,?)
 | 空集合 | `contains` 为 FALSE，`!contains` 为 TRUE（Hibernate 写 `1=0` / `1=1`） |
 | 1,500 个元素 | 在 H2、MariaDB、Oracle 23ai 上以一条语句运行（旧版 Oracle 有 1,000 个的限制。旧版未确认） |
 | 接收对象是实体集合：`c.getOrders().contains(order)` | **被拒绝**。请使用 `exists` 子查询（[5. 子查询](05-subquery.md)） |
-| 在 Lambda 表达式中创建的集合：`List.of(1, 2).contains(o.getStatus())` | **被拒绝**。请在外部创建并捕获 |
+| 在 Lambda 表达式中创建的集合：`List.of(1, 2).contains(o.getCnt())`、`Arrays.asList(...)` | 支持。与捕获的集合一样，在执行查询时于 Java 中创建并绑定 |
 
-示例代码：[`SelectQueryTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/SelectQueryTest.java)（`in`、`not-in`）。
+在 Lambda 表达式中创建的集合也生成与捕获集合相同的 SQL。
+
+<!-- region: InListTest.java#in-made-in-lambda -->
+```java
+// a collection made in the lambda is computed in Java and bound like a captured collection
+SelectQuery<Order> listOf = qb.from(Order.class).where(o -> List.of(1, 2).contains(o.getCnt()));
+assertEquals("select e0 from Order e0 where e0.cnt in (:p1)", listOf.toHql().hql());
+
+SelectQuery<Order> asList = qb.from(Order.class).where(o -> Arrays.asList("a", "b").contains(o.getDescription()));
+assertEquals("select e0 from Order e0 where e0.description in (:p1)", asList.toHql().hql());
+```
+
+元素会转换为列的类型并按值比较。例如，对 `short` 列的 `List.of(1, 2).contains(o.getStatus())` 变成 `status in (1, 2)`。在 Java 中 `Short` 与 `Integer` 用 `equals` 比较不相等，结果总是 false。
+
+示例代码：[`SelectQueryTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/SelectQueryTest.java)（`in`、`not-in`）、[`InListTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/InListTest.java)（`in-made-in-lambda`）。
 
 <a id="310-association-paths"></a>
 ## 3.10 关联路径
@@ -953,7 +1121,7 @@ assertEquals("select e0 from Order e0 where e0.updateAt > :p1 and e0.status = :p
 - 不使用实体的部分在**每次执行查询时**于 Java 中计算。其结果成为绑定参数。
 - 编译期常量（`static final int MAX = 5;`）不是捕获值。javac 把值复制到 Lambda 表达式中，因此像 `5` 一样成为字面量（参阅 [3.3](#33-basic-form)）。
 - Lambda 表达式只分析一次，结果会被缓存。每次调用都读取新的捕获值。
-- 只有实体部分成为 SQL。`form.text().trim()` 在 Java 中计算。对实体值的 `o.getDescription().trim()` 会被拒绝（`LQL-3008`）。
+- 只有实体部分成为 SQL。`form.text().trim()` 在 Java 中计算，对实体值的 `o.getDescription().trim()` 变成 SQL `trim(e0.description)`（[3.8.1](#381-string-functions)）。
 - Java 中捕获的局部变量必须是事实上的 final。如果值会变化，请在 Lambda 表达式之前计算到新变量中。
 - 使用字段的 Lambda 表达式会捕获 `this`。请参阅 [9.8](09-java-notes.md#98-lambdas-in-instance-methods-capture-this)。
 
@@ -991,9 +1159,8 @@ lambdaQL 分析失败时，抛出包含代码 `[LQL-xxxx]` 和源代码行号的
 | 块 Lambda 表达式中的循环、`switch`、局部变量 | `o -> { int x = 1; return ...; }` | 写成一个表达式 |
 | 一般的 boolean 三元运算符 | `c ? x : y` | 使用 [3.5](#35-and-or-not) 中允许的形式 |
 | 不做短路求值的运算符（`LQL-2013`） | `a & b`、`a \| b`、`a ^ b` | 使用 `&&`、`\|\|` |
-| 字符串 `+`（`LQL-2007`） | `o.getDescription().equals("A" + code)` | 在 Lambda 表达式之前构造字符串 |
 | Lambda 表达式中的 Lambda 表达式或 stream | `o -> list.stream().anyMatch(...)` | 使用 `contains`（[3.9](#39-in-with-a-captured-collection)）或子查询 |
-| 对实体值的字符串方法（`LQL-3008`） | `o.getDescription().trim()`（支持 `startsWith`、`endsWith`、`contains`，[3.8](#38-strings)） | 不支持 |
+| 没有同等含义 SQL 函数的字符串方法（`LQL-3008`） | `o.getDescription().strip()`（支持的方法见 [3.8.1](#381-string-functions)） | 不支持 |
 | 实体的其他方法 | `o.calcSomething()` | 只使用 getter |
 | 实体集合路径 | `c.getOrders().size() > 0`（`Customer.orders`） | `exists` 子查询 |
 | 实体与实体的比较（`LQL-3011`） | `o.getCustomer() == c` | 比较 id |

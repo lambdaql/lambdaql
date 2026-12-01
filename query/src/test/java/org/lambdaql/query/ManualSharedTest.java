@@ -57,26 +57,30 @@ class ManualSharedTest {
     void seed() {
         qb = new QueryBuilder(emf);
         EntityManager em = emf.createEntityManager();
-        em.getTransaction().begin();
-        for (String e : List.of("Summary", "Item", "Order", "Customer")) em.createQuery("delete from " + e).executeUpdate();
-        Customer kim = new Customer(1, "Kim", null);
-        Customer lee = new Customer(2, "Lee", null);
-        em.persist(kim);
-        em.persist(lee);
-        Object[][] rows = {{1, 50.0, true, kim}, {1, 150.0, true, lee}, {2, 250.0, true, null}, {1, 120.0, false, null},
-                {3, 980.0, true, kim}, {2, 90.0, true, kim}};
-        for (Object[] r : rows) {
-            Order o = new Order();
-            o.setStatus(((Integer) r[0]).shortValue());
-            o.setPrice((Double) r[1]);
-            o.setActive((Boolean) r[2]);
-            o.setCustomer((Customer) r[3]);
-            o.setDescription(o.getPrice() > 100 ? "x" : null);
-            em.persist(o);
+        try {
+            em.getTransaction().begin();
+            for (String e : List.of("Summary", "Item", "Order", "Customer")) em.createQuery("delete from " + e).executeUpdate();
+            Customer kim = new Customer(1, "Kim", null);
+            Customer lee = new Customer(2, "Lee", null);
+            em.persist(kim);
+            em.persist(lee);
+            Object[][] rows = {{1, 50.0, true, kim}, {1, 150.0, true, lee}, {2, 250.0, true, null}, {1, 120.0, false, null},
+                    {3, 980.0, true, kim}, {2, 90.0, true, kim}};
+            for (Object[] r : rows) {
+                Order o = new Order();
+                o.setStatus(((Integer) r[0]).shortValue());
+                o.setPrice((Double) r[1]);
+                o.setActive((Boolean) r[2]);
+                o.setCustomer((Customer) r[3]);
+                o.setDescription(o.getPrice() > 100 ? "x" : null);
+                em.persist(o);
+            }
+            em.getTransaction().commit();
+            orders = em.createQuery("select o from Order o left join fetch o.customer", Order.class).getResultList();
+        } finally {
+            if (em.getTransaction().isActive()) em.getTransaction().rollback();
+            em.close();
         }
-        em.getTransaction().commit();
-        orders = em.createQuery("select o from Order o left join fetch o.customer", Order.class).getResultList();
-        em.close();
     }
 
     private static List<Long> ids(List<Order> list) {

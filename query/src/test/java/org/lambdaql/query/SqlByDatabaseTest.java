@@ -56,12 +56,16 @@ class SqlByDatabaseTest {
     void sqlOfManualExamples() throws IOException {
         qb = new QueryBuilder(emf);
         EntityManager em = emf.createEntityManager();
-        em.getTransaction().begin();
-        for (String e : List.of("Item", "Order", "Customer", "Archive", "VOrder", "IdOrder")) {
-            em.createQuery("delete from " + e).executeUpdate();     // empty tables: only the main statement runs
+        try {
+            em.getTransaction().begin();
+            for (String e : List.of("Item", "Order", "Customer", "Archive", "VOrder", "IdOrder")) {
+                em.createQuery("delete from " + e).executeUpdate();     // empty tables: only the main statement runs
+            }
+            em.getTransaction().commit();
+        } finally {
+            if (em.getTransaction().isActive()) em.getTransaction().rollback();
+            em.close();
         }
-        em.getTransaction().commit();
-        em.close();
 
         // ---- SelectQueryTest
         ex("to-hql", qb.from(Order.class).where(o -> o.getStatus() == 1 && o.getPrice() > 100));

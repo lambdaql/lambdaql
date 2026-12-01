@@ -36,31 +36,35 @@ class CountColumnTest {
     void seed() {
         qb = new QueryBuilder(emf);
         EntityManager em = emf.createEntityManager();
-        em.getTransaction().begin();
-        for (String e : List.of("Item", "Order", "Customer")) {
-            em.createQuery("delete from " + e).executeUpdate();
+        try {
+            em.getTransaction().begin();
+            for (String e : List.of("Item", "Order", "Customer")) {
+                em.createQuery("delete from " + e).executeUpdate();
+            }
+            Customer kim = customer(em, 1, "Kim");
+            Customer lee = customer(em, 2, "Lee");
+            Object[][] rows = {
+                    // description, customer, active
+                    {"gift", kim, true},
+                    {null, kim, true},
+                    {"rush", lee, false},
+                    {"gift", null, true},
+                    {null, null, false},
+            };
+            for (Object[] r : rows) {
+                Order o = new Order();
+                o.setPrice(100.0);
+                o.setDescription((String) r[0]);
+                o.setCustomer((Customer) r[1]);
+                o.setActive((Boolean) r[2]);
+                em.persist(o);
+            }
+            em.getTransaction().commit();
+            all = em.createQuery("select o from Order o left join fetch o.customer", Order.class).getResultList();
+        } finally {
+            if (em.getTransaction().isActive()) em.getTransaction().rollback();
+            em.close();
         }
-        Customer kim = customer(em, 1, "Kim");
-        Customer lee = customer(em, 2, "Lee");
-        Object[][] rows = {
-                // description, customer, active
-                {"gift", kim, true},
-                {null, kim, true},
-                {"rush", lee, false},
-                {"gift", null, true},
-                {null, null, false},
-        };
-        for (Object[] r : rows) {
-            Order o = new Order();
-            o.setPrice(100.0);
-            o.setDescription((String) r[0]);
-            o.setCustomer((Customer) r[1]);
-            o.setActive((Boolean) r[2]);
-            em.persist(o);
-        }
-        em.getTransaction().commit();
-        all = em.createQuery("select o from Order o left join fetch o.customer", Order.class).getResultList();
-        em.close();
     }
 
     private static Customer customer(EntityManager em, int id, String name) {

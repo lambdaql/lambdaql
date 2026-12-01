@@ -33,17 +33,21 @@ class KotlinStringFunctionTest {
     fun seed() {
         qb = QueryBuilder(emf)
         val em = emf.createEntityManager()
-        em.transaction.begin()
-        for (e in listOf("Item", "Order", "Customer", "Archive", "VOrder", "IdOrder")) em.createQuery("delete from $e").executeUpdate()
-        for ((i, text) in listOf(" Kim ", "kimi", "PARK", "", "   ", null, "lee-01").withIndex()) {
-            em.persist(Order().apply {
-                description = text
-                status = i.toShort()
-                price = 10.0 * (i + 1)
-            })
+        try {
+            em.transaction.begin()
+            for (e in listOf("Item", "Order", "Customer", "Archive", "VOrder", "IdOrder")) em.createQuery("delete from $e").executeUpdate()
+            for ((i, text) in listOf(" Kim ", "kimi", "PARK", "", "   ", null, "lee-01").withIndex()) {
+                em.persist(Order().apply {
+                    description = text
+                    status = i.toShort()
+                    price = 10.0 * (i + 1)
+                })
+            }
+            em.transaction.commit()
+        } finally {
+            if (em.transaction.isActive) em.transaction.rollback()
+            em.close()
         }
-        em.transaction.commit()
-        em.close()
     }
 
     private fun all(): List<Order> {
@@ -150,10 +154,10 @@ class KotlinStringFunctionTest {
 
     @Test
     fun templateOfCapturedValues() {
-        val a = "lee"
-        val b = "01"
         // @start region="template-captured"
         // only captured values: the text is made in Kotlin and bound
+        val a = "lee"
+        val b = "01"
         val q = qb.from(Order::class.java).where { "$a-$b" == it.description }
         assertEquals("select e0 from Order e0 where e0.description = :p1", q.toHql().hql())
         // @end

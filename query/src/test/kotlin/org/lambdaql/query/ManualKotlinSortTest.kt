@@ -45,46 +45,54 @@ class ManualKotlinSortTest {
     fun seed() {
         qb = QueryBuilder(emf)
         val em = emf.createEntityManager()
-        em.transaction.begin()
-        for (e in listOf("OrderLine", "Summary", "Archive", "Item", "Order", "Customer")) em.createQuery("delete from $e").executeUpdate()
-        val kim = Customer(1, "Kim", null).apply { grade = 5 }
-        val lee = Customer(2, "Lee", null)
-        em.persist(kim)
-        em.persist(lee)
-        val day = LocalDateTime.of(2026, 1, 1, 0, 0)
-        // (status, price, active, customer, description, updateAt)
-        val rows = listOf(
-            listOf(1, 50.0, true, kim, "b", day),
-            listOf(1, 150.0, true, lee, null, day.plusDays(1)),
-            listOf(2, 250.0, false, null, "a", null),
-            listOf(1, 120.0, true, null, "c", day.plusDays(2)),
-            listOf(3, 80.0, true, kim, null, null),
-            listOf(1, 30.0, true, lee, "a", day.plusDays(3)),
-        )
-        val saved = rows.map { r ->
-            Order().apply {
-                status = (r[0] as Int).toShort()
-                price = r[1] as Double
-                isActive = r[2] as Boolean
-                customer = r[3] as Customer?
-                description = r[4] as String?
-                updateAt = r[5] as LocalDateTime?
-            }.also { em.persist(it) }
+        try {
+            em.transaction.begin()
+            for (e in listOf("OrderLine", "Summary", "Archive", "Item", "Order", "Customer")) em.createQuery("delete from $e").executeUpdate()
+            val kim = Customer(1, "Kim", null).apply { grade = 5 }
+            val lee = Customer(2, "Lee", null)
+            em.persist(kim)
+            em.persist(lee)
+            val day = LocalDateTime.of(2026, 1, 1, 0, 0)
+            // (status, price, active, customer, description, updateAt)
+            val rows = listOf(
+                listOf(1, 50.0, true, kim, "b", day),
+                listOf(1, 150.0, true, lee, null, day.plusDays(1)),
+                listOf(2, 250.0, false, null, "a", null),
+                listOf(1, 120.0, true, null, "c", day.plusDays(2)),
+                listOf(3, 80.0, true, kim, null, null),
+                listOf(1, 30.0, true, lee, "a", day.plusDays(3)),
+            )
+            val saved = rows.map { r ->
+                Order().apply {
+                    status = (r[0] as Int).toShort()
+                    price = r[1] as Double
+                    isActive = r[2] as Boolean
+                    customer = r[3] as Customer?
+                    description = r[4] as String?
+                    updateAt = r[5] as LocalDateTime?
+                }.also { em.persist(it) }
+            }
+            for (o in saved.take(3)) em.persist(OrderLine(o, "memo " + o.price))
+            em.transaction.commit()
+            orders = em.createQuery("select o from Order o left join fetch o.customer", Order::class.java).resultList
+        } finally {
+            if (em.transaction.isActive) em.transaction.rollback()
+            em.close()
         }
-        for (o in saved.take(3)) em.persist(OrderLine(o, "memo " + o.price))
-        em.transaction.commit()
-        orders = em.createQuery("select o from Order o left join fetch o.customer", Order::class.java).resultList
-        em.close()
     }
 
     @AfterEach
     fun cleanUp() {
         SortPolicy.unregister(emf)            // other tests share this persistence unit
         val em = emf.createEntityManager()
-        em.transaction.begin()
-        em.createQuery("delete from OrderLine").executeUpdate()   // other test classes delete orders without it
-        em.transaction.commit()
-        em.close()
+        try {
+            em.transaction.begin()
+            em.createQuery("delete from OrderLine").executeUpdate()   // other test classes delete orders without it
+            em.transaction.commit()
+        } finally {
+            if (em.transaction.isActive) em.transaction.rollback()
+            em.close()
+        }
     }
 
     private fun ids(list: List<Order>) = list.map { it.id }

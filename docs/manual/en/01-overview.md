@@ -1,9 +1,6 @@
 <a id="1-overview"></a>
 # 1. Overview
 
-> [!IMPORTANT]
-> This page is older than the Korean manual. See the [Korean page](../ko/01-overview.md) for the latest rules.
-
 [Manual home](README.md) | Tracks: [Java](java/README.md) | [Kotlin](kotlin/README.md) | Next: 2. Getting started ([Java](java/02-getting-started.md) | [Kotlin](kotlin/02-getting-started.md))
 
 This page is for both languages. It shows code in separate **Java** and **Kotlin** sections.
@@ -241,7 +238,7 @@ lambdaQL builds SQL that can use indexes ("SARGable").
 
 Java and Kotlin use the same analysis engine. So a Kotlin lambda expression and a Java lambda expression with the same meaning build the same HQL.
 For example, Java's `o.getPrice() > 100` and Kotlin's `it.price > 100.0` both become `e0.price > 100.0`.
-But not every syntax can be turned into a query. If you use syntax such as loops, `switch` and Kotlin's `when (x)` with a subject, or most string functions on a column (`trim()` and others), lambdaQL raises an error before it runs the query.
+But not every syntax can be turned into a query. If you use syntax such as loops, `switch` and Kotlin's `when (x)` with a subject, or string functions that have no SQL function of the same meaning (`strip()` and others), lambdaQL raises an error before it runs the query.
 For the differences between the languages, see chapter 9 ([Java notes](java/09-java-notes.md) | [Kotlin notes](kotlin/09-kotlin-notes.md)).
 
 <a id="fail-loudly"></a>

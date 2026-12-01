@@ -38,26 +38,30 @@ class ManualKotlinSharedTest {
     fun seed() {
         qb = QueryBuilder(emf)
         val em = emf.createEntityManager()
-        em.transaction.begin()
-        for (e in listOf("Summary", "Item", "Order", "Customer")) em.createQuery("delete from $e").executeUpdate()
-        val kim = Customer(1, "Kim", null)
-        val lee = Customer(2, "Lee", null)
-        em.persist(kim)
-        em.persist(lee)
-        val rows = listOf(Triple(1, 50.0, kim), Triple(1, 150.0, lee), Triple(2, 250.0, null), Triple(1, 120.0, null),
-            Triple(3, 980.0, kim), Triple(2, 90.0, kim))
-        for ((i, row) in rows.withIndex()) {
-            em.persist(Order().apply {
-                this.status = row.first.toShort()
-                this.price = row.second
-                this.isActive = i != 3
-                this.customer = row.third
-                this.description = if (row.second > 100) "x" else null
-            })
+        try {
+            em.transaction.begin()
+            for (e in listOf("Summary", "Item", "Order", "Customer")) em.createQuery("delete from $e").executeUpdate()
+            val kim = Customer(1, "Kim", null)
+            val lee = Customer(2, "Lee", null)
+            em.persist(kim)
+            em.persist(lee)
+            val rows = listOf(Triple(1, 50.0, kim), Triple(1, 150.0, lee), Triple(2, 250.0, null), Triple(1, 120.0, null),
+                Triple(3, 980.0, kim), Triple(2, 90.0, kim))
+            for ((i, row) in rows.withIndex()) {
+                em.persist(Order().apply {
+                    this.status = row.first.toShort()
+                    this.price = row.second
+                    this.isActive = i != 3
+                    this.customer = row.third
+                    this.description = if (row.second > 100) "x" else null
+                })
+            }
+            em.transaction.commit()
+            orders = em.createQuery("select o from Order o left join fetch o.customer", Order::class.java).resultList
+        } finally {
+            if (em.transaction.isActive) em.transaction.rollback()
+            em.close()
         }
-        em.transaction.commit()
-        orders = em.createQuery("select o from Order o left join fetch o.customer", Order::class.java).resultList
-        em.close()
     }
 
     private fun ids(list: List<Order>) = list.map { it.id }.sorted()

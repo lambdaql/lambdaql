@@ -1,9 +1,6 @@
 <a id="9-kotlin-notes"></a>
 # 9. Kotlin の注意点
 
-> [!IMPORTANT]
-> このページは韓国語版のマニュアルより古い内容です。最新のルールは[韓国語のページ](../../ko/kotlin/09-kotlin-notes.md)を参照してください。
-
 [Kotlin トラック](README.md) | [マニュアルのホーム](../README.md) | 前: [8. プロシージャと DB 関数](08-procedures-functions.md) | 次: [10. ルールと制限](10-rules-and-limits.md) | [このページの Java 版: 9. Java の注意点](../java/09-java-notes.md)
 
 共通ページ: [1. 概要](../01-overview.md) · [11. エラーと言語](../11-errors-and-languages.md)
@@ -402,15 +399,17 @@ NULL の行が欲しいなら、`it.cnt == null || it.cnt !in 1..5` と書いて
 ## 9.7 文字列
 
 エンティティの値に対する `startsWith`、`endsWith`、`contains`（`ignoreCase` を含む）は `like` になります（[3.8](03-where.md#38-strings)）。
-その他の文字列関数は、lambdaQL がラムダ式を読むときに `TranslationException`（`LQL-3008`）で拒否します。`lowercase`、`length`、`isNullOrEmpty`、`isBlank`、`equals(s, ignoreCase = true)` がこれにあたります。
-条件は、値を直接比較する形で書いてください。
+`lowercase`、`trim`、`length`、`isNullOrEmpty`、`isBlank`、`equals(s, ignoreCase = true)`、`substring`、文字列テンプレートは SQL 関数になります（[3.8.1](03-where.md#381-string-functions)）。
+同じ意味の SQL 関数がない関数（`padStart`、`split` など）は、lambdaQL がラムダ式を読むときに `TranslationException`（`LQL-3008`）で拒否します。
 
 | Kotlin | lambdaQL |
 |---|---|
 | `it.description.equals(text)` | `==` と同じ: `e0.description = :p1` |
 | `(it.description ?: "") == "x"` | `coalesce(e0.description, '') = 'x'`（[9.5](#-elvis)） |
-| 上の文字列関数 | 拒否される（`LQL-3008`） |
-| 文字列の連結とテンプレート（`"${it.description}-x"`、`"$a-$b" == it.description`、`it.description + "x"`） | 拒否される（`LQL-2007`）。キャプチャした値だけを使うテンプレートも拒否されるので、文字列はラムダ式の外で作ってキャプチャする |
+| `it.description?.lowercase() == "x"` | `lower(e0.description) = 'x'` |
+| 文字列の連結とテンプレート（`"${it.description}-x"`、`it.description + "x"`） | `concat(e0.description, '-x')` |
+| キャプチャした値だけを使うテンプレート（`"$a-$b" == it.description`） | Kotlin で文字列を作ってバインド: `e0.description = :p1` |
+| `padStart`、`split` などの関数 | 拒否される（`LQL-3008`） |
 
 <a id="98-captured-values"></a>
 ## 9.8 キャプチャした値
@@ -529,7 +528,7 @@ assertEquals("select e0 from Order e0 where e0.status = 1", inline.toHql().hql()
 | `BigDecimal` の `/` | サポート（Kotlin は `divide(x, HALF_EVEN)` を使う）。結果のスケールは DB に従う。他の `divide` の形は拒否される |
 | `in a..b`、`until`、`..<` | サポート（[9.6](#96-in-ranges-and-when)） |
 | `x in list`、`x !in list` | サポート（[9.6](#96-in-ranges-and-when)） |
-| 文字列の `+`、文字列テンプレート | **拒否される**（`LQL-2007`）。備考: NULL に対して Kotlin は `"null"` を、SQL は NULL を返す |
+| 文字列の `+`、文字列テンプレート | サポート。`concat(...)` で出力（[3.8.1](03-where.md#381-string-functions)）。備考: NULL に対して Kotlin は `"null"` を、SQL は NULL を返す |
 | boolean の中置関数 `and`、`or`、`xor` | **拒否される**（`LQL-2013`）。`&&` と `\|\|` を使う（短絡評価をする。`and`/`or` はしない） |
 | キャプチャした配列に対する `arr[0]` | キャプチャした値として扱うか、明確なエラー |
 | エンティティのパスに対する `it.tags["k"]`、`it.lines[0]` | **拒否される** |
@@ -682,8 +681,8 @@ KC1〜KC5 は、ラムダ式を読み込むときに見つかります。この�
 | KC5 | `object : ...`（オブジェクト式）、`Serializable` でない関数型インターフェース | シリアライズ可能なラムダ式ではない | ラムダ式のリテラル |
 | KC6 | `takeIf`、一般的な boolean の `if (a) x else y` | サポートしない（`LQL-2021`）。値を選ぶ `if`/`when` はサポート（キャプチャした値だけならバインドパラメーター、エンティティの値なら `case when`） | `&&` / `\|\|` |
 | KC7 | *（D25 で削除）* | – | – |
-| KC8 | ラムダ式の中の `in listOf(1, 2, 3)` や `setOf(...)` | ラムダ式の中で作ったコレクション | 外で `val ids = listOf(1, 2, 3)`、それから `it.id in ids` |
-| KC9 | `isBlank()`、`isNullOrBlank()` | Unicode の空白には移植性のある SQL の形がない | 直接比較する |
+| KC8 | *（D76 で削除）* | – | – |
+| KC9 | *（D74 で削除）* | – | – |
 | KC10 | *（D21 で削除）* | – | – |
 | KC11 | 自分で作った inline でない拡張関数や拡張プロパティ、エンティティの `operator` 関数 | lambdaQL は呼び出しの中を見られない | `inline fun` にするか、条件を直接書く |
 | KC12 | キャプチャした変数に対する `n++` | ラムダ式が変数に書き込む | ラムダ式の外で値を計算する |
@@ -691,10 +690,10 @@ KC1〜KC5 は、ラムダ式を読み込むときに見つかります。この�
 | KC14 | `isNaN()` | サポートしない | NaN を保存しない。[10.5](10-rules-and-limits.md#105-kotlin-and-sql-differences) を参照 |
 | KC15 | `@JvmField` のエンティティのプロパティ | getter ではなくフィールドへのアクセス | 普通の `var` / `val` |
 | KC16 | 変形した getter の名前: `internal` プロパティ、`value class`、`@get:JvmName` | getter を JPA の属性にマッピングできない | public の普通のプロパティ |
-| KC17 | 文字列テンプレートの中のエンティティの値 | 文字列の連結はサポートしない（`LQL-2007`） | カラムを別々に比較する |
+| KC17 | 同じ意味の SQL 関数がない文字列関数（`padStart`、`split`、`matches`） | サポートしない（`LQL-3008`） | サポートする関数（[3.8.1](03-where.md#381-string-functions)）で条件を書く |
 | KC18 | Java の合成プロパティの参照 `JOrder::price` | Kotlin のコンパイルエラー | ラムダ式 `{ it.price }` |
 | KC19 | `Order::price.getter` とその他の `kotlin-reflect` の API | `kotlin-reflect` を使わない | ラムダ式 `{ it.price }` |
-| KC20 | カラムに対するその他の stdlib の関数（`coerceAtLeast`、`trim`、`toLocalDate`、...） | 許可リストにない（`LQL-3008`） | `@SqlFunction` を使った DB 関数 |
+| KC20 | カラムに対するその他の stdlib の関数（`coerceAtLeast`、`toLocalDate`、...） | 許可リストにない（`LQL-3008`） | `@SqlFunction` を使った DB 関数 |
 | KC21 | 値やソートキーとして使う boolean のエルビス（`{ it.vip ?: false }`） | boolean に対する `coalesce` は Oracle で失敗する（ORA-00932） | NULL の位置を指定して `{ it.vip }` でソートする。条件では `it.vip ?: false` も問題ない |
 
 <a id="915-where-lambdaql-differs-from-running-kotlin-code"></a>

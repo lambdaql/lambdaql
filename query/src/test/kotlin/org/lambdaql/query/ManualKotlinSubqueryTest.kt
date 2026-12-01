@@ -36,29 +36,33 @@ class ManualKotlinSubqueryTest {
     fun seed() {
         qb = QueryBuilder(emf)
         val em = emf.createEntityManager()
-        em.transaction.begin()
-        for (e in listOf("Summary", "Archive", "Item", "Order", "Customer")) em.createQuery("delete from $e").executeUpdate()
-        val kim = Customer(1, "Kim", null).apply { grade = 5 }
-        val lee = Customer(2, "Lee", null).apply { grade = 2 }
-        val park = Customer(3, "Park", null)                     // grade is NULL
-        for (c in listOf(kim, lee, park)) em.persist(c)
-        val rows = listOf(Triple(1, 50.0, kim), Triple(2, 150.0, kim), Triple(2, 250.0, lee), Triple(1, 120.0, null),
-            Triple(3, 80.0, lee), Triple(5, 30.0, park))
-        val saved = rows.map { (status, price, customer) ->
-            Order().apply {
-                this.status = status.toShort()
-                this.price = price
-                this.isActive = true
-                this.customer = customer
-            }.also { em.persist(it) }
+        try {
+            em.transaction.begin()
+            for (e in listOf("Summary", "Archive", "Item", "Order", "Customer")) em.createQuery("delete from $e").executeUpdate()
+            val kim = Customer(1, "Kim", null).apply { grade = 5 }
+            val lee = Customer(2, "Lee", null).apply { grade = 2 }
+            val park = Customer(3, "Park", null)                     // grade is NULL
+            for (c in listOf(kim, lee, park)) em.persist(c)
+            val rows = listOf(Triple(1, 50.0, kim), Triple(2, 150.0, kim), Triple(2, 250.0, lee), Triple(1, 120.0, null),
+                Triple(3, 80.0, lee), Triple(5, 30.0, park))
+            val saved = rows.map { (status, price, customer) ->
+                Order().apply {
+                    this.status = status.toShort()
+                    this.price = price
+                    this.isActive = true
+                    this.customer = customer
+                }.also { em.persist(it) }
+            }
+            val its = listOf(saved[0] to 5, saved[0] to 20, saved[1] to 15, saved[2] to 1, saved[2] to 12, saved[5] to 3)
+            for ((o, qty) in its) em.persist(Item().apply { order = o; this.qty = qty; price = 1.0 })
+            em.transaction.commit()
+            items = its.map { it.first.id to it.second }
+            orders = em.createQuery("select o from Order o left join fetch o.customer", Order::class.java).resultList
+            customers = em.createQuery("select c from Customer c", Customer::class.java).resultList
+        } finally {
+            if (em.transaction.isActive) em.transaction.rollback()
+            em.close()
         }
-        val its = listOf(saved[0] to 5, saved[0] to 20, saved[1] to 15, saved[2] to 1, saved[2] to 12, saved[5] to 3)
-        for ((o, qty) in its) em.persist(Item().apply { order = o; this.qty = qty; price = 1.0 })
-        em.transaction.commit()
-        items = its.map { it.first.id to it.second }
-        orders = em.createQuery("select o from Order o left join fetch o.customer", Order::class.java).resultList
-        customers = em.createQuery("select c from Customer c", Customer::class.java).resultList
-        em.close()
     }
 
     private fun ids(list: List<Order>) = list.map { it.id }.sorted()

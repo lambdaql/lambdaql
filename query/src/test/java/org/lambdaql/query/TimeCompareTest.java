@@ -36,18 +36,22 @@ class TimeCompareTest {
     void seed() {
         qb = new QueryBuilder(emf);
         EntityManager em = emf.createEntityManager();
-        em.getTransaction().begin();
-        for (String e : List.of("Item", "Order", "Customer", "Archive", "VOrder", "IdOrder")) {
-            em.createQuery("delete from " + e).executeUpdate();
+        try {
+            em.getTransaction().begin();
+            for (String e : List.of("Item", "Order", "Customer", "Archive", "VOrder", "IdOrder")) {
+                em.createQuery("delete from " + e).executeUpdate();
+            }
+            for (int month = 0; month <= 4; month++) {
+                Order o = new Order();
+                o.setStatus((short) month);
+                o.setUpdateAt(month == 0 ? null : LocalDateTime.of(2026, month, 1, 0, 0));
+                em.persist(o);
+            }
+            em.getTransaction().commit();
+        } finally {
+            if (em.getTransaction().isActive()) em.getTransaction().rollback();
+            em.close();
         }
-        for (int month = 0; month <= 4; month++) {
-            Order o = new Order();
-            o.setStatus((short) month);
-            o.setUpdateAt(month == 0 ? null : LocalDateTime.of(2026, month, 1, 0, 0));
-            em.persist(o);
-        }
-        em.getTransaction().commit();
-        em.close();
     }
 
     private List<Long> javaIds(Predicate<LocalDateTime> test) {

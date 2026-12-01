@@ -1,9 +1,6 @@
 <a id="7-update-insert-delete-kotlin"></a>
 # 7. Update, insert, delete (Kotlin)
 
-> [!IMPORTANT]
-> This page is older than the Korean manual. See the [Korean page](../../ko/kotlin/07-dml.md) for the latest rules.
-
 [Kotlin track](README.md) | [Manual home](../README.md) | Previous: [6. Select, aggregates and group by](06-select-group.md) | Next: [8. Procedures and DB functions](08-procedures-functions.md) | [Java version of this page](../java/07-dml.md)
 
 Common pages: [1. Overview](../01-overview.md) · [11. Errors and languages](../11-errors-and-languages.md)
@@ -415,7 +412,6 @@ The upsert rules are in [7.6 Upsert](07-6-upsert.md#rules).
 |---|---|
 | `if` in a lambda to choose an assignment: `LQL-2009` | Call `set()` more than once |
 | `++`, `--`, `apply`, `with`, `also`: `LQL-2003` | Use `+= 1` or a direct assignment |
-| String templates or `+` (`"${it.description}_x"`): `LQL-2007` | Build the string outside the lambda and capture it |
 | Explicit joins in `insert ... select` | Use many-to-one paths |
 | `returning` | Select again after the DML |
 | Database time (`current_timestamp`) | Bind the application time |

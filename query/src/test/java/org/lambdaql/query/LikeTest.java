@@ -39,20 +39,24 @@ class LikeTest {
     void seed() {
         qb = new QueryBuilder(emf);
         EntityManager em = emf.createEntityManager();
-        em.getTransaction().begin();
-        for (String e : List.of("Item", "Order", "Customer", "Archive", "VOrder", "IdOrder")) {
-            em.createQuery("delete from " + e).executeUpdate();
+        try {
+            em.getTransaction().begin();
+            for (String e : List.of("Item", "Order", "Customer", "Archive", "VOrder", "IdOrder")) {
+                em.createQuery("delete from " + e).executeUpdate();
+            }
+            for (String t : TEXTS) {
+                Order o = new Order();
+                o.setStatus((short) 1);
+                o.setPrice(10.0);
+                o.setActive(true);
+                o.setDescription(t);
+                em.persist(o);
+            }
+            em.getTransaction().commit();
+        } finally {
+            if (em.getTransaction().isActive()) em.getTransaction().rollback();
+            em.close();
         }
-        for (String t : TEXTS) {
-            Order o = new Order();
-            o.setStatus((short) 1);
-            o.setPrice(10.0);
-            o.setActive(true);
-            o.setDescription(t);
-            em.persist(o);
-        }
-        em.getTransaction().commit();
-        em.close();
     }
 
     private List<Long> javaIds(Predicate<String> p) {

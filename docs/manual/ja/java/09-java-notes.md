@@ -1,9 +1,6 @@
 <a id="9-java-notes"></a>
 # 9. Java の注意点
 
-> [!IMPORTANT]
-> このページは韓国語版のマニュアルより古い内容です。最新のルールは[韓国語のページ](../../ko/java/09-java-notes.md)を参照してください。
-
 [Java トラック](README.md) | [マニュアルのホーム](../README.md) | 前: [8. プロシージャと DB 関数](08-procedures-functions.md) | 次: [10. ルールと制限](10-rules-and-limits.md) | [このページの Kotlin 版](../kotlin/09-kotlin-notes.md)
 
 共通ページ: [1. 概要](../01-overview.md) · [11. エラーと言語](../11-errors-and-languages.md)
@@ -173,8 +170,8 @@ assertEquals("select e0 from Order e0 where e0.cnt is null", nullCnt.toHql().hql
 - `==`、`equals`、`Objects.equals` は NULL に対して同じように動作します。カラムが NULL か `p` が `null` なら、一致する行はありません。NULL の行がほしい場合は `o.getDescription() == null` を自分で書いてください。
 - 比較は Java ではなく **データベースの照合順序（コレーション）** に従います。MariaDB の `_ci` コレーションは大文字と小文字、末尾の空白を無視します。Oracle は `''` を NULL として保存します。
 - ラムダ式に直接書いた文字列定数は HQL のリテラルになり、単一引用符はエスケープされます（`'O''Brien'`）。キャプチャした文字列は常にバインドパラメーターです（[3.3](03-where.md#33-basic-form) を参照）。
-- カラムに対する `startsWith`、`endsWith`、`contains` は `like` になります（[3.8](03-where.md#38-strings)）。`trim`、`toUpperCase` などの他の文字列メソッドはサポートしません（`LQL-3008`）。
-- ラムダ式の中の文字列の `+` は拒否されます（`LQL-2007`）。キャプチャ値だけでも同じです（javac は `+` を `invokedynamic` にコンパイルします）。文字列はラムダ式の前に作ってください。
+- カラムに対する `startsWith`、`endsWith`、`contains` は `like` になります（[3.8](03-where.md#38-strings)）。`trim`、`toUpperCase`、`substring` などのメソッドは SQL 関数になります（[3.8.1](03-where.md#381-string-functions)）。
+- ラムダ式の中の文字列の `+` は `concat(...)` になります。キャプチャ値だけをつなげる場合は、Java で文字列を作ってバインドします。次のようにラムダ式の外で作っても結果は同じです。
 
 <!-- region: ManualJavaNotesTest.java#string-outside -->
 ```java
@@ -344,7 +341,7 @@ lambdaQL の static ヘルパークラス `By`（ソート関数）、`Agg`（�
 | Q クラス、`Order_.price` | getter: `o.getPrice()` |
 | `count()`、`sum(...)`、... | `Agg.count()`、`Agg.sum(...)`（[6](06-select-group.md)） |
 | `coalesce(a, b)` | `set` の値の中の `Objects.requireNonNullElse(a, b)` |
-| `like(...)`、`lower(...)`、`upper(...)` | サポートしない（カラムに対する文字列関数） |
+| `like(...)`、`lower(...)`、`upper(...)` | `startsWith`、`toLowerCase()`、`toUpperCase()` などの `String` メソッド（[3.8.1](03-where.md#381-string-functions)） |
 | `currentTimestamp()` | `LocalDateTime.now()`。アプリケーションで計算されてバインドされる |
 | エンティティ値に対する自作の static ユーティリティメソッド | **拒否**。ただし `@SqlFunction` を付けた DB 関数は例外（[8](08-procedures-functions.md)） |
 
@@ -375,8 +372,8 @@ assertEquals("LQL-3008", assertThrows(LambdaQLException.class,
 | 三項演算子 `c ? x : y` | `c ? x : false`、`c ? true : x`、`c ? false : true` だけ（[3.5](03-where.md#35-and-or-not)） |
 | boolean に対する `&`、`\|`、`^` | 拒否。`&&`、`\|\|` を使ってください |
 | ストリーム、ネストしたラムダ式（`sub` のサブクエリを除く） | 拒否 |
-| ラムダ式の中の `List.of(...)` | 拒否。`groupBy` のキーとして使う場合は例外 |
-| `compareTo(...) < 0` | `<`、`>` になる。`LocalDateTime` の `isBefore`、`isAfter` は拒否（`LQL-3008`） |
+| ラムダ式の中の `List.of(...)`、`Arrays.asList(...)` | `contains` のレシーバーとして使うと Java で作ってバインド（`in (:p1)`）。`groupBy` ではキーのリスト |
+| `compareTo(...) < 0` | `<`、`>` になる。`java.time` の `isBefore`、`isAfter`、`isEqual` も `<`、`>`、`=` になる |
 | `captured.length`（キャプチャ値の配列） | Java で計算される |
 | レコード | 結果の型（`select`）として、また派生テーブルと CTE の行の型として（`r.total()` で読む） |
 | `var` | ビルダーの変数に使える。型は `SelectQuery<T>`、`OrderedSelectQuery<T>`、`ValueQuery<R>` など |

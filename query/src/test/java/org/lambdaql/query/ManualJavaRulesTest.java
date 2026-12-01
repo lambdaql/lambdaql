@@ -35,28 +35,32 @@ class ManualJavaRulesTest {
     void seed() {
         qb = new QueryBuilder(emf);
         EntityManager em = emf.createEntityManager();
-        em.getTransaction().begin();
-        em.createQuery("delete from Item").executeUpdate();
-        em.createQuery("delete from Order").executeUpdate();
-        em.createQuery("delete from Customer").executeUpdate();
-        Object[][] rows = {
-                // status, active, description
-                {1, true, "a"},
-                {1, false, "b"},
-                {2, true, null},
-                {3, false, "a"},
-        };
-        for (Object[] r : rows) {
-            Order o = new Order();
-            o.setPrice(100.0);
-            o.setStatus(((Integer) r[0]).shortValue());
-            o.setActive((Boolean) r[1]);
-            o.setDescription((String) r[2]);
-            em.persist(o);
+        try {
+            em.getTransaction().begin();
+            em.createQuery("delete from Item").executeUpdate();
+            em.createQuery("delete from Order").executeUpdate();
+            em.createQuery("delete from Customer").executeUpdate();
+            Object[][] rows = {
+                    // status, active, description
+                    {1, true, "a"},
+                    {1, false, "b"},
+                    {2, true, null},
+                    {3, false, "a"},
+            };
+            for (Object[] r : rows) {
+                Order o = new Order();
+                o.setPrice(100.0);
+                o.setStatus(((Integer) r[0]).shortValue());
+                o.setActive((Boolean) r[1]);
+                o.setDescription((String) r[2]);
+                em.persist(o);
+            }
+            em.getTransaction().commit();
+            all = em.createQuery("select o from Order o", Order.class).getResultList();
+        } finally {
+            if (em.getTransaction().isActive()) em.getTransaction().rollback();
+            em.close();
         }
-        em.getTransaction().commit();
-        all = em.createQuery("select o from Order o", Order.class).getResultList();
-        em.close();
     }
 
     private static List<Long> ids(List<Order> orders) {

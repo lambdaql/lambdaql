@@ -36,38 +36,42 @@ class ManualJavaSubqueryTest {
     void seed() {
         qb = new QueryBuilder(emf);
         EntityManager em = emf.createEntityManager();
-        em.getTransaction().begin();
-        em.createQuery("delete from Item").executeUpdate();
-        em.createQuery("delete from Order").executeUpdate();
-        em.createQuery("delete from Customer").executeUpdate();
-        Customer kim = new Customer(1, "Kim", null);
-        Customer lee = new Customer(2, "Lee", null);
-        Customer park = new Customer(3, "Park", null);      // a customer without orders
-        em.persist(kim);
-        em.persist(lee);
-        em.persist(park);
-        Order[] os = new Order[3];
-        Customer[] owners = {kim, kim, lee};
-        for (int k = 0; k < os.length; k++) {
-            os[k] = new Order();
-            os[k].setPrice(100.0 * (k + 1));
-            os[k].setStatus((short) 1);
-            os[k].setActive(true);
-            os[k].setCustomer(owners[k]);
-            em.persist(os[k]);
+        try {
+            em.getTransaction().begin();
+            em.createQuery("delete from Item").executeUpdate();
+            em.createQuery("delete from Order").executeUpdate();
+            em.createQuery("delete from Customer").executeUpdate();
+            Customer kim = new Customer(1, "Kim", null);
+            Customer lee = new Customer(2, "Lee", null);
+            Customer park = new Customer(3, "Park", null);      // a customer without orders
+            em.persist(kim);
+            em.persist(lee);
+            em.persist(park);
+            Order[] os = new Order[3];
+            Customer[] owners = {kim, kim, lee};
+            for (int k = 0; k < os.length; k++) {
+                os[k] = new Order();
+                os[k].setPrice(100.0 * (k + 1));
+                os[k].setStatus((short) 1);
+                os[k].setActive(true);
+                os[k].setCustomer(owners[k]);
+                em.persist(os[k]);
+            }
+            int[][] rows = {{0, 5}, {0, 20}, {1, 8}};    // order index, qty; the third order has no items
+            for (int[] r : rows) {
+                Item i = new Item();
+                i.setOrder(os[r[0]]);
+                i.setPrice(1.0);
+                i.setQty(r[1]);
+                em.persist(i);
+            }
+            em.getTransaction().commit();
+            orders = em.createQuery("select o from Order o", Order.class).getResultList();
+            items = em.createQuery("select i from Item i join fetch i.order", Item.class).getResultList();
+        } finally {
+            if (em.getTransaction().isActive()) em.getTransaction().rollback();
+            em.close();
         }
-        int[][] rows = {{0, 5}, {0, 20}, {1, 8}};    // order index, qty; the third order has no items
-        for (int[] r : rows) {
-            Item i = new Item();
-            i.setOrder(os[r[0]]);
-            i.setPrice(1.0);
-            i.setQty(r[1]);
-            em.persist(i);
-        }
-        em.getTransaction().commit();
-        orders = em.createQuery("select o from Order o", Order.class).getResultList();
-        items = em.createQuery("select i from Item i join fetch i.order", Item.class).getResultList();
-        em.close();
     }
 
     private static List<Long> ids(List<Order> list) {

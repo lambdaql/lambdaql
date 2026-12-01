@@ -1,9 +1,6 @@
 <a id="7-update-insert-delete-java"></a>
 # 7. Update, insert, delete (Java)
 
-> [!IMPORTANT]
-> This page is older than the Korean manual. See the [Korean page](../../ko/java/07-dml.md) for the latest rules.
-
 [Java track](README.md) | [Manual home](../README.md) | Previous: [6. Select, aggregates and grouping](06-select-group.md) | Next: [8. Procedures and DB functions](08-procedures-functions.md) | [Kotlin version of this page](../kotlin/07-dml.md)
 
 Common pages: [1. Overview](../01-overview.md) · [11. Errors and languages](../11-errors-and-languages.md)
@@ -215,8 +212,8 @@ Example code: [`DmlQueryTest.java`](https://github.com/lambdaql/lambdaql/blob/ma
 | `Objects.requireNonNullElse(a, b)` | `coalesce(a, b)` |
 | `o.setCnt(o.getCnt() + 1)` | Supported. javac unboxes and boxes the value, but lambdaQL ignores this |
 | `o.setStatus((short) 1)` | The cast that javac needs for a `short` or `byte` field. The constant stays a literal |
-| `o.setActive(!o.isActive())` (toggle) | **Not supported** (a value that depends on a condition). Use two updates with different `where` |
-| `o.setDescription(o.getDescription() + "_x")` | **Not supported** (string concatenation) |
+| `o.setActive(!o.isActive())` (toggle), a ternary operator that chooses a value | `case when` ([3.5.1](03-where.md#351-values-chosen-by-a-condition)) |
+| `o.setDescription(o.getDescription() + "_x")` | `concat(e0.description, '_x')` ([3.8.1](03-where.md#381-string-functions)) |
 | `LocalDateTime.now()` as a value | Computed in the application and bound |
 | `UpdateSet<Order> u = qb.update(...).set(...)` (or `var`) | Build an update step by step (see [PATCH](07-2-update.md#many-set-calls-patch)) |
 
@@ -442,9 +439,7 @@ The upsert rules are in [7.6 Upsert](07-6-upsert.md#rules).
 
 | Item | What you can do instead |
 |---|---|
-| Values that depend on a condition (`c ? a : b`, `!o.isActive()` as a value) | – |
 | `if` inside a lambda expression to choose assignments | Call `set()` many times |
-| String concatenation (`o.getDescription() + "_x"`) | – |
 | Explicit joins in `insert ... select` | Use many-to-one paths |
 | `returning` | – |
 | Database time (`current_timestamp`) | Bind the application time |

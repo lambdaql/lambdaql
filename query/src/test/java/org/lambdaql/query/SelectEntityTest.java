@@ -39,22 +39,26 @@ class SelectEntityTest {
     void seed() {
         qb = new QueryBuilder(emf);
         EntityManager em = emf.createEntityManager();
-        em.getTransaction().begin();
-        for (String e : List.of("Item", "Order", "Customer")) {
-            em.createQuery("delete from " + e).executeUpdate();
+        try {
+            em.getTransaction().begin();
+            for (String e : List.of("Item", "Order", "Customer")) {
+                em.createQuery("delete from " + e).executeUpdate();
+            }
+            Customer kim = customer(em, 1, "Kim");
+            Customer lee = customer(em, 2, "Lee");
+            Customer[] owners = {kim, kim, lee, null};
+            for (int i = 0; i < owners.length; i++) {
+                Order o = new Order();
+                o.setPrice(100.0 * (i + 1));
+                o.setCustomer(owners[i]);
+                em.persist(o);
+            }
+            em.getTransaction().commit();
+            all = em.createQuery("select o from Order o left join fetch o.customer order by o.id", Order.class).getResultList();
+        } finally {
+            if (em.getTransaction().isActive()) em.getTransaction().rollback();
+            em.close();
         }
-        Customer kim = customer(em, 1, "Kim");
-        Customer lee = customer(em, 2, "Lee");
-        Customer[] owners = {kim, kim, lee, null};
-        for (int i = 0; i < owners.length; i++) {
-            Order o = new Order();
-            o.setPrice(100.0 * (i + 1));
-            o.setCustomer(owners[i]);
-            em.persist(o);
-        }
-        em.getTransaction().commit();
-        all = em.createQuery("select o from Order o left join fetch o.customer order by o.id", Order.class).getResultList();
-        em.close();
     }
 
     private static Customer customer(EntityManager em, int id, String name) {

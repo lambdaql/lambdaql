@@ -40,39 +40,43 @@ class ManualKotlinWhereTest {
     fun seed() {
         qb = QueryBuilder(emf)
         val em = emf.createEntityManager()
-        em.transaction.begin()
-        for (e in listOf("Summary", "Archive", "Item", "Order", "Customer", "Coded")) em.createQuery("delete from $e").executeUpdate()
-        val kim = Customer(1, "Kim", null).apply { grade = 5 }
-        val lee = Customer(2, "Lee", null).apply { grade = 2 }
-        em.persist(kim)
-        em.persist(lee)
-        fun at(month: Int) = LocalDateTime.of(if (month == 12) 2025 else 2026, month, 1, 0, 0)
-        // status, price, active, description, cnt, custName, updateAt, customer
-        val rows = listOf(
-            listOf(1, 50.0, true, "a", 1, "a", at(12), kim),
-            listOf(1, 150.0, true, "b", 3, "x", at(2), lee),
-            listOf(2, 250.0, false, null, null, null, at(3), null),
-            listOf(1, 120.0, false, "m", 2, "m", null, null),
-            listOf(3, 80.0, true, "z", null, "z", at(5), kim))
-        for (r in rows) {
-            em.persist(Order().apply {
-                status = (r[0] as Int).toShort()
-                price = r[1] as Double
-                isActive = r[2] as Boolean
-                description = r[3] as String?
-                cnt = r[4] as Int?
-                custName = r[5] as String?
-                updateAt = r[6] as LocalDateTime?
-                customer = r[7] as Customer?
-            })
+        try {
+            em.transaction.begin()
+            for (e in listOf("Summary", "Archive", "Item", "Order", "Customer", "Coded")) em.createQuery("delete from $e").executeUpdate()
+            val kim = Customer(1, "Kim", null).apply { grade = 5 }
+            val lee = Customer(2, "Lee", null).apply { grade = 2 }
+            em.persist(kim)
+            em.persist(lee)
+            fun at(month: Int) = LocalDateTime.of(if (month == 12) 2025 else 2026, month, 1, 0, 0)
+            // status, price, active, description, cnt, custName, updateAt, customer
+            val rows = listOf(
+                listOf(1, 50.0, true, "a", 1, "a", at(12), kim),
+                listOf(1, 150.0, true, "b", 3, "x", at(2), lee),
+                listOf(2, 250.0, false, null, null, null, at(3), null),
+                listOf(1, 120.0, false, "m", 2, "m", null, null),
+                listOf(3, 80.0, true, "z", null, "z", at(5), kim))
+            for (r in rows) {
+                em.persist(Order().apply {
+                    status = (r[0] as Int).toShort()
+                    price = r[1] as Double
+                    isActive = r[2] as Boolean
+                    description = r[3] as String?
+                    cnt = r[4] as Int?
+                    custName = r[5] as String?
+                    updateAt = r[6] as LocalDateTime?
+                    customer = r[7] as Customer?
+                })
+            }
+            em.persist(Coded("abc", true))
+            em.persist(Coded("xyz", false))
+            em.persist(Coded("nul", null))
+            em.transaction.commit()
+            orders = em.createQuery("select o from Order o left join fetch o.customer", Order::class.java).resultList
+            codes = em.createQuery("select c from Coded c", Coded::class.java).resultList
+        } finally {
+            if (em.transaction.isActive) em.transaction.rollback()
+            em.close()
         }
-        em.persist(Coded("abc", true))
-        em.persist(Coded("xyz", false))
-        em.persist(Coded("nul", null))
-        em.transaction.commit()
-        orders = em.createQuery("select o from Order o left join fetch o.customer", Order::class.java).resultList
-        codes = em.createQuery("select c from Coded c", Coded::class.java).resultList
-        em.close()
     }
 
     private fun ids(list: Collection<Order>) = list.map { it.id }.sorted()

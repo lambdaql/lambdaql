@@ -1,9 +1,6 @@
 <a id="3-conditions-where-kotlin"></a>
 # 3. 条件（`where`）（Kotlin）
 
-> [!IMPORTANT]
-> このページは韓国語版のマニュアルより古い内容です。最新のルールは[韓国語のページ](../../ko/kotlin/03-where.md)を参照してください。
-
 [Kotlin トラック](README.md) | [マニュアルのホーム](../README.md) | 前: [2. はじめよう](02-getting-started.md) | 次: [4. ソートとページング](04-order-paging.md) | [このページの Java 版](../java/03-where.md)
 
 共通ページ: [1. 概要](../01-overview.md) · [11. エラーと言語](../11-errors-and-languages.md)
@@ -121,9 +118,21 @@ assertEquals("select e0 from Order e0 where e0.cnt > 1", q.toHql().hql())
 | `it.status != 1` | `e0.status <> 1` | NULL の行は返されない（[3.6](#36-null-rules) を参照） |
 | `it.price!! > p` | `e0.price > :p1` | `<`、`<=`、`>=` も同じ |
 | `it.updateAt!! > since` | `e0.updateAt > :p1` | Kotlin では日付を `<`、`>` で比較 |
-| `it.updateAt!!.isAfter(since)` | `e0.updateAt > :p1` | `isBefore` は `<` |
+| `it.updateAt!!.isAfter(since)` | `e0.updateAt > :p1` | `isBefore` は `<`、`isEqual` は `=` |
 | `it.description!! < "m"` | `e0.description < 'm'` | `BigDecimal`、`LocalDate`、`BigInteger` も同じ |
 | `it.status!!.compareTo(3) > 0` | `e0.status > 3` | `compareTo(..) op 0` は `op` になる |
+
+<!-- region: KotlinTimeCompareTest.kt#is-after -->
+```kotlin
+val after = qb.from(Order::class.java).where { it.updateAt!!.isAfter(since) }
+assertEquals("select e0 from Order e0 where e0.updateAt > :p1", after.toHql().hql())
+
+val before = qb.from(Order::class.java).where { it.updateAt!!.isBefore(since) }
+assertEquals("select e0 from Order e0 where e0.updateAt < :p1", before.toHql().hql())
+
+val same = qb.from(Order::class.java).where { it.updateAt!!.isEqual(since) }
+assertEquals("select e0 from Order e0 where e0.updateAt = :p1", same.toHql().hql())
+```
 
 nullable なカラムとの比較は **SQL の意味** に従います。
 カラムが NULL の行は返されません。
@@ -165,7 +174,7 @@ assertEquals("select e0 from Order e0 where e0.cnt >= 2.5BD", captured.toHql().h
 **浮動小数点:** `Float`/`Double` のカラムについて、lambdaQL は Kotlin とビット単位で同じ結果になることを約束しません。
 キャプチャした `NaN` や `Infinity` の値は、クエリの実行時に拒否されます。
 
-コード例: [`ManualKotlinWhereTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinWhereTest.kt)（`whole-number`）。
+コード例: [`ManualKotlinWhereTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinWhereTest.kt)（`whole-number`）、[`KotlinTimeCompareTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinTimeCompareTest.kt)（`is-after`）。
 
 <a id="35-and-or-not"></a>
 ## 3.5 AND, OR, NOT
@@ -555,27 +564,142 @@ assertEquals("select e0 from Order e0 where lower(e0.description) like '%all%' e
 - `endsWith` と `contains` はパターンの先頭が `%` なので、カラムの通常のインデックスを使えません。
 - MariaDB と MySQL は、デフォルトの照合順序では `like` が大文字と小文字を区別しません。そのため、Kotlin の `startsWith` と結果が違うことがあります。
 - 検索語に使ったキャプチャした値が `null` だとエラーです（`LQL-4047`）。
-- `lowercase()`、`isBlank()`、`trim()` のような他の文字列関数はサポートしていません（`LQL-3008`）。
-- ラムダ式の中の文字列テンプレートと `+` は拒否されます（`LQL-2007`）。キャプチャした値だけを使うテンプレート（`"$a-$b"`）も同じなので、ラムダ式の前に文字列を作ってキャプチャしてください。
+- `lowercase()`、`trim()`、文字列テンプレートのような関数は SQL 関数になります（[3.8.1](#381-string-functions)）。
+- 同じ意味の SQL 関数がない関数（`padStart()` など）は拒否されます（`LQL-3008`）。
 
 <!-- region: ManualKotlinWhereTest.kt#string-rejected -->
 ```kotlin
-// string functions on a column other than startsWith, endsWith and contains are not translated
+// a string function that has no SQL function of the same meaning is not translated
 val f = assertThrows<LambdaQLException> {
-    qb.from(Order::class.java).where { it.description.lowercase() == "a" }.toHql()
+    qb.from(Order::class.java).where { it.description!!.padStart(5) == "a" }.toHql()
 }
 assertTrue(f.message!!.startsWith("[LQL-3008]"))
-
-// string building in the lambda is rejected: build the string before the lambda
-val a = "x"
-val b = "y"
-val t = assertThrows<LambdaQLException> {
-    qb.from(Order::class.java).where { "$a-$b" == it.description }.toHql()
-}
-assertTrue(t.message!!.startsWith("[LQL-2007]"))
 ```
 
 コード例: [`ManualKotlinWhereTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinWhereTest.kt)（`string-rejected`）、[`KotlinLikeTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinLikeTest.kt)（`like`）。
+
+<a id="381-string-functions"></a>
+### 3.8.1 文字列関数
+
+エンティティの値に対する文字列関数は、HQL の標準関数になります。
+
+<!-- region: KotlinStringFunctionTest.kt#lowercase -->
+```kotlin
+val q = qb.from(Order::class.java).where { it.description?.lowercase() == "park" }
+assertEquals("select e0 from Order e0 where lower(e0.description) = 'park'", q.toHql().hql())
+```
+
+| Kotlin | HQL |
+|---|---|
+| `lowercase()`、`uppercase()` | `lower(x)`、`upper(x)` |
+| `trim()` | `trim(x)` |
+| `length` | `length(x)` |
+| `isEmpty()` | `length(x) = 0` |
+| `isNullOrEmpty()` | `x is null or length(x) = 0` |
+| `isBlank()` | `length(trim(x)) = 0` |
+| `isNullOrBlank()` | `x is null or length(trim(x)) = 0` |
+| `equals(s, ignoreCase = true)` | `lower(x) = lower(s)` |
+| `substring(a)`、`substring(a, b)` | `substring(x, a + 1)`、`substring(x, a + 1, b - a)` |
+| `indexOf(s)` | `locate(s, x) - 1` |
+| `replace(a, b)` | `replace(x, a, b)` |
+| `+`、文字列テンプレート | `concat(...)` |
+
+<!-- region: KotlinStringFunctionTest.kt#trim-length -->
+```kotlin
+val trimmed = qb.from(Order::class.java).where { it.description?.trim() == "Kim" }
+assertEquals("select e0 from Order e0 where trim(e0.description) = 'Kim'", trimmed.toHql().hql())
+
+val longer = qb.from(Order::class.java).where { it.description!!.length > 3 }
+assertEquals("select e0 from Order e0 where length(e0.description) > 3", longer.toHql().hql())
+```
+
+<!-- region: KotlinStringFunctionTest.kt#empty-blank -->
+```kotlin
+val empty = qb.from(Order::class.java).where { it.description!!.isEmpty() }
+assertEquals("select e0 from Order e0 where length(e0.description) = 0", empty.toHql().hql())
+
+// isNullOrEmpty() is inline: a null check and a length check
+val nullOrEmpty = qb.from(Order::class.java).where { it.description.isNullOrEmpty() }
+assertEquals("select e0 from Order e0 where e0.description is null or length(e0.description) = 0", nullOrEmpty.toHql().hql())
+
+val blank = qb.from(Order::class.java).where { it.description!!.isBlank() }
+assertEquals("select e0 from Order e0 where length(trim(e0.description)) = 0", blank.toHql().hql())
+```
+
+<!-- region: KotlinStringFunctionTest.kt#ignore-case -->
+```kotlin
+val name = "Park"
+val q = qb.from(Order::class.java).where { it.description.equals(name, ignoreCase = true) }
+assertEquals("select e0 from Order e0 where lower(e0.description) = lower(:p1)", q.toHql().hql())
+```
+
+Kotlin は位置を 0 から、SQL は 1 から数えます。lambdaQL が位置を 1 ずつずらします。
+
+<!-- region: KotlinStringFunctionTest.kt#substring-index-replace -->
+```kotlin
+val head = qb.from(Order::class.java).where { it.description!!.substring(0, 3) == "lee" }
+assertEquals("select e0 from Order e0 where substring(e0.description, 1, 3) = 'lee'", head.toHql().hql())
+
+val dash = qb.from(Order::class.java).where { it.description!!.indexOf("-") == 3 }
+assertEquals("select e0 from Order e0 where (locate('-', e0.description) - 1) = 3", dash.toHql().hql())
+
+val replaced = qb.from(Order::class.java).where { it.description!!.replace("-", "_") == "lee_01" }
+assertEquals("select e0 from Order e0 where replace(e0.description, '-', '_') = 'lee_01'", replaced.toHql().hql())
+```
+
+文字列テンプレートと `+` は `concat(...)` になります。文字列でない値は `str(x)` で変換します。
+
+<!-- region: KotlinStringFunctionTest.kt#template -->
+```kotlin
+val prefix = "A-"
+val q = qb.from(Order::class.java).where { "$prefix${it.description}!" == "A-PARK!" }
+assertEquals("select e0 from Order e0 where concat(:p1, e0.description, '!') = 'A-PARK!'", q.toHql().hql())
+
+val labels = qb.from(Order::class.java).where { it.status.toInt() == 2 }.select { it.description + "#" + it.status }
+assertEquals("select concat(e0.description, '#', str(e0.status)) from Order e0 where e0.status = 2", labels.toHql().hql())
+```
+
+キャプチャした値だけを使うテンプレートは、Kotlin で文字列を作ってバインドします。
+
+<!-- region: KotlinStringFunctionTest.kt#template-captured -->
+```kotlin
+// only captured values: the text is made in Kotlin and bound
+val a = "lee"
+val b = "01"
+val q = qb.from(Order::class.java).where { "$a-$b" == it.description }
+assertEquals("select e0 from Order e0 where e0.description = :p1", q.toHql().hql())
+```
+
+文字列関数は `select`、ソートキー、`set` の値にも使えます。
+
+<!-- region: KotlinStringFunctionTest.kt#select-sort-set -->
+```kotlin
+val upper = qb.from(Order::class.java).where { it.status.toInt() == 2 }.select { it.description?.uppercase() }
+assertEquals("select upper(e0.description) from Order e0 where e0.status = 2", upper.toHql().hql())
+
+val sorted = qb.from(Order::class.java).orderBy { asc(it.description?.length).asc(it.id) }
+assertEquals("select e0 from Order e0 order by length(e0.description) asc nulls first, e0.id asc", sorted.toHql().hql())
+
+val trim = qb.update(Order::class.java).set { it.description = it.description?.trim() }.all()
+assertEquals("update Order e0 set e0.description = trim(e0.description)", trim.toHql().hql())
+```
+
+Kotlin と結果が違う場合:
+
+- テキストが NULL の場合、SQL の関数は NULL を返します。その行は条件に一致しません。
+- テンプレートや `+` に NULL が入ると、Kotlin は `"null"` を、SQL は NULL を返します。Oracle は NULL を空文字列のようにつなげます。
+- `equals(s, ignoreCase = true)` で両方が `null` の場合、Kotlin は `true` ですが、SQL では一致する行がありません。
+- `substring` の範囲がテキストの長さを超えると、Kotlin は例外を投げますが、SQL はある分だけを返します。
+- Kotlin の `trim()` と `isBlank()` は Unicode の空白文字をすべて取り除きますが、SQL の `trim` は空白だけを取り除きます。
+- 長さは Kotlin では UTF-16 の単位、DB では文字数です（MySQL、MariaDB、PostgreSQL は `character_length`、Oracle は `length` で実行されます）。絵文字のような補助文字では値が違うことがあります。
+- 大文字小文字の変換と比較は、DB のルールと照合順序に従います。
+- Oracle は `''` を NULL として保存するので、Oracle では `isEmpty()` と `isBlank()` に一致する行がありません。
+
+`where` でカラムを関数で包むと、そのカラムの通常のインデックスを使えません。
+lambdaQL はこの場合 `LQL-5001` を `WARN` レベルで記録し、`SargableMode.STRICT` では解析が失敗します。
+Oracle と PostgreSQL に同じ式の関数ベースのインデックス（`lower(description)`）があれば記録しません。
+
+コード例: [`KotlinStringFunctionTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinStringFunctionTest.kt)（`lowercase`、`trim-length`、`empty-blank`、`ignore-case`、`substring-index-replace`、`template`、`template-captured`、`select-sort-set`）。
 
 <a id="39-in-with-a-captured-collection"></a>
 ## 3.9 キャプチャしたコレクションでの IN
@@ -619,15 +743,40 @@ assertEquals("select e0 from Order e0 where e0.status in (:p1)", q.toHql().hql()
 | 場合 | 結果 |
 |---|---|
 | コレクションがキャプチャした `List`、`Set`、または他の `Collection` | サポート |
+| キャプチャした配列（`Array<Short>`、`IntArray` など） | サポート |
 | コレクションに `null` の要素がある | クエリの実行時に例外 |
 | 空のコレクション | `in` は FALSE、`!in` は TRUE（Hibernate は `1=0` / `1=1` を書く） |
 | 要素 1,500 個 | H2、MariaDB、Oracle 23ai で 1 つの文として動く（以前の Oracle のバージョンには 1,000 個の制限がある。未検証） |
 | コレクションがエンティティのコレクション: `item in it.items` | **拒否される**。`exists()` サブクエリを使う（[5. サブクエリ](05-subquery.md)） |
-| ラムダ式の中で作ったコレクション: `it.status in listOf(1, 2)` | **拒否される**。外で作ってキャプチャする |
+| ラムダ式の中で作ったコレクションと配列: `it.cnt in listOf(1, 2)`、`setOf(...)`、`arrayOf(...)` | サポート。キャプチャしたコレクションと同じように、クエリの実行時に Kotlin で作ってバインド |
+
+ラムダ式の中で作ったコレクションも、キャプチャしたコレクションと同じ SQL になります。
+
+<!-- region: KotlinInListTest.kt#in-made-in-lambda -->
+```kotlin
+// a collection made in the lambda is computed in Kotlin and bound like a captured collection
+val list = qb.from(Order::class.java).where { it.cnt in listOf(1, 2) }
+assertEquals("select e0 from Order e0 where e0.cnt in (:p1)", list.toHql().hql())
+
+val notIn = qb.from(Order::class.java).where { it.description !in setOf("a", "b") }
+assertEquals("select e0 from Order e0 where e0.description not in (:p1)", notIn.toHql().hql())
+```
+
+配列もコレクションと同じように使えます。
+
+<!-- region: KotlinInListTest.kt#in-array -->
+```kotlin
+// an array works like a collection: captured, or made in the lambda
+val captured = qb.from(Order::class.java).where { it.status in codes }
+assertEquals("select e0 from Order e0 where e0.status in (:p1)", captured.toHql().hql())
+
+val made = qb.from(Order::class.java).where { it.description in arrayOf("a", "c") }
+assertEquals("select e0 from Order e0 where e0.description in (:p1)", made.toHql().hql())
+```
 
 Kotlin には範囲（`it.status in 1..5`）と、定数を使った `when` もあります。[3.14](#314-ranges-kotlin-only) と [3.15](#315-when-kotlin-only) を参照してください。
 
-コード例: [`ManualKotlinWhereTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinWhereTest.kt)（`in-ids`）、[`KotlinSelectTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinSelectTest.kt)（`in`）。
+コード例: [`ManualKotlinWhereTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinWhereTest.kt)（`in-ids`）、[`KotlinSelectTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinSelectTest.kt)（`in`）、[`KotlinInListTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinInListTest.kt)（`in-made-in-lambda`、`in-array`）。
 
 <a id="310-association-paths"></a>
 ## 3.10 関連のパス
@@ -924,12 +1073,10 @@ lambdaQL は解析に失敗すると、コード `[LQL-xxxx]` とソースの行
 | ローカルの `val`/`var`、ループ、複数の文があるブロック | `{ val x = 1; it.status == x }` | 1 つの式で書く |
 | 一般の `if (c) x else y` | | [3.5](#35-and-or-not) の許された形を使う |
 | 中置の `and`、`or`、`xor` | `it.isActive and (it.price > 100.0)` | `&&`、`\|\|` を使う |
-| ラムダ式の中の文字列テンプレートや `+`（`LQL-2007`） | `it.description == "A" + it.status` | ラムダ式の前に文字列を作ってキャプチャする |
-| ラムダ式の中で作ったコレクション | `it.status in listOf(1, 2)` | 外で作ってキャプチャする |
 | ラムダ式の中のラムダ式 | `ids.any { id -> id == it.id }` | `in`（[3.9](#39-in-with-a-captured-collection)）かサブクエリを使う |
-| Kotlin の文字列関数と他の stdlib の関数（`LQL-3008`）。`startsWith`、`endsWith`、`contains` はサポート（[3.8](#38-strings)） | `it.description?.trim()`、`isBlank()`、`lowercase()` | 直接比較する |
+| 同じ意味の SQL 関数がない文字列関数と他の stdlib の関数（`LQL-3008`）。サポートする関数は [3.8.1](#381-string-functions) | `it.description!!.padStart(5)`、`split(",")` | 直接比較する |
 | `switch` にコンパイルされる `when`（`LQL-2010`） | `when (it.status.toInt()) { 1, 2 -> true; else -> false }` | `\|\|` でつないだ比較（[3.15](#315-when-kotlin-only)） |
-| 範囲オブジェクトが必要な範囲（`LQL-3008`） | `it.customer?.grade in 1..5`、`LocalDateTime` の範囲 | 2 つの比較で書く（[3.14](#314-ranges-kotlin-only)） |
+| nullable な対象の範囲（`LQL-3008`） | `it.customer?.grade in 1..5` | 2 つの比較で書く（[3.14](#314-ranges-kotlin-only)） |
 | 自分で作った inline でない拡張関数 | `it.isOpen()` | `inline fun` にするか、条件を直接書く |
 | エンティティの他のメソッド | `it.calcSomething()` | プロパティだけを使う |
 | エンティティのコレクションのパス | `it.items.size > 0` | `exists()` サブクエリ |
@@ -985,31 +1132,56 @@ assertEquals("select e0 from Order e0 where e0.description >= 'a' and e0.descrip
 | `a..b`、`a until b`、`a..<b`（`Int`、`Double`、`String` が対象） | はい。2 つの比較 |
 | `!in` | はい。比較を反転して `or` でつなぐ |
 | キャプチャした値の境界（`lo..hi`） | はい。バインドパラメーター |
-| nullable な対象（`Int?`）、`LocalDate`・`LocalDateTime` の範囲 | いいえ（`LQL-3008`） |
+| 日付・時刻とその他の `Comparable` の範囲（`LocalDate`、`LocalDateTime`、`BigDecimal`）、キャプチャした範囲（`val period = from..to`） | はい。2 つの比較 |
+| nullable な対象（`Int?`） | いいえ（`LQL-3008`） |
 | `downTo`、`step` | はい。値を展開して `in (:p1)` でバインド |
 
 **NULL になりうる対象。** Java のエンティティの `Integer` プロパティ（`cnt`）はプラットフォーム型なので、コンパイラーは 2 つの比較にコンパイルします。lambdaQL は null ガードを追加し **ない** ので、`cnt` が NULL の行は返されません（SQL の意味）。
-`?.` で得た `Int?` の対象と日付の範囲は、範囲オブジェクトにコンパイルされるので拒否されます。2 つの比較で書いてください。
+`?.` で得た `Int?` の対象は、範囲オブジェクトにコンパイルされるので拒否されます。2 つの比較で書いてください。
 
 <!-- region: ManualKotlinWhereTest.kt#range-rejected -->
 ```kotlin
-// a range object is not translated: a nullable subject, or a range of dates
+// a range of a nullable subject is a range object: not translated
 val nullable = assertThrows<LambdaQLException> {
     qb.from(Order::class.java).where { it.customer?.grade in 1..5 }.toHql()
 }
 assertTrue(nullable.message!!.startsWith("[LQL-3008]"))
 
-val dates = assertThrows<LambdaQLException> {
-    qb.from(Order::class.java).where { it.updateAt in from..to }.toHql()
-}
-assertTrue(dates.message!!.startsWith("[LQL-3008]"))
-
 // write the two comparisons instead
-val q = qb.from(Order::class.java).where { it.updateAt >= from && it.updateAt <= to }
-assertEquals("select e0 from Order e0 where e0.updateAt >= :p1 and e0.updateAt <= :p2", q.toHql().hql())
+val q = qb.from(Order::class.java).where { it.customer?.grade != null && it.customer!!.grade!! >= 1 && it.customer!!.grade!! <= 5 }
+assertEquals("select e0 from Order e0 join e0.customer j1 where j1.grade is not null and j1.grade >= 1 and j1.grade <= 5", q.toHql().hql())
 ```
 
-コード例: [`ManualKotlinWhereTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinWhereTest.kt)（`ranges`、`range-rejected`）。
+**日付と時刻の範囲。** `LocalDate`、`LocalDateTime` などの範囲も 2 つの比較になります。`..<` は終わりを含みません。
+キャプチャした範囲は、クエリの実行時に両端を読んでバインドします。
+
+<!-- region: KotlinTimeCompareTest.kt#range -->
+```kotlin
+// a range of dates: two comparisons; ..< leaves out the end
+val closed = qb.from(Order::class.java).where { it.updateAt in from..to }
+assertEquals("select e0 from Order e0 where :p1 <= e0.updateAt and e0.updateAt <= :p2", closed.toHql().hql())
+
+val halfOpen = qb.from(Order::class.java).where { it.updateAt in from..<to }
+assertEquals("select e0 from Order e0 where :p1 <= e0.updateAt and e0.updateAt < :p2", halfOpen.toHql().hql())
+
+// a captured range: its ends are read when the query runs
+val period = from..to
+val captured = qb.from(Order::class.java).where { it.updateAt in period }
+assertEquals("select e0 from Order e0 where :p1 <= e0.updateAt and e0.updateAt <= :p2", captured.toHql().hql())
+```
+
+時刻の範囲は、終わりを含まない `from..<to` をおすすめします。`from..to` で 1 日や 1 か月を選ぶと、終わりの時刻の小数秒の分が範囲から漏れることがあります。
+
+`it.updateAt.isBetween(from, to)` のような拡張関数が必要なら、`inline` で自分で作ってください。`inline` 関数の本体は、ラムダ式の一部として読まれます。
+
+<!-- region: KotlinTimeCompareTest.kt#own-extension -->
+```kotlin
+// your own inline extension: its body is read as part of the lambda (the compiler writes two compareTo calls)
+val own = qb.from(Order::class.java).where { it.updateAt.isBetween(from, to) }
+assertEquals("select e0 from Order e0 where e0.updateAt >= :p1 and e0.updateAt <= :p2", own.toHql().hql())
+```
+
+コード例: [`ManualKotlinWhereTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinWhereTest.kt)（`ranges`、`range-rejected`）、[`KotlinTimeCompareTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinTimeCompareTest.kt)（`range`、`own-extension`）。
 
 <a id="315-when-kotlin-only"></a>
 ## 3.15 `when`（Kotlin だけ）

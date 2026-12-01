@@ -47,48 +47,56 @@ class ManualKotlinDmlTest {
     fun seed() {
         qb = QueryBuilder(emf)
         val em = emf.createEntityManager()
-        em.transaction.begin()
-        for (e in listOf("Summary", "Item", "Order", "Customer", "Archive", "VOrder", "IdOrder")) {
-            em.createQuery("delete from $e").executeUpdate()
+        try {
+            em.transaction.begin()
+            for (e in listOf("Summary", "Item", "Order", "Customer", "Archive", "VOrder", "IdOrder")) {
+                em.createQuery("delete from $e").executeUpdate()
+            }
+            val kim = Customer(1, "Kim", null).apply { grade = 5 }
+            val noName = Customer(2, null, null).apply { grade = 2 }
+            em.persist(kim)
+            em.persist(noName)
+            // price, status, customer, cnt, total
+            data class Row(val price: Double, val status: Int, val customer: Customer?, val cnt: Int?, val total: Double?)
+            val rows = listOf(
+                Row(50.0, 1, kim, 1, null),
+                Row(150.0, 1, noName, 2, 10.0),
+                Row(250.0, 2, null, null, null),
+                Row(120.0, 3, kim, 0, 5.0),
+            )
+            for (r in rows) {
+                em.persist(Order().apply {
+                    price = r.price
+                    status = r.status.toShort()
+                    isActive = true
+                    customer = r.customer
+                    cnt = r.cnt
+                    total = r.total
+                })
+            }
+            em.persist(VOrder().apply { id = 1L; status = 1 })
+            em.transaction.commit()
+        } finally {
+            if (em.transaction.isActive) em.transaction.rollback()
+            em.close()
         }
-        val kim = Customer(1, "Kim", null).apply { grade = 5 }
-        val noName = Customer(2, null, null).apply { grade = 2 }
-        em.persist(kim)
-        em.persist(noName)
-        // price, status, customer, cnt, total
-        data class Row(val price: Double, val status: Int, val customer: Customer?, val cnt: Int?, val total: Double?)
-        val rows = listOf(
-            Row(50.0, 1, kim, 1, null),
-            Row(150.0, 1, noName, 2, 10.0),
-            Row(250.0, 2, null, null, null),
-            Row(120.0, 3, kim, 0, 5.0),
-        )
-        for (r in rows) {
-            em.persist(Order().apply {
-                price = r.price
-                status = r.status.toShort()
-                isActive = true
-                customer = r.customer
-                cnt = r.cnt
-                total = r.total
-            })
-        }
-        em.persist(VOrder().apply { id = 1L; status = 1 })
-        em.transaction.commit()
-        em.close()
         before = orders()
     }
 
     /** Adds three items: two for the first order (10.0, 20.0), one for the third order (5.0). */
     private fun items() {
         val em = emf.createEntityManager()
-        em.transaction.begin()
-        val all = em.createQuery("select o from Order o order by o.id", Order::class.java).resultList
-        for ((index, price) in listOf(0 to 10.0, 0 to 20.0, 2 to 5.0)) {
-            em.persist(Item().apply { order = all[index]; this.price = price })
+        try {
+            em.transaction.begin()
+            val all = em.createQuery("select o from Order o order by o.id", Order::class.java).resultList
+            for ((index, price) in listOf(0 to 10.0, 0 to 20.0, 2 to 5.0)) {
+                em.persist(Item().apply { order = all[index]; this.price = price })
+            }
+            em.transaction.commit()
+        } finally {
+            if (em.transaction.isActive) em.transaction.rollback()
+            em.close()
         }
-        em.transaction.commit()
-        em.close()
     }
 
     private fun orders(): List<Order> {

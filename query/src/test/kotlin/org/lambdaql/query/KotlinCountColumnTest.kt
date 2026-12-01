@@ -27,17 +27,21 @@ class KotlinCountColumnTest {
     fun seed() {
         qb = QueryBuilder(emf)
         val em = emf.createEntityManager()
-        em.transaction.begin()
-        for (e in listOf("Item", "Order", "Customer")) em.createQuery("delete from $e").executeUpdate()
-        val kim = Customer().apply { id = 1; name = "Kim" }
-        val lee = Customer().apply { id = 2; name = "Lee" }
-        em.persist(kim)
-        em.persist(lee)
-        for ((text, customer) in listOf("gift" to kim, null to kim, "rush" to lee, "gift" to null, null to null)) {
-            em.persist(Order().apply { price = 100.0; description = text; this.customer = customer; isActive = true })
+        try {
+            em.transaction.begin()
+            for (e in listOf("Item", "Order", "Customer")) em.createQuery("delete from $e").executeUpdate()
+            val kim = Customer().apply { id = 1; name = "Kim" }
+            val lee = Customer().apply { id = 2; name = "Lee" }
+            em.persist(kim)
+            em.persist(lee)
+            for ((text, customer) in listOf("gift" to kim, null to kim, "rush" to lee, "gift" to null, null to null)) {
+                em.persist(Order().apply { price = 100.0; description = text; this.customer = customer; isActive = true })
+            }
+            em.transaction.commit()
+        } finally {
+            if (em.transaction.isActive) em.transaction.rollback()
+            em.close()
         }
-        em.transaction.commit()
-        em.close()
     }
 
     private fun all(): List<Order> {

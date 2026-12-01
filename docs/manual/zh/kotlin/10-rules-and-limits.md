@@ -1,9 +1,6 @@
 <a id="10-rules-and-limits-kotlin"></a>
 # 10. 规则与限制（Kotlin）
 
-> [!IMPORTANT]
-> 本页比韩文手册旧。最新规则请参见[韩文页面](../../ko/kotlin/10-rules-and-limits.md)。
-
 [Kotlin 路线](README.md) | [手册首页](../README.md) | 上一章：[9. Kotlin 说明](09-kotlin-notes.md) | 下一章：[11. 错误与语言](../11-errors-and-languages.md) | [本页的 Java 版本](../java/10-rules-and-limits.md)
 
 公共页面：[1. 概述](../01-overview.md) · [11. 错误与语言](../11-errors-and-languages.md)
@@ -215,10 +212,10 @@ lambdaQL 会记录 **WARN**（`LQL-5001`）。例外：在 Oracle 上存在相�
 | R15 | `?:` | 值中为 `coalesce(a, b)`。条件中的布尔 elvis 变为 `(x is not null and x = true)`。作为值的布尔 elvis 会被拒绝（KC21） |
 | R16 | 关联 join | 已被 R24 取代 |
 | R17 | `===`、`!==` | 与 `==` 一样是值相等 |
-| R18 | 区间 `in a..b`、`until`、`..<`、`!in` | `a <= x and x < b + 1`（常量）、`:p1 <= x and x <= :p2`（捕获值）、`a > x or x >= b + 1`（`!in`）。不会自动添加 null 保护 |
+| R18 | 区间 `in a..b`、`until`、`..<`、`!in` | `a <= x and x < b + 1`（常量）、`:p1 <= x and x <= :p2`（捕获值、日期·时间区间、捕获的区间）、`a > x or x >= b + 1`（`!in`）。不会自动添加 null 保护。可空主体会被拒绝 |
 | R19 | 集合 `x in c`、`x !in c`（捕获的 `c`） | `x in (:p)`、`x not in (:p)`（SQL 语义）。null 元素：报错。空集合：FALSE / TRUE |
 | R20 | 分支以 `true`/`false` 结尾、没有主体的 `when { }` | 条件的 `OR`。带主体的 `when (subject)` 会被拒绝（`LQL-2010`） |
-| R21 | Kotlin 字符串函数 | `startsWith`、`endsWith`、`contains`（包括 `ignoreCase`）为 `like`。`equals(ignoreCase)`、`lowercase`、`length`、`isNullOrEmpty` 会被拒绝（`LQL-3008`）。`equals(text)` 与 `==` 相同 |
+| R21 | Kotlin 字符串函数 | `startsWith`、`endsWith`、`contains`（包括 `ignoreCase`）为 `like`。`lowercase`、`trim`、`length`、`substring`、`indexOf`、`replace`、模板为 HQL 标准函数（位置平移 1）。`isEmpty`、`isNullOrEmpty`、`isBlank`、`isNullOrBlank`、`equals(ignoreCase = true)` 为条件。`equals(text)` 与 `==` 相同 |
 | R22 | Kotlin 宿主值（捕获的 `var`、private 属性、`companion` 中的值） | 每次执行时读取。写入会被拒绝 |
 | R23 | 属性引用 `Order::price` | 在条件中会被拒绝（`LQL-1009`）。请使用 Lambda 表达式 `{ it.price }` |
 | R24 | 关联路径（`it.customer?.name`、`it.customer!!.name`、Java 实体的 `it.customer.name`） | 一个列。对一关联：where、order by、select 共用的别名。在 `where` 中，如果没有关联的行可能使条件为真，就是 `left join`，否则是内连接（用 `!!` 或不加标记经过的比较只对有关联的行为真，`?.` 和 `!!` 可以混用）；只在 order by 或 select 中使用时是 `left join`（必需关联 `optional = false` 为内连接，A4）。嵌入类型：同一张表。以目标的 `@Id` 结尾，或把关联与 `null` 比较：外键列，不需要 join。集合：报错 |
@@ -227,7 +224,7 @@ Java 专用的规则 R4（实体值上的 `equals`）和 R5（Java 的 null 安�
 
 其他规则：
 
-- `x.compareTo(y) > 0` 变为 `x > y`。`isBefore`、`isAfter` 会被拒绝（`LQL-3008`）。
+- `x.compareTo(y) > 0` 变为 `x > y`。`isBefore`、`isAfter`、`isEqual` 也变为 `<`、`>`、`=`。
 - 直接写在 Lambda 表达式中的常量（包括 `const val`）是字面量：`it.price > 100.0` 是 `e0.price > 100.0`，`"O'Brien"` 是 `'O''Brien'`。捕获值和计算出的值（`BigDecimal("1.5")`）是绑定参数。例外：与整数列比较的小数捕获值是小数字面量（`2.5BD`）。
 - 编译器有时会移动 `!` 的位置（德摩根定律、双重否定）。结果不会因此改变。
   lambdaQL 把每个条件恰好保留一次，不会“简化”你写的逻辑。
@@ -265,7 +262,8 @@ Java 专用的规则 R4（实体值上的 `equals`）和 R5（Java 的 null 安�
 | `BigDecimal` 除法和函数结果 | Kotlin 的标度规则（`HALF_EVEN`） | 标度由数据库决定（例如对函数结果，H2 为 1，MariaDB 和 Oracle 为 0） | 已写入文档 |
 | Unicode 忽略大小写（`ſ`、`İ`） | Kotlin 规则 | 数据库排序规则 | 遵循数据库 |
 | 字符串长度 | UTF-16 单元 | H2 为 UTF-16 单元，MariaDB 为码点 | 已写入文档 |
-| 包含 NULL 的字符串模板 | 文本 `"null"` | NULL（Oracle：`NULL \|\| 'x'` 是 `'x'`） | 字符串拼接会被拒绝（`LQL-2007`） |
+| 包含 NULL 的字符串模板 | 文本 `"null"` | NULL（Oracle：`NULL \|\| 'x'` 是 `'x'`） | 遵循数据库。只用捕获值的模板在 Kotlin 中计算 |
+| 字符串位置 | 从 0 开始计数。`indexOf` 找不到时为 -1 | 从 1 开始计数。`locate` 找不到时为 0 | 把位置平移 1（`substring(x, a + 1)`、`locate(s, x) - 1`） |
 | 可空的区间主体 | false。`!in` 为 true | 不返回。`!in` 也一样 | SQL 语义 |
 | 非空类型 `String` | 不为 null | 列可能为 NULL | lambdaQL 使用 JPA 元数据 |
 | Lambda 表达式中的 `LocalDateTime.now()` | 应用程序时间 | – | 以**应用程序时间**绑定。不支持数据库时间（`current_timestamp`） |
@@ -375,13 +373,11 @@ H2 没有 OUT 参数，因此存储过程功能在 MariaDB 和 Oracle 上确认�
 | 值对象（`@Embedded`）的大小比较、与其他类型的比较（`LQL-3012`） | 比较字段。与同类型的 `==`、`!=` 以及与 `null` 的比较受支持 |
 | 集合路径（`it.items...`、`@OneToMany`、`@ManyToMany`） | `exists()` 子查询或 join |
 | `item in it.items` | `exists()` 子查询 |
-| 在 Lambda 表达式中创建的集合（`listOf(1, 2)`、`setOf(...)`） | 在外部创建并捕获。（`groupBy` 键除外） |
 | 区间的 `step` | 两个比较，或捕获的集合 |
 | 捕获集合中的 `null` 元素 | 去掉 null。需要 NULL 行时加上 `\|\| it.x == null` |
 | 捕获的 `NaN` / `Infinity` | 在查询之前检查值 |
 | `isNaN()` | – |
 | 对实体值的其他函数调用（自己定义的非 inline 函数、`operator` 函数） | 用属性写条件，或把函数改为 `inline` |
-| 字符串模板或 `+`（`LQL-2007`） | 在 Lambda 表达式外部构建字符串并捕获 |
 | 实体路径上的 `it.tags["k"]`、`it.lines[0]` | – |
 
 <a id="functions-and-strings"></a>
@@ -389,8 +385,8 @@ H2 没有 OUT 参数，因此存储过程功能在 MariaDB 和 Oracle 上确认�
 
 | 不支持 | 替代写法 |
 |---|---|
-| 实体值上的字符串函数：`lowercase`、`length`、`isNullOrEmpty`、`isBlank`、`equals(s, ignoreCase = true)`（`LQL-3008`） | 直接比较。`startsWith`、`endsWith`、`contains` 受支持 |
-| 列上的 `trim`、`coerceAtLeast`、`toLocalDate` 及其他标准库函数 | 直接比较，或数据库函数（`@SqlFunction`） |
+| 没有同等含义 SQL 函数的字符串函数（`padStart`、`split`，`LQL-3008`）。支持的函数见 [3.8.1](03-where.md#381-string-functions) | 直接比较 |
+| 列上的 `coerceAtLeast`、`toLocalDate` 及其他标准库函数 | 直接比较，或数据库函数（`@SqlFunction`） |
 | 日期函数（`YEAR(col) == 2024`） | 区间：`it.updateAt!! >= from && it.updateAt!! < to` |
 | 泛型返回类型（`fun <X> nvl(a: X, b: X): X`），返回实体、集合或 `Unit` 的 `@SqlFunction` | 以下之一：`Double`、`Integer`（`Int`）、`Long`、`BigDecimal`、`String`、`LocalDate`、`LocalDateTime`、`Boolean` |
 | 与 Hibernate 内置函数同名的 `@SqlFunction`（`COALESCE`、`ROUND`、`SYSDATE`、...） | 使用前缀或 schema 名（`PUBLIC.SQ_FN`） |
@@ -447,7 +443,6 @@ H2 没有 OUT 参数，因此存储过程功能在 MariaDB 和 Oracle 上确认�
 | 设置关联中不是 `@Id` 的属性（`it.customer?.name = x`） | 直接更新 `Customer` |
 | 对非可选列（`@Id`、`nullable = false`、基本类型）设置 `null` | – |
 | 直接写入 `@Version` 属性 | lambdaQL 改用 `update versioned` |
-| 值中的字符串模板（`LQL-2007`） | 在 Lambda 表达式外部构建字符串并捕获 |
 | update 或 delete 中的显式 join | 不添加。使用关联路径或 `sub` |
 | 带显式 join 的 `insert ... select` | 使用多对一路径 |
 | 并发插入中原子性的 `onConflict { ... }.ignore()` | 处理键重复错误（`ignore()` 使用 `not exists`。参见 [7.6](07-6-upsert.md)） |

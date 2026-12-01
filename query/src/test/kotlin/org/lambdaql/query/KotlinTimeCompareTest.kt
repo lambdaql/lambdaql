@@ -31,16 +31,20 @@ class KotlinTimeCompareTest {
     fun seed() {
         qb = QueryBuilder(emf)
         val em = emf.createEntityManager()
-        em.transaction.begin()
-        for (e in listOf("Item", "Order", "Customer", "Archive", "VOrder", "IdOrder")) em.createQuery("delete from $e").executeUpdate()
-        for (month in 0..4) {
-            em.persist(Order().apply {
-                status = month.toShort()
-                updateAt = if (month == 0) null else LocalDateTime.of(2026, month, 1, 0, 0)
-            })
+        try {
+            em.transaction.begin()
+            for (e in listOf("Item", "Order", "Customer", "Archive", "VOrder", "IdOrder")) em.createQuery("delete from $e").executeUpdate()
+            for (month in 0..4) {
+                em.persist(Order().apply {
+                    status = month.toShort()
+                    updateAt = if (month == 0) null else LocalDateTime.of(2026, month, 1, 0, 0)
+                })
+            }
+            em.transaction.commit()
+        } finally {
+            if (em.transaction.isActive) em.transaction.rollback()
+            em.close()
         }
-        em.transaction.commit()
-        em.close()
     }
 
     private fun kotlinIds(test: (LocalDateTime) -> Boolean): List<Long?> {
