@@ -155,7 +155,7 @@ public enum LqlMessage {
     /** LQL-3010: A collection property cannot be used in a path. Use a subquery: &#123;0&#125; */
     COLLECTION_PATH("LQL-3010", 1),
 
-    /** LQL-3011: Entities cannot be compared with each other yet. Compare the ids: &#123;0&#125; */
+    /** LQL-3011: An entity can be used only in an equality (==, equals) or a not-equal (!=) comparison: &#123;0&#125; */
     ENTITY_COMPARE("LQL-3011", 1),
 
     /** LQL-3012: A whole value object can only be compared for equality (equals, ==, !=) with a captured value object of the same type, another value of the same type, or null. Compare its fields: &#123;0&#125; */
@@ -472,6 +472,21 @@ public enum LqlMessage {
 
     /** LQL-4047: The text for startsWith, endsWith or contains is null (Java would throw NullPointerException): &#123;0&#125; */
     LIKE_TEXT_NULL("LQL-4047", 1),
+
+    /** LQL-4048: An entity that has no id yet (not saved) cannot be compared: &#123;0&#125; */
+    ENTITY_NOT_SAVED("LQL-4048", 1),
+
+    /** LQL-4049: Keyset paging (after, before) needs orderBy: without an order there is no next row. */
+    KEYSET_NO_ORDER("LQL-4049", 0),
+
+    /** LQL-4050: Give one keyset value for each sort key. Sort keys: &#123;0&#125; (&#123;1&#125;), values: &#123;2&#125; */
+    KEYSET_KEY_COUNT("LQL-4050", 3),
+
+    /** LQL-4051: The value of the sort key &#123;0&#125; cannot be read from the row. Give the values with afterKeys or beforeKeys. */
+    KEYSET_KEY_NOT_READABLE("LQL-4051", 1),
+
+    /** LQL-4052: before cannot be used in the query of a derived table or CTE: the rows would have to be read backwards. Use after. */
+    KEYSET_BEFORE_IN_SOURCE("LQL-4052", 0),
 
     /** LQL-4999: Internal error in lambdaQL. Please report it: &#123;0&#125; */
     INTERNAL_ERROR("LQL-4999", 1),

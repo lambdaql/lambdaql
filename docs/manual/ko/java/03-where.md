@@ -314,11 +314,6 @@ assertEquals("select e0 from Order e0 where e0.description like '%all' escape '!
 // a String method that has no SQL function of the same meaning
 assertEquals("LQL-3008", assertThrows(LambdaQLException.class,
         () -> qb.from(Order.class).where(o -> o.getDescription().strip().equals("a"))).code());
-// an entity compared with an entity: compare the ids
-assertEquals("LQL-3011", assertThrows(LambdaQLException.class,
-        () -> qb.from(Order.class).where(o -> o.getCustomer() == c)).code());
-assertEquals("select e0 from Order e0 where e0.customer.id = :p1",
-        qb.from(Order.class).where(o -> o.getCustomer().getId() == c.getId()).toHql().hql());
 // operators without short-circuit
 assertEquals("LQL-2013", assertThrows(LambdaQLException.class,
         () -> qb.from(Order.class).where(o -> o.isActive() & o.getStatus() == 1)).code());
@@ -1021,7 +1016,92 @@ lambdaQL은 JPA Metamodel로 각 단계를 확인합니다.
 | 임베디드(`@Embedded`) | 같은 테이블, 조인 없음. 값 객체 전체의 같음 비교는 컬럼마다 펼침(아래 참고) | `o.getAddress().getCity()` -> `e0.address.city` |
 | 대상의 `@Id`로 끝나는 경로 | 외래 키 컬럼, 조인 없음 | `o.getCustomer().getId()` -> `e0.customer.id` |
 | 연관 자체를 `null`과 비교 | 외래 키 컬럼, 조인 없음 | `o.getCustomer() == null` -> `e0.customer is null` |
+| 연관을 엔티티와 비교 | 외래 키와 id 비교, 조인 없음(아래 참고) | `o.getCustomer() == c` -> `e0.customer = :p1` |
 | 컬렉션(`@OneToMany`, `@ManyToMany`) | **거부됨** | `c.getOrders()...` -> `exists` 서브쿼리 사용 |
+
+**엔티티의 비교.** 엔티티끼리의 비교는 id 비교입니다.
+`==`, `equals`, `Objects.equals`가 모두 같은 쿼리가 됩니다. 엔티티 클래스가 `equals`를 재정의해도 SQL에서는 id를 비교합니다.
+
+<!-- region: EntityCompareTest.java#entity-captured -->
+```java
+// an entity compared with a captured entity: compared by the id, with no join
+SelectQuery<Order> q = qb.from(Order.class).where(o -> o.getCustomer() == c);
+assertEquals("select e0 from Order e0 where e0.customer = :p1", q.toHql().hql());
+// equals and Objects.equals give the same query
+assertEquals("select e0 from Order e0 where e0.customer = :p1",
+        qb.from(Order.class).where(o -> o.getCustomer().equals(c)).toHql().hql());
+assertEquals("select e0 from Order e0 where e0.customer = :p1",
+        qb.from(Order.class).where(o -> Objects.equals(o.getCustomer(), c)).toHql().hql());
+```
+
+**데이터베이스별 SQL**
+
+<!-- sql: entity-captured -->
+```sql
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
+select …
+from orders o1_0
+where o1_0.customer_id=?
+```
+
+`!=`는 SQL 의미를 따릅니다.
+
+<!-- region: EntityCompareTest.java#entity-not-equal -->
+```java
+// != follows the SQL meaning: an order without a customer is not returned
+SelectQuery<Order> q = qb.from(Order.class).where(o -> o.getCustomer() != c);
+assertEquals("select e0 from Order e0 where e0.customer <> :p1", q.toHql().hql());
+```
+
+**데이터베이스별 SQL**
+
+<!-- sql: entity-not-equal -->
+```sql
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
+select …
+from orders o1_0
+where o1_0.customer_id<>?
+```
+
+참고) 예시에서 `customer` 컬럼 값이 NULL인 행은 반환되지 않습니다.
+
+조인한 엔티티, 다른 연관, 쿼리의 엔티티 자체도 같은 방식으로 비교합니다.
+
+<!-- region: EntityCompareTest.java#entity-join -->
+```java
+// the entity of a join compared with an association
+SelectJoinQuery<Order, Customer> q = qb.from(Order.class)
+        .join(Customer.class, (o, c) -> o.getCustomer() == c)
+        .where((o, c) -> c.getName().equals("Kim"));
+assertEquals("select e0 from Order e0 join Customer e1 on e0.customer = e1 where e1.name = 'Kim'",
+        q.toHql().hql());
+```
+
+**데이터베이스별 SQL**
+
+<!-- sql: entity-join -->
+```sql
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
+select …
+from orders o1_0
+join customers c1_0 on o1_0.customer_id=c1_0.id
+where c1_0.name='Kim'
+```
+
+<!-- region: EntityCompareTest.java#entity-paths -->
+```java
+// two associations compared with each other, and the entity of the query itself
+SelectQuery<Item> q = qb.from(Item.class).where(i -> i.getOrder().getCustomer() == c);
+assertEquals("select e0 from Item e0 join e0.order j1 where j1.customer = :p1", q.toHql().hql());
+
+SelectQuery<Customer> self = qb.from(Customer.class).where(x -> x == c);
+assertEquals("select e0 from Customer e0 where e0 = :p1", self.toHql().hql());
+```
+
+- 캡처한 엔티티가 `null`이면 NULL을 바인딩하므로 일치하는 행이 없습니다([3.12.4](#3124-captured-null-values)). 고객이 없는 주문은 `o.getCustomer() == null`로 찾습니다.
+- 저장하지 않아 id가 없는 엔티티와 비교하면 쿼리를 실행할 때 오류입니다(`LQL-4048`).
+
+예제 코드: [`EntityCompareTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/EntityCompareTest.java)(`entity-captured`, `entity-not-equal`, `entity-join`, `entity-paths`).
 
 **값 객체 전체의 비교.** 임베디드 값 객체(`@Embedded`) 전체를 같음으로 비교하면 lambdaQL은 컬럼마다 비교 하나로 펼칩니다.
 `o.getAddress().equals(addr)`, `Objects.equals(o.getAddress(), addr)`, `addr.equals(o.getAddress())`는 모두 `e0.address.city = :p1 and e0.address.zip = :p2`가 됩니다.
@@ -1162,7 +1242,6 @@ where o1_0.customer_id=1
 
 - 같은 경로는 별칭 하나를 받습니다. 이 별칭은 `where`, `orderBy`, `select`가 함께 사용합니다.
 - `orderBy`나 `select`에**만** 쓰인 경로는 `left join`이므로 그곳에서는 행을 잃지 않습니다. 같은 경로를 `where`에서도 쓰면 `orderBy`와 `select`는 `where`의 조인을 사용합니다.
-- 두 엔티티의 비교(`o.getCustomer() == c`)는 거부됩니다(`LQL-3011`). id를 비교하십시오: `o.getCustomer().getId() == c.getId()`(여기서 `c`는 캡처한 객체, [3.7](#37-strings)의 `rejected-forms` 예제 참고).
 
 예제 코드: [`MappingRulesTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/MappingRulesTest.java)(`embedded-compare`), [`SelectQueryTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/SelectQueryTest.java)(`inner-join`, `null-guard`, `no-association`, `fk-path`).
 
@@ -1202,7 +1281,6 @@ lambdaQL은 분석에 실패하면 코드 `[LQL-xxxx]`와 소스 줄 번호가 �
 | 같은 의미의 SQL 함수가 없는 문자열 메서드(`LQL-3008`) | `o.getDescription().strip()` (지원하는 메서드는 [3.7.1](#371-string-functions)) | 지원하지 않음 |
 | 엔티티의 다른 메서드 | `o.calcSomething()` | getter만 사용 |
 | 엔티티 컬렉션 경로 | `c.getOrders().size() > 0`(`Customer.orders`) | `exists` 서브쿼리 |
-| 엔티티와 엔티티 비교(`LQL-3011`) | `o.getCustomer() == c` | id 비교 |
 | 값 객체의 크기 비교, 다른 타입과의 비교(`LQL-3012`) | `o.getAddress().compareTo(a) > 0`(`Address`가 `Comparable`일 때) | 필드를 비교. 같음 비교는 지원 |
 | 메서드를 호출하는 null 캡처 값 | `p == null`일 때 `o.getDescription().equals(p.trim())`, `o.getStatus() > p.intValue()`(`Double p`) | 앞에 null 가드(`p == null \|\| ...`)를 쓰거나 쿼리 전에 `p`를 확인 |
 | `NaN` / `Infinity` 캡처 값 | `o.getPrice() > Double.NaN` | NaN을 보내지 않음 |

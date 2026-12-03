@@ -26,7 +26,7 @@ assertEquals("[LQL-4014] limit은 0 이상이어야 합니다: -1", LqlMessage.L
 | `LQL-1xxx` | 입력과 람다 표현식 로딩 | `LQL-1001`~`LQL-1013` | `LambdaAnalysisException` |
 | `LQL-2xxx` | 바이트 opcode 디코딩 | `LQL-2001`~`LQL-2025` | `UnsupportedLambdaShapeException` |
 | `LQL-3xxx` | 의미 해석과 Java에서 계산하는 값 | `LQL-3001`~`LQL-3069` | `TranslationException`(`LQL-3066`은 하위 클래스 `NonSargableException`) |
-| `LQL-4xxx` | 렌더링, 바인딩, 실행 | `LQL-4001`~`LQL-4047`, `LQL-4999`(내부 오류) | `LambdaQLException` 자체, 또는 JDK/JPA 표준 예외([예외](#exceptions) 참고). `LQL-4045`는 `WARN` 로그(자기 기본형 언박싱만 있는 비교는 `DEBUG`) |
+| `LQL-4xxx` | 렌더링, 바인딩, 실행 | `LQL-4001`~`LQL-4052`, `LQL-4999`(내부 오류) | `LambdaQLException` 자체, 또는 JDK/JPA 표준 예외([예외](#exceptions) 참고). `LQL-4045`는 `WARN` 로그(자기 기본형 언박싱만 있는 비교는 `DEBUG`) |
 | `LQL-5xxx` | 경고(로그에 기록) | `LQL-5001`~`LQL-5013` | –(로그 한 줄. 레벨은 `WARN`이며, `LQL-5004`~`LQL-5006`, `LQL-5008`과 기본 정렬 모드의 `LQL-5003`은 `INFO`, `LQL-5009`~`LQL-5011`, `LQL-5013`은 `DEBUG`) |
 
 실제 코드의 예:
@@ -55,6 +55,11 @@ assertEquals("[LQL-4014] limit은 0 이상이어야 합니다: -1", LqlMessage.L
 | `LQL-4045` | –(실행 시 `WARN` 로그, 자기 기본형 언박싱을 거친 비교는 `DEBUG`) | {0}에서 캡처 값이 null입니다. SQL에서 = NULL과 <> NULL은 어떤 행과도 맞지 않습니다. 람다 표현식에 x == null을 쓰거나 쿼리 전에 값을 확인하세요. |
 | `LQL-4046` | `IllegalStateException` | By의 정렬 함수 {0}는 정렬 람다 표현식 안에서만 씁니다. lambdaQL은 이 함수를 읽기만 하고 실행하지 않습니다. |
 | `LQL-4047` | `LambdaQLException` | startsWith, endsWith, contains에 쓸 문자열이 null입니다(Java에서는 NullPointerException): {0} |
+| `LQL-4048` | `LambdaQLException` | id가 아직 없는(저장되지 않은) 엔티티는 비교할 수 없습니다: {0} |
+| `LQL-4049` | `IllegalStateException` | keyset 페이징(after, before)에는 orderBy가 필요합니다. 순서가 없으면 다음 행을 정할 수 없습니다. |
+| `LQL-4050` | `IllegalArgumentException` | keyset 값은 정렬 키마다 하나씩 필요합니다. 정렬 키: {0}개({1}), 값: {2}개 |
+| `LQL-4051` | `IllegalArgumentException` | 정렬 키 {0}의 값은 행에서 읽을 수 없습니다. afterKeys나 beforeKeys로 값을 넘기십시오. |
+| `LQL-4052` | `IllegalStateException` | before는 파생 테이블이나 CTE의 쿼리에 쓸 수 없습니다. 행을 거꾸로 읽어야 하기 때문입니다. after를 쓰십시오. |
 | `LQL-5001` | –(`WARN` 로그) | 함수 {0}가 열 {1}에 씌워져 있어 열의 일반 인덱스를 쓸 수 없고 전체 스캔이 될 수 있습니다. 열을 값과 비교하도록 바꾸거나 (Oracle, PostgreSQL) 같은 식의 함수 기반 인덱스를 만드세요: {2} |
 | `LQL-5002` | –(`WARN` 로그) | limit 없는 서브쿼리 정렬은 결과에 영향이 없어 제거했습니다: {0} |
 | `LQL-5003` | –(`INFO` 또는 `WARN` 로그) | 외부 정렬이 {0}의 정렬 규칙에 없습니다: {1}. 지금은 실행하지만 SortMode.STRICT에서는 거부됩니다. |
@@ -101,8 +106,8 @@ assertEquals("[LQL-4014] limit은 0 이상이어야 합니다: -1", LqlMessage.L
 
 | 예외 | 예 | 코드 |
 |---|---|---|
-| `IllegalArgumentException` | `limit(-1)` | `LQL-4014` |
-| `IllegalStateException` | primitive 생성자 인자에 들어가는 NULL 값. 람다 표현식 밖에서 호출한 `Agg.sum(...)`. 정렬 람다 표현식 밖에서 호출한 `By`의 정렬 함수(`desc(...)` 등). 행 수보다 요소 수가 적은 `toSet()` | `LQL-4021`, `LQL-4032`, `LQL-4046`, `LQL-4019` |
+| `IllegalArgumentException` | `limit(-1)`. keyset 값의 개수가 정렬 키와 다름. 행에서 읽을 수 없는 정렬 키 | `LQL-4014`, `LQL-4050`, `LQL-4051` |
+| `IllegalStateException` | primitive 생성자 인자에 들어가는 NULL 값. 람다 표현식 밖에서 호출한 `Agg.sum(...)`. 정렬 람다 표현식 밖에서 호출한 `By`의 정렬 함수(`desc(...)` 등). 행 수보다 요소 수가 적은 `toSet()`. `orderBy` 없는 keyset 페이징. 파생 테이블과 CTE 쿼리의 `before` | `LQL-4021`, `LQL-4032`, `LQL-4046`, `LQL-4019`, `LQL-4049`, `LQL-4052` |
 | `jakarta.persistence.NonUniqueResultException` | `one()`의 결과가 2행 이상. `executeOne()`의 조건에 맞는 행이 2행 이상 | `LQL-4025`, `LQL-4023` |
 | `jakarta.persistence.TransactionRequiredException` | 트랜잭션 없는 update, insert, delete | `LQL-4024` |
 

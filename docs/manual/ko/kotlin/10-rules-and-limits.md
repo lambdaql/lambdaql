@@ -202,7 +202,7 @@ persistence unit마다 `SargablePolicy.register(emf, SargableMode.STRICT)`로 �
 | R3 | `x == null`, `x != null` | `IS NULL`, `IS NOT NULL` |
 | R6 | `!`, `&&`, `\|\|` | `NOT`, `AND`, `OR`. SQL 3값 논리 |
 | R7 | 문자열 값 비교 | **DB 콜레이션**을 따름(대소문자, 끝의 공백). Oracle은 `''`을 NULL로 취급 |
-| R8 | 엔티티 `==` 엔티티 | 지원하지 않음(KC13, `LQL-3011`) |
+| R8 | 엔티티 `==` 엔티티 | id 비교(`it.customer == c` -> `e0.customer = :p1`), 조인 없음. SQL 의미 |
 | R9 | 캡처 값 | 실행 시점의 값을 가진 바인드 파라미터 |
 | R10 | 속성 접근(`it.price`) | getter 호출. JPA 속성에 매핑됨 |
 | R11 | `Intrinsics.areEqual`로 컴파일되는 Kotlin `==`, `!=`(참조, 또는 양쪽 모두 nullable) | 값 동등성: SQL 의미의 `=` / `<>`. 캡처 값 `null`은 어떤 행에도 일치하지 않음 |
@@ -369,7 +369,6 @@ lambdaQL은 이 목록의 모든 형태에 대해 명확한 오류를 던집니�
 | boolean `if (c) x else y`, `takeIf`(`LQL-2021`), 대상이 있는 `when (subject)`(`LQL-2010`) | `&&` / `\|\|`. 값을 고르는 `if`/`when`은 지원: 캡처 값과 상수만 쓰면 바인드 파라미터, 엔티티 값을 쓰면 `case when`([3.11](03-where.md#311-values-chosen-by-a-condition)) |
 | (지원됨: `if (c) x else false`, `if (c) true else x`, `when { a -> true; ...; else -> false }`) | 각각 `AND`, `OR`를 뜻함 |
 | boolean 중위 함수 `and`, `or`, `xor` | `&&`, `\|\|` |
-| 엔티티 `==` 엔티티(`it.customer == c`)(`LQL-3011`) | `it.customer?.id == c.id` |
 | 값 객체(`@Embedded`)의 크기 비교, 다른 타입과의 비교(`LQL-3012`) | 필드를 비교. 같은 타입과의 `==`, `!=`, `null` 비교는 지원 |
 | 컬렉션 경로(`it.items...`, `@OneToMany`, `@ManyToMany`) | `exists()` 서브쿼리 또는 조인 |
 | `item in it.items` | `exists()` 서브쿼리 |

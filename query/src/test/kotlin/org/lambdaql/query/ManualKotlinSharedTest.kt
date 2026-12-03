@@ -114,6 +114,37 @@ class ManualKotlinSharedTest {
     }
 
     @Test
+    fun usage() {
+        val before = qb.from(Order::class.java).toList()
+        // @start region="usage-select"
+        val views = qb.from(Order::class.java)
+            .where { it.isActive }
+            .orderBy { o -> desc(o.price) }
+            .select { OrderView(it.id, it.price) }
+            .toList()
+        // @end
+
+        // @start region="usage"
+        // join: an entity compared with an entity is compared by the id
+        val kimOrders = qb.from(Order::class.java)
+            .join(Customer::class.java) { o, c -> o.customer == c }
+            .where { _, c -> c.name == "Kim" }
+            .toList()
+
+        // update, delete, insert
+        val changed = qb.update(Order::class.java).set { it.status = 2 }.where { it.status.toInt() == 1 }.execute()
+        val deleted = qb.delete(Order::class.java).where { it.status.toInt() == 3 }.execute()
+        val inserted = qb.insert(Customer::class.java).values { it.id = 3; it.name = "Park" }.execute()
+        // @end
+        assertEquals(before.filter { it.isActive }.sortedByDescending { it.price }.map { OrderView(it.id, it.price) }, views)
+        assertEquals(orders.filter { it.customer?.name == "Kim" }.map { it.id }.sortedBy { it },
+            kimOrders.map { it.id }.sortedBy { it })
+        assertEquals(before.count { it.status.toInt() == 1 }, changed)
+        assertEquals(before.count { it.status.toInt() == 3 }, deleted)
+        assertEquals(1, inserted)
+    }
+
+    @Test
     fun readmeFirst() {
         val minPrice = 100.0
         // @start region="readme-first"

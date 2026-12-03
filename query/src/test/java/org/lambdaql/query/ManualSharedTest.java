@@ -143,6 +143,19 @@ class ManualSharedTest {
     }
 
     @Test
+    void usageSelect() {
+        // @start region="usage-select"
+        List<OrderView> views = qb.from(Order.class)
+                .where(o -> o.isActive())
+                .orderBy(o -> desc(o.getPrice()))
+                .select(o -> new OrderView(o.getId(), o.getPrice()))
+                .toList();
+        // @end
+        assertEquals(orders.stream().filter(Order::isActive).sorted(Comparator.comparingDouble(Order::getPrice).reversed())
+                .map(o -> new OrderView(o.getId(), o.getPrice())).toList(), views);
+    }
+
+    @Test
     void readmeFirst() {
         double minPrice = 100;
         // @start region="readme-first"

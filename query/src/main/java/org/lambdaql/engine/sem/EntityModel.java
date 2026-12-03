@@ -108,6 +108,20 @@ public interface EntityModel {
     }
 
     /**
+     * Checks if an entity object has no id yet: it was never saved. Hibernate cannot bind such an entity as a
+     * parameter, so a comparison with it is refused before the query runs (ROADMAP D82).
+     *
+     * <p>Example: {@code new Order()} with a generated id gives {@code true}; an order read from the database gives
+     * {@code false}. A proxy, an object that is not an entity, and an entity with a composite id give {@code false}.
+     *
+     * @param entity a captured object
+     * @return {@code true} if it is an entity whose single id is {@code null}
+     */
+    default boolean hasNoId(Object entity) {
+        return false;
+    }
+
+    /**
      * Checks if a class is the row type of a derived table or CTE (a record or Kotlin data class registered for a
      * query), not an entity.
      *

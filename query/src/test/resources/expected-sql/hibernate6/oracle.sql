@@ -258,6 +258,49 @@ select …
 from orders o1_0
 where o1_0.cnt>=?
 
+-- @example entity-captured
+-- HQL: select e0 from Order e0 where e0.customer = :p1
+select …
+from orders o1_0
+where o1_0.customer_id=?
+
+-- @example entity-not-equal
+-- HQL: select e0 from Order e0 where e0.customer <> :p1
+select …
+from orders o1_0
+where o1_0.customer_id<>?
+
+-- @example entity-join
+-- HQL: select e0 from Order e0 join Customer e1 on e0.customer = e1 where e1.name = 'Kim'
+select …
+from orders o1_0
+join customers c1_0 on o1_0.customer_id=c1_0.id
+where c1_0.name='Kim'
+
+-- @example keyset-after
+-- HQL: select e0 from Order e0 where e0.price >= :p1 and (e0.price > :p1 or e0.id > :p2) order by e0.price asc, e0.id asc
+select …
+from orders o1_0
+where o1_0.price>=? and (o1_0.price>? or o1_0.id>?)
+order by o1_0.price,o1_0.id
+fetch first ? rows only
+
+-- @example keyset-before
+-- HQL: select e0 from Order e0 where e0.price <= :p1 and (e0.price < :p1 or e0.id < :p2) order by e0.price desc, e0.id desc
+select …
+from orders o1_0
+where o1_0.price<=? and (o1_0.price<? or o1_0.id<?)
+order by o1_0.price desc,o1_0.id desc
+fetch first ? rows only
+
+-- @example keyset-nulls
+-- HQL: select e0 from Order e0 where e0.description is not null or (e0.description is null and (e0.price < :p1 or (e0.price = :p1 and e0.id > :p2))) order by e0.description asc nulls first, e0.price desc, e0.id asc
+select …
+from orders o1_0
+where o1_0.description is not null or (o1_0.description is null and (o1_0.price<? or (o1_0.price=? and o1_0.id>?)))
+order by o1_0.description asc nulls first,o1_0.price desc,o1_0.id
+fetch first ? rows only
+
 -- @example sort-basic
 -- HQL: select e0 from Order e0 where e0.active = true order by e0.price desc, e0.id asc
 select …

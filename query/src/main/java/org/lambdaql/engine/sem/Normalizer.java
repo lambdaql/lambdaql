@@ -283,13 +283,13 @@ public final class Normalizer {
             if (parts != null) return op == CmpOp.EQ ? parts : Pred.not(parts);
         }
         // a joined entity compared with null (ROADMAP D44): c == null is "no matching row", its id is null
-        Expr a = va instanceof Path pa && joinedRoot(pa) && vb instanceof Done db && isNullLiteral(db.expr()) ? rootId(pa) : done(va);
-        Expr b = vb instanceof Path pb && joinedRoot(pb) && va instanceof Done da && isNullLiteral(da.expr()) ? rootId(pb) : done(vb);
+        Expr a = va instanceof Path pa && joinedRoot(pa) && vb instanceof Done db && isNullLiteral(db.expr()) ? rootId(pa) : compared(va);
+        Expr b = vb instanceof Path pb && joinedRoot(pb) && va instanceof Done da && isNullLiteral(da.expr()) ? rootId(pb) : compared(vb);
         if (isNullLiteral(b)) return op == CmpOp.EQ ? isNullOf(a) : nullCheck(op, a);
         if (isNullLiteral(a)) return op == CmpOp.EQ ? isNullOf(b) : nullCheck(op, b);
         if (a instanceof Expr.Column ca && b instanceof Expr.Host hb) b = retype(hb, ca.javaType());
         if (b instanceof Expr.Column cb && a instanceof Expr.Host ha) a = retype(ha, cb.javaType());
-        rejectEntityCompare(a, b);
+        rejectEntityOrder(op, a, b);
         return new Pred.Cmp(op, a, b, nullSafe);
     }
 
@@ -331,16 +331,16 @@ public final class Normalizer {
                 V ra = value(inv.receiver()), rb = value(inv.args().get(0));
                 Pred parts = embeddedEq(ra, rb, true);
                 if (parts != null) return parts;
-                Expr a = done(ra);
+                Expr a = compared(ra);
                 if (a instanceof Expr.Host h) a = new Expr.Host(h.expr(), h.javaType(), true, h.autoUnboxed());
-                return eq(a, done(rb));
+                return eq(a, compared(rb));
             }
             // Objects.equals(a, b), Kotlin Intrinsics.areEqual(a, b)
             if (m.isStatic() && inv.args().size() == 2
                     && (m.is("java/util/Objects", "equals") || m.is(INTRINSICS, "areEqual"))) {
                 V ra = value(inv.args().get(0)), rb = value(inv.args().get(1));
                 Pred parts = embeddedEq(ra, rb, true);
-                return parts != null ? parts : eq(done(ra), done(rb));
+                return parts != null ? parts : eq(compared(ra), compared(rb));
             }
             // captured.contains(x) and Kotlin CollectionsKt.contains(captured, x)
             if (!m.isStatic() && m.name().equals("contains") && m.descriptor().equals("(Ljava/lang/Object;)Z")
@@ -653,7 +653,6 @@ public final class Normalizer {
         if (isNullLiteral(a)) return isNullOf(b);
         if (a instanceof Expr.Column ca && b instanceof Expr.Host hb) b = retype(hb, ca.javaType());
         if (b instanceof Expr.Column cb && a instanceof Expr.Host ha) a = retype(ha, cb.javaType());
-        rejectEntityCompare(a, b);
         return new Pred.Cmp(CmpOp.EQ, a, b, nullSafe);
     }
 
@@ -915,6 +914,21 @@ public final class Normalizer {
         EntityModel.Property prop = model.property(p.type(), id)
                 .orElseThrow(() -> error(LqlMessage.PROPERTY_NOT_FOUND, p.type().getSimpleName() + "." + id));
         return new Expr.Column(p.root(), List.of(id), List.of(false), prop.javaType(), false, false);
+    }
+
+    /**
+     * Normalizes one side of an equality. An entity parameter itself becomes {@link Expr.Root}, so entities are
+     * compared by their ids (ROADMAP D82): {@code (o, c) -> o.getCustomer() == c} gives {@code e0.customer = e1}.
+     * Hibernate compares the ids (the foreign key with the id), with no join.
+     *
+     * @param v one side
+     * @return the normalized value
+     */
+    private Expr compared(V v) {
+        if (v instanceof Path p && p.names().isEmpty() && p.kind().equals("ROOT") && model.isEntity(p.type())) {
+            return new Expr.Root(p.root(), org.objectweb.asm.Type.getType(p.type()));
+        }
+        return done(v);
     }
 
     private Expr done(V v) {
@@ -1181,11 +1195,22 @@ public final class Normalizer {
         return numeric ? new Expr.Host(h.expr(), columnType, h.nonNullRequired(), h.autoUnboxed()) : h;
     }
 
-    private void rejectEntityCompare(Expr a, Expr b) {
+    /**
+     * Refuses an order comparison ({@code <}, {@code >} and so on, for example from {@code compareTo}) of entities.
+     * Entities are compared only with {@code ==} and {@code !=}, by their ids (ROADMAP D82).
+     *
+     * <p>Example: {@code o.getCustomer() == c} passes; {@code o.getCustomer().compareTo(c) > 0} throws
+     * {@code LQL-3011}.
+     *
+     * @param op the operator
+     * @param a  one side
+     * @param b  the other side
+     */
+    private void rejectEntityOrder(CmpOp op, Expr a, Expr b) {
+        if (op == CmpOp.EQ || op == CmpOp.NE) return;
         for (Expr e : new Expr[]{a, b}) {
-            if (e instanceof Expr.Column c && model.isEntity(c.javaType())
-                    && !(isNullLiteral(a) || isNullLiteral(b))) {
-                throw error(LqlMessage.ENTITY_COMPARE, c);
+            if (e instanceof Expr.Root || (e instanceof Expr.Column c && model.isEntity(c.javaType()))) {
+                throw error(LqlMessage.ENTITY_COMPARE, e);
             }
         }
     }

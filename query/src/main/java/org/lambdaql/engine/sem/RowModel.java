@@ -82,6 +82,11 @@ public final class RowModel implements EntityModel {
     }
 
     @Override
+    public boolean hasNoId(Object entity) {
+        return jpa.hasNoId(entity);
+    }
+
+    @Override
     public boolean versioned(Class<?> entity) {
         return !rows.contains(entity) && jpa.versioned(entity);
     }

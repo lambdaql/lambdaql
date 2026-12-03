@@ -84,7 +84,6 @@ Example code: [`ManualSharedTest.java`](https://github.com/lambdaql/lambdaql/blo
 | Familiar syntax | You use what you already know: `==`, `&&`, `\|\|`, `!`, getters or properties, and method calls. |
 | Safe values | Captured values and computed values always become bind parameters. Only constants compiled into the code are written into the query text (single quotes are escaped). |
 | Analyze and convert the lambda expression | lambdaQL analyzes the lambda expression parts without running them. It does not create entity objects and does not call getters, so it can build intuitive queries. |
-| A failed analysis is an error | If lambdaQL cannot analyze a lambda expression into a query, it throws an exception with a code. |
 
 <a id="how-it-works-5-steps"></a>
 ## How it works (5 steps)
@@ -110,152 +109,64 @@ The first call in a new JVM takes about 26 ms longer than JPQL because of the la
 A Kotlin lambda expression literal that you pass to lambdaQL is compiled into the same kind of serializable lambda expression as a Java lambda expression.
 So one engine can read both languages.
 
-<a id="design-principles"></a>
-## Design principles
+<a id="usage-examples"></a>
+## Usage examples
 
-<a id="one-lambda-per-clause"></a>
-### One lambda expression per query clause
-
-Each query clause, such as `where`, `orderBy` and `select`, takes **one** lambda expression.
-Write all the columns to select or all the sort keys in the one lambda expression of each clause.
+<a id="usage-select"></a>
+### Select (`select`)
 
 #### Java
 
-<!-- region: ManualSharedTest.java#one-lambda-per-clause -->
+<!-- region: ManualSharedTest.java#usage-select -->
 ```java
-ValueQuery<OrderView> q = qb.from(Order.class)
-        .where(o -> o.getStatus() == 1 && o.isActive())                 // one condition lambda
-        .orderBy(o -> desc(o.getPrice()).asc(o.getId()))     // one sort lambda for all keys
-        .select(o -> new OrderView(o.getId(), o.getPrice()));          // one select lambda
-assertEquals("select e0.id, e0.price from Order e0 where e0.status = 1 and e0.active = true"
-        + " order by e0.price desc, e0.id asc", q.toHql().hql());
+List<OrderView> views = qb.from(Order.class)
+        .where(o -> o.isActive())
+        .orderBy(o -> desc(o.getPrice()))
+        .select(o -> new OrderView(o.getId(), o.getPrice()))
+        .toList();
 ```
 
 #### Kotlin
 
-<!-- region: ManualKotlinSharedTest.kt#one-lambda-per-clause -->
+<!-- region: ManualKotlinSharedTest.kt#usage-select -->
 ```kotlin
-val q = qb.from(Order::class.java)
-    .where { it.status.toInt() == 1 && it.isActive }               // one condition lambda
-    .orderBy { o -> desc(o.price).asc(o.id) }               // one sort lambda for all keys
-    .select { OrderView(it.id, it.price) }                         // one select lambda
-assertEquals("select e0.id, e0.price from Order e0 where e0.status = 1 and e0.active = true"
-    + " order by e0.price desc, e0.id asc", q.toHql().hql())
+val views = qb.from(Order::class.java)
+    .where { it.isActive }
+    .orderBy { o -> desc(o.price) }
+    .select { OrderView(it.id, it.price) }
+    .toList()
 ```
 
-<a id="no-static-helpers-except-agg"></a>
-### Static helpers `By`, `Agg`, `Dml`
+The examples below are in Kotlin only. The Java examples are in each chapter of the [Java track](java/README.md).
 
-| Class | Use |
-|---|---|
-| `org.lambdaql.query.By` | Sort functions (`asc`, `desc`, `sort`) |
-| `org.lambdaql.Agg` | Aggregates (`count`, `sum`, `avg`, `min`, `max`, `countDistinct`) |
-| `org.lambdaql.Dml` | Assign values to an entity without setters (`Dml.value(column, value)`) |
+<a id="usage-join-and-dml"></a>
+### Join, update, delete and insert
 
-#### Java
-
-<!-- region: ManualSharedTest.java#agg -->
-```java
-ValueQuery<CustomerTotal> q = qb.from(Order.class)
-        .groupBy(o -> o.getCustomer().getId())
-        .having(o -> Agg.sum(o.getPrice()) > 1000)
-        .select(o -> new CustomerTotal(o.getCustomer().getId(), Agg.count(), Agg.sum(o.getPrice())));
-assertEquals("select e0.customer.id, count(*), sum(e0.price) from Order e0 group by e0.customer.id"
-        + " having sum(e0.price) > 1000.0", q.toHql().hql());
-```
-
-#### Kotlin
-
-<!-- region: ManualKotlinSharedTest.kt#agg -->
+<!-- region: ManualKotlinSharedTest.kt#usage -->
 ```kotlin
-val q = qb.from(Order::class.java)
-    .groupBy { it.customer?.id }
-    .having { Agg.sum(it.price) > 1000 }
-    .select { CustomerTotal(it.customer?.id, Agg.count(), Agg.sum(it.price)) }
-assertEquals("select e0.customer.id, count(*), sum(e0.price) from Order e0 group by e0.customer.id"
-    + " having sum(e0.price) > 1000.0", q.toHql().hql())
+// join: an entity compared with an entity is compared by the id
+val kimOrders = qb.from(Order::class.java)
+    .join(Customer::class.java) { o, c -> o.customer == c }
+    .where { _, c -> c.name == "Kim" }
+    .toList()
+
+// update, delete, insert
+val changed = qb.update(Order::class.java).set { it.status = 2 }.where { it.status.toInt() == 1 }.execute()
+val deleted = qb.delete(Order::class.java).where { it.status.toInt() == 3 }.execute()
+val inserted = qb.insert(Customer::class.java).values { it.id = 3; it.name = "Park" }.execute()
 ```
 
-<a id="a-lambda-is-a-query-not-code"></a>
-### A lambda expression is a query expression, not code
+<a id="usage-spring"></a>
+### Spring Data JPA
 
-lambdaQL follows its own documented rules, not the run-time rules of Java or Kotlin.
+<!-- region: ManualKotlinRepositoryTest.kt#usage-spring -->
+```kotlin
+// interface KtMemberRepository : JpaRepository<Member, Long>, LambdaQlExecutor<Member>
+val active: List<Member> = repository.findAll { it.isActive }
+val page: Page<Member> = repository.findAll({ it.isActive }, PageRequest.of(0, 20, Sort.by("name")))
+```
 
-#### Java
-
-| What you write | What it means in lambdaQL | Why |
-|---|---|---|
-| `o.getId() == id` (two `Long` objects) | Value equality: `e0.id = :p1` | In a query, `==` on objects means "the same value", not "the same object". A captured value `null` is bound as NULL and matches no row (`LQL-4045` at `WARN` level). To find NULL, write `o.getId() == null`. |
-| `Objects.equals(o.getDescription(), o.getCustName())`, `!text.equals(o.getDescription())` | `e0.description = e0.custName`, `e0.description <> :p1` (SQL meaning) | When you compare two entity values, or compare a value with `!=`, rows where the value is NULL do not match. Java would return some of these rows. To keep these rows, write `o.getDescription() == null \|\| ...`. |
-| `o.getCustomer().getName()` | The `name` column of the joined customer | The customer table is joined with an inner `join` or a `left join`. For the detailed rules, see [3.13 Association paths](java/03-where.md#313-association-paths). |
-| `o.getStatus() == 1` when the `status` column is NULL | No row is returned (SQL meaning) | Rows where the `status` column is NULL are not in the result. |
-| `o.getDescription() == null` | `e0.description is null` | You wrote the null check yourself, so lambdaQL uses it. |
-
-> [!TIP]
-> IntelliJ can show the warning "Number objects compared using `==`" on `o.getId() == id`.
-> In a lambdaQL lambda expression, this is the intended behavior. Declare `@SuppressWarnings("NumberEquality")` on the method to remove the warning.
-
-#### Kotlin
-
-| What you write | What it means in lambdaQL | Why |
-|---|---|---|
-| `it.id == id` (`id: Long?`, a nullable variable) | Value equality: `e0.id = :p1` | In Kotlin, `==` already means "the same value". A captured value `null` is bound as NULL and matches no row (`LQL-4045` at `WARN` level). |
-| `it.description == it.custName`, `it.description != text` | `e0.description = e0.custName`, `e0.description <> :p1` (SQL meaning) | When you compare two entity values, or compare a value with `!=`, rows where the value is NULL do not match. To keep these rows, write `it.description == null \|\| ...`. |
-| `it.customer?.name` or `it.customer!!.name` | The `name` column of the joined customer | The customer table is joined with an inner `join` or a `left join`. For the detailed rules, see [3.13 Association paths](kotlin/03-where.md#313-association-paths). |
-| `it.price!! > 100.0` when the `price` column is NULL | No row is returned (SQL meaning) | Rows where the `price` column is NULL are not in the result. |
-| `it.description == null` | `e0.description is null` | You wrote the null check yourself, so lambdaQL uses it. |
-
-**NULL is handled the same way as in SQL.**   
-Rows where the compared column is NULL do not match a comparison with NULL, so they are not in the result.
-For example, `where(o -> !text.equals(o.getDescription()))` (in Kotlin, `where { it.description != text }`) becomes the HQL `e0.description <> :p1`.   
-Orders whose `description` column is NULL do not match this condition and are not in the result. This is different from a Java or Kotlin list, where NULL is different from `text` and is included.
-To also get the orders with NULL, write the null check yourself, like `o.getDescription() == null || !text.equals(o.getDescription())`.   
-For the detailed rules, see 3.6 NULL rules ([Java](java/03-where.md#312-null-rules) | [Kotlin](kotlin/03-where.md#312-null-rules)).
-
-### SARGable SQL
-
-lambdaQL builds SQL that can use indexes ("SARGable").
-
-- It does not put functions, operations or `CASE` on the column side.
-- If a value must be changed (for example, to lower case), lambdaQL changes the **parameter** in Java before binding.
-- If a rule needs a function on the column and an index does not help, lambdaQL logs a warning.
-
-#### Java
-
-| What you write | What lambdaQL does **not** build | What lambdaQL builds |
-|---|---|---|
-| `o.getId() != null && o.getId() == id` | `e0.id is not null and e0.id = :p1` | `e0.id = :p1` (id cannot be NULL) |
-| `o.getDescription() == text` | `e0.description is not distinct from :p1` (`decode(...)` on Oracle, no index) | `e0.description = :p1` |
-
-#### Kotlin
-
-| What you write | What lambdaQL does **not** build | What lambdaQL builds |
-|---|---|---|
-| `it.id == id` (`it.id` is `Long?`) | `not (e0.id is null or e0.id <> :p1)` | `e0.id = :p1` (id cannot be NULL) |
-
-<a id="java-and-kotlin"></a>
-### Java and Kotlin
-
-Java and Kotlin use the same analysis engine. So a Kotlin lambda expression and a Java lambda expression with the same meaning build the same HQL.
-For example, Java's `o.getPrice() > 100` and Kotlin's `it.price > 100.0` both become `e0.price > 100.0`.
-But not every syntax can be turned into a query. If you use syntax such as loops, `switch` and Kotlin's `when (x)` with a subject, or string functions that have no SQL function of the same meaning (`strip()` and others), lambdaQL raises an error before it runs the query.
-For the differences between the languages, see chapter 9 ([Java notes](java/09-java-notes.md) | [Kotlin notes](kotlin/09-kotlin-notes.md)).
-
-<a id="fail-loudly"></a>
-### Lambda expressions that cannot be analyzed
-
-If lambdaQL cannot analyze a lambda expression into a query, it throws an exception with a code such as `[LQL-2004]` (see [11. Errors and languages](11-errors-and-languages.md)).
-
-Examples of rejected forms:
-
-| Form | Java | Kotlin |
-|---|---|---|
-| A value chosen by a condition | `o.getStatus() == (flag ? 1 : 2)` | `it.status == if (flag) 1 else 2` |
-| A loop or a local variable in the lambda expression | Yes, rejected | Yes, rejected |
-| Something that is not a lambda expression | An anonymous class | An `object : ...` expression, or a Kotlin function-type value (`val f: (Order) -> Boolean`) |
-| A method call that has no meaning in SQL | Yes, rejected | Yes, rejected (including your own non-inline extension functions) |
-
-Example code: [`ManualSharedTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/ManualSharedTest.java) (`one-lambda-per-clause`, `agg`), [`ManualKotlinSharedTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinSharedTest.kt) (`one-lambda-per-clause`, `agg`).
+Example code: [`ManualSharedTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/ManualSharedTest.java) (`usage-select`), [`ManualKotlinSharedTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinSharedTest.kt) (`usage-select`, `usage`), [`ManualKotlinRepositoryTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/spring-data-jpa/src/test/kotlin/org/lambdaql/spring/ManualKotlinRepositoryTest.kt) (`usage-spring`).
 
 <a id="comparison-with-other-approaches"></a>
 ## Comparison with other approaches

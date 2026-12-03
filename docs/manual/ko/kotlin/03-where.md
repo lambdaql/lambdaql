@@ -1027,7 +1027,69 @@ lambdaQL은 JPA Metamodel로 각 단계를 확인합니다.
 | 임베디드(`@Embedded`) | 같은 테이블, 조인 없음. 값 객체 전체의 같음 비교는 컬럼마다 펼침(아래 참고) | `Order`에 임베디드 `address`가 있다면: `it.address.city` -> `e0.address.city` |
 | 대상의 `@Id`로 끝나는 경로 | 외래 키 컬럼, 조인 없음 | `it.customer?.id` -> `e0.customer.id` |
 | 연관 자체를 `null`과 비교 | 외래 키 컬럼, 조인 없음 | `it.customer == null` -> `e0.customer is null` |
+| 연관을 엔티티와 비교 | 외래 키와 id 비교, 조인 없음(아래 참고) | `it.customer == c` -> `e0.customer = :p1` |
 | 컬렉션(`@OneToMany`, `@ManyToMany`) | **거부됨** | `it.items...` -> `exists()` 서브쿼리 사용 |
+
+**엔티티의 비교.** 엔티티끼리의 `==`는 id 비교입니다. 엔티티 클래스가 `equals`를 재정의해도 SQL에서는 id를 비교합니다.
+`!=`는 SQL 의미를 따릅니다.
+
+<!-- region: KotlinEntityCompareTest.kt#entity-captured -->
+```kotlin
+// an entity compared with a captured entity: compared by the id, with no join
+val q = qb.from(Order::class.java).where { it.customer == c }
+assertEquals("select e0 from Order e0 where e0.customer = :p1", q.toHql().hql())
+// != follows the SQL meaning: an order without a customer is not returned
+val other = qb.from(Order::class.java).where { it.customer != c }
+assertEquals("select e0 from Order e0 where e0.customer <> :p1", other.toHql().hql())
+```
+
+**데이터베이스별 SQL**
+
+<!-- sql: entity-captured -->
+```sql
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
+select …
+from orders o1_0
+where o1_0.customer_id=?
+```
+
+<!-- sql: entity-not-equal -->
+```sql
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
+select …
+from orders o1_0
+where o1_0.customer_id<>?
+```
+
+참고) 예시에서 `customer` 컬럼 값이 NULL인 행은 `!=`에서 반환되지 않습니다.
+
+조인한 엔티티도 같은 방식으로 비교합니다.
+
+<!-- region: KotlinEntityCompareTest.kt#entity-join -->
+```kotlin
+// the entity of a join compared with an association
+val q = qb.from(Order::class.java)
+    .join(Customer::class.java) { o, c -> o.customer == c }
+    .where { _, c -> c.name == "Kim" }
+assertEquals("select e0 from Order e0 join Customer e1 on e0.customer = e1 where e1.name = 'Kim'",
+    q.toHql().hql())
+```
+
+**데이터베이스별 SQL**
+
+<!-- sql: entity-join -->
+```sql
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
+select …
+from orders o1_0
+join customers c1_0 on o1_0.customer_id=c1_0.id
+where c1_0.name='Kim'
+```
+
+- 캡처한 엔티티가 `null`이면 NULL을 바인딩하므로 일치하는 행이 없습니다([3.12.4](#3124-captured-null-values)). 고객이 없는 주문은 `it.customer == null`로 찾습니다.
+- 저장하지 않아 id가 없는 엔티티와 비교하면 쿼리를 실행할 때 오류입니다(`LQL-4048`).
+
+예제 코드: [`KotlinEntityCompareTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinEntityCompareTest.kt)(`entity-captured`, `entity-join`).
 
 **값 객체 전체의 비교.** 임베디드 값 객체(`@Embedded`) 전체를 같음으로 비교하면 lambdaQL은 컬럼마다 비교 하나로 펼칩니다.
 `it.address == addr`는 `e0.address.city = :p1 and e0.address.zip = :p2`가 됩니다.
@@ -1231,7 +1293,6 @@ where o1_0.customer_id is null
 - `it.customer?.id == 5L`은 외래 키 컬럼 `e0.customer.id`를 사용합니다. 조인이 필요 없습니다.
 - `orderBy`나 `select`에**만** 쓰인 경로는 `left join`이므로 그곳에서는 행을 잃지 않습니다. `!!`가 있어도 마찬가지입니다. 같은 경로를 `where`에서도 쓰면 `orderBy`와 `select`는 `where`의 조인을 사용합니다.
 - 이 조인 규칙은 조회, `count`, 서브쿼리, 조인 쿼리의 `where`에 적용합니다. 명시적 조인의 `on` 안의 경로는 지금처럼 `left join`입니다. 필수 연관(`optional = false`)은 항상 inner join입니다.
-- 연관을 엔티티 객체와 비교하지 말고(`it.customer == c`) id를 비교하십시오: `it.customer?.id == c.id`(여기서 `c`는 캡처한 객체).
 
 예제 코드: [`KotlinQueryTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinQueryTest.kt)(`embedded-compare`, `safe-call-and`, `safe-call-or`, `safe-call-null`, `not-null-assert`, `safe-and-assert`), [`ManualKotlinStartTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinStartTest.kt)(`join-path`), [`ManualKotlinWhereTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinWhereTest.kt)(`null-guard`, `no-customer`).
 
@@ -1274,7 +1335,6 @@ lambdaQL은 분석에 실패하면 코드 `[LQL-xxxx]`와 소스 줄 번호가 �
 | 직접 만든 non-inline 확장 함수 | `it.isOpen()` | `inline fun`으로 만들거나 조건을 직접 작성 |
 | 엔티티의 다른 메서드 | `it.calcSomething()` | 속성만 사용 |
 | 엔티티 컬렉션 경로 | `it.items.size > 0` | `exists()` 서브쿼리 |
-| 엔티티와 엔티티 비교 | `it.customer == c` | id 비교 |
 | 값 객체의 크기 비교, 다른 타입과의 비교(`LQL-3012`) | `it.address > a`(`Address`가 `Comparable`일 때) | 필드를 비교. `==`, `!=`는 지원 |
 | `NaN` / `Infinity` 캡처 값 | `it.price!! > Double.NaN` | NaN을 보내지 않음 |
 | `isNaN()` | `it.price!!.isNaN()` | – |

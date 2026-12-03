@@ -199,7 +199,7 @@ persistence unit마다 `SargablePolicy.register(emf, SargableMode.STRICT)`로 �
 | R5 | `Objects.equals(a, b)`, `"x".equals(a)`, `Boolean.TRUE.equals(a)` | R2와 같음 |
 | R6 | `!`, `&&`, `\|\|` | `NOT`, `AND`, `OR`. SQL 3값 논리 |
 | R7 | 문자열 값 비교 | **DB 콜레이션**을 따름(대소문자, 끝의 공백). Oracle은 `''`를 NULL로 취급 |
-| R8 | 엔티티 `==` 엔티티 | 거부됨(`LQL-3011`). id를 비교 |
+| R8 | 엔티티 `==` 엔티티, `equals`, `Objects.equals` | id 비교(`o.getCustomer() == c` -> `e0.customer = :p1`), 조인 없음. SQL 의미 |
 | R9 | 캡처 값 | 실행 시점의 값을 가진 바인드 파라미터 |
 | R10 | 속성 접근 | getter 호출, JPA 속성에 매핑 |
 | R11 ~ R23 | Kotlin 규칙 | [이 페이지의 Kotlin 버전](../kotlin/10-rules-and-limits.md) 참고 |
@@ -354,7 +354,6 @@ lambdaQL은 이 목록의 형태에 대해 대부분 명확한 오류를 던집�
 | boolean 삼항 연산자 `c ? x : y` | `&&` / `\|\|`. 값을 고르는 삼항 연산자는 지원: 캡처 값과 상수만 쓰면 바인드 파라미터, 엔티티 값을 쓰면 `case when`([3.11](03-where.md#311-values-chosen-by-a-condition)) |
 | (지원: `c ? x : false`, `c ? true : x`, `c ? false : true`) | 각각 `AND`, `OR`, `NOT`을 뜻함 |
 | 단락 평가를 하지 않는 `&`, `\|`, `^` | `&&`, `\|\|` |
-| 엔티티 `==` 엔티티(`o.getCustomer() == c`) | `o.getCustomer().getId() == c.getId()`(`LQL-3011`) |
 | 값 객체(`@Embedded`)의 크기 비교, 다른 타입과의 비교(`LQL-3012`) | 필드를 비교. 같은 타입과의 같음 비교(`equals`, `==`, `!=`, `null`)는 지원 |
 | 컬렉션 경로(`c.getOrders()...`, `@OneToMany`, `@ManyToMany`, `LQL-3010`) | `exists()` 서브쿼리나 조인 |
 | `c.getOrders().contains(x)` | `exists()` 서브쿼리 |

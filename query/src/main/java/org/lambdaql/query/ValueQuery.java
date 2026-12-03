@@ -39,6 +39,7 @@ public class ValueQuery<R> {
     private boolean distinct;
     private Integer limit;
     private int offset;
+    private HqlRenderer.Keyset keyset;
 
     ValueQuery(Class<?> root, QueryContext context, List<HqlRenderer.Bound> wheres, SelectReader.Projection projection,
                Object[] selectCaptured, ClassLoader loader, HqlRenderer.ValueBound groupBy, List<HqlRenderer.Bound> havings,
@@ -99,6 +100,55 @@ public class ValueQuery<R> {
     }
 
     /**
+     * Keyset paging with the sort key values: returns the values after the place they give (ROADMAP D83). Give one
+     * value per sort key in key order, and the id last when lambdaQL adds it (S9; not for grouped or distinct values).
+     *
+     * <p>Example (from the test <a href="https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/KeysetPagingTest.java">KeysetPagingTest</a>):
+     * {@snippet class="org.lambdaql.query.KeysetPagingTest" region="keyset-values"}
+     *
+     * @param keys the sort key values; {@code null} is a NULL key value
+     * @return this query
+     * @throws IllegalStateException if the query has no {@code orderBy}
+     */
+    public ValueQuery<R> afterKeys(Object... keys) {
+        this.keyset = new HqlRenderer.Keyset(false, null, keys == null ? new Object[]{null} : keys.clone(), false);
+        return requireOrder();
+    }
+
+    /**
+     * Keyset paging with the sort key values: returns the values before the place they give, still in the query order
+     * (ROADMAP D83). See {@link #afterKeys(Object...)}.
+     *
+     * <p>Example (from the test <a href="https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/KeysetPagingTest.java">KeysetPagingTest</a>):
+     * {@snippet class="org.lambdaql.query.KeysetPagingTest" region="keyset-values"}
+     *
+     * @param keys the sort key values; {@code null} is a NULL key value
+     * @return this query
+     * @throws IllegalStateException if the query has no {@code orderBy}
+     */
+    public ValueQuery<R> beforeKeys(Object... keys) {
+        this.keyset = new HqlRenderer.Keyset(true, null, keys == null ? new Object[]{null} : keys.clone(), false);
+        return requireOrder();
+    }
+
+    private ValueQuery<R> requireOrder() {
+        if (sorts.stream().allMatch(s -> s.items().isEmpty())) {
+            throw new IllegalStateException(LqlMessage.KEYSET_NO_ORDER.format());
+        }
+        return this;
+    }
+
+    /** Sets the keyset place of the entity query this value query comes from. Not public API. */
+    ValueQuery<R> withKeyset(HqlRenderer.Keyset keyset) {
+        this.keyset = keyset;
+        return this;
+    }
+
+    private boolean backwards() {
+        return keyset != null && keyset.before();
+    }
+
+    /**
      * Builds the HQL with the current captured values.
      *
      * @return the HQL and its parameters
@@ -108,7 +158,7 @@ public class ValueQuery<R> {
     }
 
     private RenderedQuery render(boolean distinctRows) {
-        return renderer()
+        return renderer().withKeyset(keyset)
                 .values(root, wheres, select, groupBy, havings, sorts, distinctRows, limit != null || offset > 0);
     }
 
@@ -123,7 +173,8 @@ public class ValueQuery<R> {
      */
     @SuppressWarnings("unchecked")
     public List<R> toList() {
-        return (List<R>) projector.build(context.rows(toHql(), offset, limit));
+        List<R> rows = (List<R>) projector.build(context.rows(toHql(), offset, limit));
+        return backwards() ? OrderedSelectQuery.reversed(rows) : rows;
     }
 
     /**
@@ -134,7 +185,8 @@ public class ValueQuery<R> {
      */
     @SuppressWarnings("unchecked")
     public SequencedSet<R> toSet() {
-        return new LinkedHashSet<>((List<R>) projector.build(context.rows(render(true), offset, limit)));
+        List<R> rows = (List<R>) projector.build(context.rows(render(true), offset, limit));
+        return new LinkedHashSet<>(backwards() ? OrderedSelectQuery.reversed(rows) : rows);
     }
 
     /**
@@ -146,7 +198,14 @@ public class ValueQuery<R> {
     public Optional<R> first() {
         if (limit != null && limit == 0) return Optional.empty();
         // reads one row, so the order gets the id tie-breaker as with limit (S9): ties give the same row every time
-        RenderedQuery q = renderer().values(root, wheres, select, groupBy, havings, sorts, distinct, true);
+        if (backwards()) {
+            // the first value before the place: read from the start, unless limit or offset count from the place
+            if (limit != null || offset > 0) return toList().stream().findFirst();
+            RenderedQuery q = renderer().withKeyset(new HqlRenderer.Keyset(true, keyset.row(), keyset.keys(), true))
+                    .values(root, wheres, select, groupBy, havings, sorts, distinct, true);
+            return ((List<R>) projector.build(context.rows(q, 0, 1))).stream().findFirst();
+        }
+        RenderedQuery q = renderer().withKeyset(keyset).values(root, wheres, select, groupBy, havings, sorts, distinct, true);
         return ((List<R>) projector.build(context.rows(q, offset, 1))).stream().findFirst();
     }
 
@@ -195,7 +254,8 @@ public class ValueQuery<R> {
      * and limit and offset are written in the HQL. Not public API.
      */
     String renderInner(HqlRenderer inner, List<String> names) {
-        inner.withJoins(joins).withAliases(names);
+        if (backwards()) throw new IllegalStateException(LqlMessage.KEYSET_BEFORE_IN_SOURCE.format());
+        inner.withJoins(joins).withAliases(names).withKeyset(keyset);
         if (source != null) source.apply(inner);
         StringBuilder hql = new StringBuilder(inner.values(root, wheres, select, groupBy, havings, sorts, distinct,
                 limit != null || offset > 0).hql());

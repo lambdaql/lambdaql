@@ -289,6 +289,41 @@ public final class HqlRenderer {
     }
 
     /**
+     * The place for keyset paging (ROADMAP D83): the rows after or before one row in the sort order.
+     * Give either the row or the key values.
+     *
+     * <p>Example: {@code new Keyset(false, lastRow, null, false)} for {@code after(lastRow)}, and
+     * {@code new Keyset(true, null, new Object[]{150.0, 42L}, false)} for {@code beforeKeys(150.0, 42L)}.
+     *
+     * @param before    {@code true} for the rows before the place, {@code false} for the rows after it
+     * @param row       the row whose sort keys give the place, or {@code null} when {@code keys} is given
+     * @param keys      the sort key values in key order (with the id tie-breaker), or {@code null} when {@code row}
+     *                  is given
+     * @param keepOrder {@code true} to keep the query order for {@code before}: the rows before the place are read
+     *                  from the start (used by {@code first()}); {@code false} reads them from the place backwards
+     */
+    public record Keyset(boolean before, Object row, Object[] keys, boolean keepOrder) {
+    }
+
+    /** The keyset place, or null for no keyset paging. */
+    private Keyset keyset;
+
+    /**
+     * Adds a keyset condition to the next select (ROADMAP D83). For {@code before}, the order is reversed in the HQL
+     * (unless {@link Keyset#keepOrder()}); the caller reverses the rows again.
+     *
+     * <p>Example: with {@code orderBy(o -> asc(o.getPrice()))} and the place (150.0, 42), the condition is
+     * {@code e0.price >= :p1 and (e0.price > :p1 or e0.id > :p2)}.
+     *
+     * @param keyset the place, or {@code null} for none
+     * @return this renderer
+     */
+    public HqlRenderer withKeyset(Keyset keyset) {
+        this.keyset = keyset;
+        return this;
+    }
+
+    /**
      * Writes {@code from Entity e0}, the path joins of root 0, then each entity join with its condition and the path
      * joins of that root (a path join must come after the join of its root).
      */
@@ -476,7 +511,9 @@ public final class HqlRenderer {
     private RenderedQuery render(String select, Class<?> root, List<Bound> wheres, List<SortBound> sorts, boolean paged) {
         mainRootClass = root;
         List<String> parts = whereParts(wheres);
-        List<String> orders = orderBy(root, sorts, paged);
+        List<OrderKey> keys = orderKeys(root, sorts, paged || keyset != null);
+        addKeyset(keys, parts);
+        List<String> orders = orderTexts(keys);
         StringBuilder hql = new StringBuilder("select ").append(select).append(fromClause(root));
         if (!parts.isEmpty()) hql.append(" where ").append(String.join(" and ", parts));
         if (!orders.isEmpty()) hql.append(" order by ").append(String.join(", ", orders));
@@ -1024,7 +1061,9 @@ public final class HqlRenderer {
         List<String> having = havingParts(havings);
         leftJoins = false;
         boolean grouped = groupBy != null || select.exprs().stream().anyMatch(e -> e instanceof Expr.Aggregate);
-        List<String> orders = orderBy(root, sorts, paged && !grouped && !distinct);
+        List<OrderKey> orderKeys = orderKeys(root, sorts, (paged || keyset != null) && !grouped && !distinct);
+        addKeyset(orderKeys, grouped ? having : parts);       // grouped rows are compared after grouping
+        List<String> orders = orderTexts(orderKeys);
         if (distinct) {
             for (String o : orders) {
                 if (plainCols.stream().noneMatch(c -> o.startsWith(c + " "))) {
@@ -1134,7 +1173,32 @@ public final class HqlRenderer {
     // ------------------------------------------------------------------ order by
 
     private List<String> orderBy(Class<?> root, List<SortBound> sorts, boolean paged) {
-        List<String> out = new ArrayList<>();
+        return orderTexts(orderKeys(root, sorts, paged));
+    }
+
+    /**
+     * One key of the order by.
+     *
+     * @param text    the key as written in the HQL, for example {@code e0.price}
+     * @param key     the key value ({@link Expr.Column} for a path and for an id tie-breaker)
+     * @param dir     the direction with the NULL position, run-time directions already read
+     * @param nonNull {@code true} if the key is never NULL (no {@code nulls} clause)
+     * @param type    the Java type of the key for binding a keyset value, or {@code null} if not known
+     */
+    private record OrderKey(String text, Expr key, Direction dir, boolean nonNull, Class<?> type) {
+    }
+
+    /**
+     * Reads the order by keys: the sort keys, then the id tie-breakers for paging (S9; a join adds the id of each joined
+     * root, D44 and D45).
+     *
+     * @param root  the main entity class
+     * @param sorts the sort keys, one entry per sort lambda
+     * @param paged {@code true} to add the id tie-breakers
+     * @return the keys in order; empty without a sort (D73)
+     */
+    private List<OrderKey> orderKeys(Class<?> root, List<SortBound> sorts, boolean paged) {
+        List<OrderKey> out = new ArrayList<>();
         // no orderBy: no order by at all; the order of the rows is the developer's choice (ROADMAP D73)
         boolean sorted = sorts.stream().anyMatch(sort -> !sort.items().isEmpty());
         String id = paged && sorted ? model.idName(root).orElse(null) : null;
@@ -1144,9 +1208,7 @@ public final class HqlRenderer {
             leftJoins = true;
             for (SortItem item : sort.items()) {
                 Direction d = sort.reversed() ? direction(item).reversed() : direction(item);
-                String key = value(item.key(), null);
-                String nulls = sortNonNull(item.key()) ? "" : d.nullsFirst() ? " nulls first" : " nulls last";
-                out.add(key + (d.ascending() ? " asc" : " desc") + nulls);
+                out.add(new OrderKey(value(item.key(), null), item.key(), d, sortNonNull(item.key()), peerType(item.key())));
                 if (id != null && item.key() instanceof Expr.Column c && c.root() == mainRoot()
                         && (c.path().equals(List.of(id)) || uniqueKey(root, c))) {
                     hasId = true;       // the key already gives every row its own place (S9, A5)
@@ -1154,17 +1216,206 @@ public final class HqlRenderer {
             }
             leftJoins = false;
         }
-        if (id != null && !hasId) out.add(aliasOf(mainRoot()) + "." + id + " asc");
+        if (id != null && !hasId) out.add(idKey(mainRoot(), root, id));
         if (id != null && !distinctRows) {
             // a join can repeat the main row, so every joined root adds its id too (D44, D45);
             // distinct rows do not repeat, and a distinct select can only sort by its own columns
             for (int k = 0; k < entityJoins.size(); k++) {
                 String jid = model.idName(entityJoins.get(k).entity()).orElse(null);
-                String key = aliasOf(k + 1) + "." + jid + " asc";
-                if (jid != null && !out.contains(key)) out.add(key);
+                if (jid == null) continue;
+                OrderKey key = idKey(k + 1, entityJoins.get(k).entity(), jid);
+                if (out.stream().noneMatch(o -> o.text().equals(key.text()))) out.add(key);
             }
         }
         return out;
+    }
+
+    /** The id of a root as an order key: {@code e0.id asc}. */
+    private OrderKey idKey(int root, Class<?> entity, String id) {
+        Class<?> type = model.property(entity, id).map(EntityModel.Property::javaType).orElse(null);
+        Expr.Column c = new Expr.Column(root, List.of(id), List.of(false), type, true, false, null);
+        return new OrderKey(aliasOf(root) + "." + id, c, Direction.ASC, true, type);
+    }
+
+    /**
+     * Writes the order by keys. For keyset paging with {@code before}, every key is reversed (D83).
+     *
+     * @param keys the keys
+     * @return the texts, for example {@code e0.price asc nulls first}
+     */
+    private List<String> orderTexts(List<OrderKey> keys) {
+        boolean flip = keyset != null && keyset.before() && !keyset.keepOrder();
+        List<String> out = new ArrayList<>();
+        for (OrderKey k : keys) {
+            Direction d = flip ? k.dir().reversed() : k.dir();
+            String nulls = k.nonNull() ? "" : d.nullsFirst() ? " nulls first" : " nulls last";
+            out.add(k.text() + (d.ascending() ? " asc" : " desc") + nulls);
+        }
+        return out;
+    }
+
+    // ------------------------------------------------------------------ keyset paging (ROADMAP D83)
+
+    /**
+     * Adds the keyset condition (D83): the rows after the place in the order, or before it.
+     * Each key has a condition "after this value" ({@code k > :v}, with {@code or k is null} when NULLs come last) and
+     * "the same value" ({@code k = :v}); the keys are chained: {@code after1 or (same1 and (after2 or ...))}.
+     * When the first key cannot be NULL (or NULLs come first), the chain starts with {@code k1 >= :v1 and (...)}, so the
+     * database can read an index on the first key as a range.
+     *
+     * <p>Example: {@code orderBy(o -> asc(o.getPrice()))} after (150.0, 42) gives
+     * {@code e0.price >= :p1 and (e0.price > :p1 or e0.id > :p2)}.
+     *
+     * @param keys  the order by keys (with the id tie-breakers)
+     * @param parts the where or having parts; the condition is added here
+     * @throws IllegalStateException    if the query has no sort
+     * @throws IllegalArgumentException if the number of values is not the number of keys, or a key cannot be read
+     *                                  from the row
+     */
+    private void addKeyset(List<OrderKey> keys, List<String> parts) {
+        if (keyset == null) return;
+        if (keys.isEmpty()) throw new IllegalStateException(LqlMessage.KEYSET_NO_ORDER.format());
+        Object[] values = keyset.row() != null ? rowKeys(keys, keyset.row()) : keyset.keys();
+        if (values.length != keys.size()) {
+            String names = String.join(", ", keys.stream().map(OrderKey::text).toList());
+            throw new IllegalArgumentException(LqlMessage.KEYSET_KEY_COUNT.format(keys.size(), names, values.length));
+        }
+        List<String> params = new ArrayList<>();
+        List<Direction> dirs = new ArrayList<>();
+        for (int i = 0; i < keys.size(); i++) {
+            params.add(values[i] == null ? null : bind(values[i], keys.get(i).type()));
+            dirs.add(keyset.before() ? keys.get(i).dir().reversed() : keys.get(i).dir());
+        }
+        String c = keysetFirst(keys, dirs, params);
+        if (c == null) {
+            parts.add("1=0");                   // nothing comes after the place
+            return;
+        }
+        if (parts.isEmpty()) {
+            parts.add(c);
+            return;
+        }
+        // joined with "and": a part with a top-level "or" needs brackets now
+        parts.replaceAll(HqlRenderer::bracketOr);
+        parts.add(bracketOr(c));
+    }
+
+    /** Puts brackets around a condition that has an {@code or} outside any brackets. */
+    private static String bracketOr(String c) {
+        int depth = 0;
+        boolean quoted = false;
+        for (int i = 0; i < c.length(); i++) {
+            char ch = c.charAt(i);
+            if (ch == '\'') quoted = !quoted;
+            else if (!quoted && ch == '(') depth++;
+            else if (!quoted && ch == ')') depth--;
+            else if (!quoted && depth == 0 && c.startsWith(" or ", i)) return "(" + c + ")";
+        }
+        return c;
+    }
+
+    /** The chain from the first key, with the range form {@code k1 >= :v1 and (...)} when it gives the same rows. */
+    private String keysetFirst(List<OrderKey> keys, List<Direction> dirs, List<String> params) {
+        OrderKey k = keys.get(0);
+        String p = params.get(0);
+        // k1 >= v1 keeps the NULL rows out, so it is used only when no NULL row comes after v1
+        if (keys.size() > 1 && p != null && (k.nonNull() || dirs.get(0).nullsFirst())) {
+            String rest = keysetChain(keys, dirs, params, 1);
+            String op = dirs.get(0).ascending() ? " > " : " < ";
+            String gt = k.text() + op + p;
+            if (rest == null) return gt;
+            String wide = k.text() + (dirs.get(0).ascending() ? " >= " : " <= ") + p;
+            return wide + " and (" + gt + " or " + (rest.contains(" and ") || rest.contains(" or ") ? "(" + rest + ")" : rest) + ")";
+        }
+        return keysetChain(keys, dirs, params, 0);
+    }
+
+    /**
+     * The chain from key {@code i}: {@code after_i or (same_i and chain(i + 1))}.
+     *
+     * @return the condition, or {@code null} if no row comes after the place (FALSE)
+     */
+    private String keysetChain(List<OrderKey> keys, List<Direction> dirs, List<String> params, int i) {
+        OrderKey k = keys.get(i);
+        String p = params.get(i);
+        String after = keyAfter(k, dirs.get(i), p);
+        if (i == keys.size() - 1) return after;
+        String rest = keysetChain(keys, dirs, params, i + 1);
+        String same = p == null ? k.text() + " is null" : k.text() + " = " + p;
+        String both = rest == null ? null : same + " and " + (rest.contains(" or ") ? "(" + rest + ")" : rest);
+        if (after == null) return both;
+        if (both == null) return after;
+        return after + " or (" + both + ")";
+    }
+
+    /**
+     * The rows after one value of one key, in the direction with its NULL position.
+     * NULL is a place too: with {@code nulls first} every value comes after NULL, with {@code nulls last} nothing does.
+     *
+     * @param k   the key
+     * @param d   the direction
+     * @param p   the parameter of the value, or {@code null} for a NULL value
+     * @return the condition, or {@code null} if no row comes after the value (FALSE)
+     */
+    private static String keyAfter(OrderKey k, Direction d, String p) {
+        if (p == null) return !k.nonNull() && d.nullsFirst() ? k.text() + " is not null" : null;
+        String cmp = k.text() + (d.ascending() ? " > " : " < ") + p;
+        return k.nonNull() || d.nullsFirst() ? cmp : cmp + " or " + k.text() + " is null";
+    }
+
+    /**
+     * Reads the sort key values of a row for {@code after(row)} and {@code before(row)}. Only a path of the main entity
+     * can be read; a missing association gives NULL.
+     *
+     * @param keys the order by keys
+     * @param row  the row
+     * @return the values in key order
+     * @throws IllegalArgumentException if a key is not a path of the main entity (a function, a value of a joined root)
+     */
+    private Object[] rowKeys(List<OrderKey> keys, Object row) {
+        Object[] out = new Object[keys.size()];
+        for (int i = 0; i < keys.size(); i++) {
+            if (!(keys.get(i).key() instanceof Expr.Column c) || c.root() != mainRoot()) {
+                throw new IllegalArgumentException(LqlMessage.KEYSET_KEY_NOT_READABLE.format(keys.get(i).text()));
+            }
+            Object v = row;
+            for (String name : c.path()) {
+                if (v == null) break;
+                v = readProperty(v, name, keys.get(i).text());
+            }
+            out[i] = v;
+        }
+        return out;
+    }
+
+    /** Reads one property with its getter ({@code getName}, {@code isActive}, {@code name}), else with the field. */
+    private static Object readProperty(Object obj, String name, String key) {
+        String cap = Character.toUpperCase(name.charAt(0)) + name.substring(1);
+        for (String m : List.of("get" + cap, "is" + cap, name)) {
+            try {
+                java.lang.reflect.Method method = obj.getClass().getMethod(m);
+                return method.invoke(obj);
+            } catch (NoSuchMethodException e) {
+                // try the next name
+            } catch (java.lang.reflect.InvocationTargetException e) {
+                // for example a lazy association of a row read in a closed persistence context
+                throw new IllegalArgumentException(LqlMessage.KEYSET_KEY_NOT_READABLE.format(key), e.getCause());
+            } catch (IllegalAccessException e) {
+                break;
+            }
+        }
+        for (Class<?> c = obj.getClass(); c != null; c = c.getSuperclass()) {
+            try {
+                java.lang.reflect.Field f = c.getDeclaredField(name);
+                f.setAccessible(true);
+                return f.get(obj);
+            } catch (NoSuchFieldException e) {
+                // look in the super class
+            } catch (IllegalAccessException | RuntimeException e) {
+                break;
+            }
+        }
+        throw new IllegalArgumentException(LqlMessage.KEYSET_KEY_NOT_READABLE.format(key));
     }
 
     /**
@@ -1702,6 +1953,8 @@ public final class HqlRenderer {
     // ------------------------------------------------------------------ helpers
 
     private String bind(Object v, Class<?> type) {
+        // an entity is compared by its id (D82); Hibernate cannot bind one that was never saved
+        if (model.hasNoId(v)) throw LqlMessage.ENTITY_NOT_SAVED.exception(v.getClass().getSimpleName());
         Object x = HostEvaluator.convert(v, type);
         // 2.5 or 1e20 for a whole-number type that is not a plain column comparison (a comparison with a column is
         // rounded and bound by wholeNumberCompare, D80): written as a decimal literal, so the database compares the
@@ -1739,6 +1992,7 @@ public final class HqlRenderer {
             case Expr.Neg n -> isHostLike(n.operand());
             case Expr.Coalesce c -> isHostLike(c.first()) && isHostLike(c.second());
             case Expr.Case c -> false;
+            case Expr.Root r -> false;
             default -> true;
         };
     }

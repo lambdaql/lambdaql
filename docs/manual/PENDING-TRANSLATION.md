@@ -16,13 +16,34 @@
 
 | 언어 | 상태 |
 |---|---|
-| 영어(`en`) | 2026-11-30 반영 완료(D74~D77 포함) |
-| 일본어(`ja`) | 2026-11-30 반영 완료(D74~D77 포함) |
-| 중국어(`zh`) | 2026-11-30 반영 완료(D74~D77 포함) |
+| 영어(`en`) | 2026-11-30 반영 완료(D74~D77 포함). D82 대기 |
+| 일본어(`ja`) | 2026-11-30 반영 완료(D74~D77 포함). D82 대기 |
+| 중국어(`zh`) | 2026-11-30 반영 완료(D74~D77 포함). D82 대기 |
 
 세 번역본 모두 34쪽 전체를 한국어 원본에 맞췄습니다. 검사는 `python3 .claude/tools/docs/check_translation.py <언어>`(문제 0)입니다.
 이전 대기 항목(D48~D51 등)은 모두 반영되어 지웠습니다. 내용은 git 기록에 있습니다.
 앞으로 한국어 원본이 바뀌면 이 문서에 다시 항목을 적습니다.
+
+## D83 keyset 페이징(2026-12-03, 번역 대기)
+
+1. Java·Kotlin 04장 4.8: 새 절 "keyset 페이징(`after`, `before`)"(예제 `keyset-after`, `keyset-before`, `keyset-keys`, `keyset-values`, `keyset-nulls`와 SQL 블록, 오류 목록). Kotlin은 예제 `keyset-after`, `keyset-keys`
+2. 11장: `LQL-4xxx` 범위(`LQL-4052`까지), `LQL-4049`~`LQL-4052` 행, 예외 표의 `IllegalArgumentException`·`IllegalStateException` 행
+
+## 01장 개요의 사용 예시(2026-12-03, 일본어와 중국어 대기)
+
+01장의 "설계 원칙" 절을 "사용 예시" 절로 바꿨습니다. 조회는 Java와 Kotlin, 조인/수정/삭제/삽입과 Spring Data JPA 연동은 Kotlin으로만 보입니다(예제 `usage-select`, `usage`, `usage-spring`). "왜 lambdaQL인가?" 표의 "분석 실패는 오류" 행도 지웠습니다(네 언어 반영).
+
+영어는 같은 날 반영했습니다(루트 README가 영어 01장에서 생성되기 때문). 일본어와 중국어 01장은 맨 위에 안내를 두었습니다.
+
+## D82 엔티티끼리의 비교(2026-12-03, 번역 대기)
+
+엔티티끼리의 `==`, `equals`, `Objects.equals`를 id 비교로 번역하면서 바뀐 한국어 원본입니다. 아래 페이지의 번역본 맨 위에 안내를 두었습니다.
+
+1. Java 03장 3.13: 경로 표의 "연관을 엔티티와 비교" 행, 새 문단 "엔티티의 비교"(예제 `entity-captured`, `entity-not-equal`, `entity-join`, `entity-paths`와 SQL 블록, 참고 줄, 목록), 추가 사항의 `LQL-3011` 줄 삭제. 3.7의 `rejected-forms` 예제에서 엔티티 비교 줄 삭제. 3.15 거부 표의 엔티티 비교 행 삭제
+2. Kotlin 03장 3.13: 경로 표의 행, 새 문단 "엔티티의 비교"(예제 `entity-captured`, `entity-join`과 SQL 블록, 참고 줄, 목록), 추가 사항의 id 비교 줄 삭제. 3.15 거부 표의 엔티티 비교 행 삭제
+3. Java·Kotlin 10장: R8 행, 지원하지 않는 표의 엔티티 비교 행 삭제
+4. Kotlin 09장: 연산자 표의 엔티티 `==` 행, KC13 삭제 표기
+5. 11장: `LQL-4xxx` 범위(`LQL-4048`까지), `LQL-4048` 행
 
 ## D74 문자열 함수, D75 날짜 비교 메서드, D76 람다 안 컬렉션의 IN, D77 범위(2026-11-30 세 번역본에 반영 완료)
 

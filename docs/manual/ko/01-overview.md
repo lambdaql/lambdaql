@@ -84,7 +84,6 @@ where (o1_0.status=1 or c1_0.name='Kim') and o1_0.price>?
 | 익숙한 문법 | 이미 알고 있는 `==`, `&&`, `\|\|`, `!`, getter나 속성, 메서드 호출을 사용합니다. |
 | 안전한 값 | 캡처 값과 계산한 값은 항상 바인드 파라미터가 됩니다. 코드에 컴파일된 상수만 쿼리 텍스트에 씁니다(작은따옴표는 escape함). |
 | 람다 표현식을 분석하여 변환 | 람다 표현식 부분을 실행하지 않고 분석합니다. 엔티티 객체를 만들지 않고 getter를 호출하지 않으므로 직관적인 쿼리문을 만들 수 있습니다. |
-| 분석 실패는 오류 | lambdaQL은 람다 표현식을 쿼리로 분석하지 못하면 코드가 붙은 예외를 던집니다. |
 
 <a id="how-it-works-5-steps"></a>
 ## 동작 방식 (5단계)
@@ -110,152 +109,64 @@ lambdaQL은 람다 표현식마다 분석 결과를 캐시하므로 바이트 op
 lambdaQL에 전달하는 Kotlin 람다 표현식 리터럴은 Java 람다 표현식과 같은 종류의 직렬화 가능한 람다 표현식으로 컴파일됩니다.
 그래서 하나의 엔진으로 두 언어를 모두 읽을 수 있습니다.
 
-<a id="design-principles"></a>
-## 설계 원칙
+<a id="usage-examples"></a>
+## 사용 예시
 
-<a id="one-lambda-per-clause"></a>
-### 쿼리 절마다 람다 표현식 하나
-
-`where`, `orderBy`, `select` 같은 쿼리 절은 각각 람다 표현식 **하나**를 받습니다.
-각 절의 람다 표현식 하나에 조회할 컬럼이나 정렬 키를 모두 적습니다.
+<a id="usage-select"></a>
+### 조회(`select`)
 
 #### Java
 
-<!-- region: ManualSharedTest.java#one-lambda-per-clause -->
+<!-- region: ManualSharedTest.java#usage-select -->
 ```java
-ValueQuery<OrderView> q = qb.from(Order.class)
-        .where(o -> o.getStatus() == 1 && o.isActive())                 // one condition lambda
-        .orderBy(o -> desc(o.getPrice()).asc(o.getId()))     // one sort lambda for all keys
-        .select(o -> new OrderView(o.getId(), o.getPrice()));          // one select lambda
-assertEquals("select e0.id, e0.price from Order e0 where e0.status = 1 and e0.active = true"
-        + " order by e0.price desc, e0.id asc", q.toHql().hql());
+List<OrderView> views = qb.from(Order.class)
+        .where(o -> o.isActive())
+        .orderBy(o -> desc(o.getPrice()))
+        .select(o -> new OrderView(o.getId(), o.getPrice()))
+        .toList();
 ```
 
 #### Kotlin
 
-<!-- region: ManualKotlinSharedTest.kt#one-lambda-per-clause -->
+<!-- region: ManualKotlinSharedTest.kt#usage-select -->
 ```kotlin
-val q = qb.from(Order::class.java)
-    .where { it.status.toInt() == 1 && it.isActive }               // one condition lambda
-    .orderBy { o -> desc(o.price).asc(o.id) }               // one sort lambda for all keys
-    .select { OrderView(it.id, it.price) }                         // one select lambda
-assertEquals("select e0.id, e0.price from Order e0 where e0.status = 1 and e0.active = true"
-    + " order by e0.price desc, e0.id asc", q.toHql().hql())
+val views = qb.from(Order::class.java)
+    .where { it.isActive }
+    .orderBy { o -> desc(o.price) }
+    .select { OrderView(it.id, it.price) }
+    .toList()
 ```
 
-<a id="no-static-helpers-except-agg"></a>
-### 정적 헬퍼 `By`, `Agg`, `Dml`
+아래 예시는 Kotlin으로만 적었습니다. Java 예시는 [Java 트랙](java/README.md)의 각 장에 있습니다.
 
-| 클래스 | 용도 |
-|---|---|
-| `org.lambdaql.query.By` | 정렬 함수(`asc`, `desc`, `sort`) |
-| `org.lambdaql.Agg` | 집계(`count`, `sum`, `avg`, `min`, `max`, `countDistinct`) |
-| `org.lambdaql.Dml` | setter가 없는 엔티티에 값 대입(`Dml.value(column, value)`) |
+<a id="usage-join-and-dml"></a>
+### 조인, 수정, 삭제, 삽입
 
-#### Java
-
-<!-- region: ManualSharedTest.java#agg -->
-```java
-ValueQuery<CustomerTotal> q = qb.from(Order.class)
-        .groupBy(o -> o.getCustomer().getId())
-        .having(o -> Agg.sum(o.getPrice()) > 1000)
-        .select(o -> new CustomerTotal(o.getCustomer().getId(), Agg.count(), Agg.sum(o.getPrice())));
-assertEquals("select e0.customer.id, count(*), sum(e0.price) from Order e0 group by e0.customer.id"
-        + " having sum(e0.price) > 1000.0", q.toHql().hql());
-```
-
-#### Kotlin
-
-<!-- region: ManualKotlinSharedTest.kt#agg -->
+<!-- region: ManualKotlinSharedTest.kt#usage -->
 ```kotlin
-val q = qb.from(Order::class.java)
-    .groupBy { it.customer?.id }
-    .having { Agg.sum(it.price) > 1000 }
-    .select { CustomerTotal(it.customer?.id, Agg.count(), Agg.sum(it.price)) }
-assertEquals("select e0.customer.id, count(*), sum(e0.price) from Order e0 group by e0.customer.id"
-    + " having sum(e0.price) > 1000.0", q.toHql().hql())
+// join: an entity compared with an entity is compared by the id
+val kimOrders = qb.from(Order::class.java)
+    .join(Customer::class.java) { o, c -> o.customer == c }
+    .where { _, c -> c.name == "Kim" }
+    .toList()
+
+// update, delete, insert
+val changed = qb.update(Order::class.java).set { it.status = 2 }.where { it.status.toInt() == 1 }.execute()
+val deleted = qb.delete(Order::class.java).where { it.status.toInt() == 3 }.execute()
+val inserted = qb.insert(Customer::class.java).values { it.id = 3; it.name = "Park" }.execute()
 ```
 
-<a id="a-lambda-is-a-query-not-code"></a>
-### 람다 표현식은 코드가 아니라 쿼리 표현식
+<a id="usage-spring"></a>
+### Spring Data JPA 연동
 
-lambdaQL은 Java나 Kotlin의 실행 규칙이 아니라 문서화된 자체 규칙을 따릅니다.
+<!-- region: ManualKotlinRepositoryTest.kt#usage-spring -->
+```kotlin
+// interface KtMemberRepository : JpaRepository<Member, Long>, LambdaQlExecutor<Member>
+val active: List<Member> = repository.findAll { it.isActive }
+val page: Page<Member> = repository.findAll({ it.isActive }, PageRequest.of(0, 20, Sort.by("name")))
+```
 
-#### Java
-
-| 작성한 코드 | lambdaQL의 의미 | 이유 |
-|---|---|---|
-| `o.getId() == id`(두 `Long` 객체) | 값 동등성: `e0.id = :p1` | 쿼리에서 객체에 대한 `==`는 "같은 객체"가 아니라 "같은 값"을 뜻합니다. 캡처 값 `null`은 NULL로 바인딩되어 어떤 행에도 일치하지 않습니다(`WARN` 수준 `LQL-4045`). NULL을 찾으려면 `o.getId() == null`이라고 쓰십시오. |
-| `Objects.equals(o.getDescription(), o.getCustName())`, `!text.equals(o.getDescription())` | `e0.description = e0.custName`, `e0.description <> :p1`(SQL 의미) | 엔티티 값 두 개를 비교하거나 값과 `!=`로 비교하면, 값이 NULL인 행은 일치하지 않습니다. Java라면 이 중 일부 행을 반환합니다. 이런 행을 유지하려면 `o.getDescription() == null \|\| ...`이라고 쓰십시오. |
-| `o.getCustomer().getName()` | 조인한 고객의 `name` 컬럼 | 고객 테이블을 inner `join` 또는 `left join`으로 조인합니다. 자세한 규칙은 [3.13 연관 경로](java/03-where.md#313-association-paths)를 참고하십시오. |
-| `status` 컬럼이 NULL일 때 `o.getStatus() == 1` | 행이 반환되지 않음(SQL 의미) | `status` 컬럼이 NULL인 행은 결과에 없습니다. |
-| `o.getDescription() == null` | `e0.description is null` | null 검사를 직접 작성했으므로 lambdaQL이 이를 사용합니다. |
-
-> [!TIP]
-> IntelliJ는 `o.getId() == id`에 "Number objects compared using `==`" 경고를 표시할 수 있습니다.
-> lambdaQL 람다 표현식에서는 의도한 동작입니다. 메서드에 `@SuppressWarnings("NumberEquality")`를 선언하여 경고를 없앨 수 있습니다.
-
-#### Kotlin
-
-| 작성한 코드 | lambdaQL의 의미 | 이유 |
-|---|---|---|
-| `it.id == id`(`id: Long?`, nullable 변수) | 값 동등성: `e0.id = :p1` | Kotlin의 `==`는 원래 "같은 값"을 뜻합니다. 캡처 값 `null`은 NULL로 바인딩되어 어떤 행에도 일치하지 않습니다(`WARN` 수준 `LQL-4045`). |
-| `it.description == it.custName`, `it.description != text` | `e0.description = e0.custName`, `e0.description <> :p1`(SQL 의미) | 엔티티 값 두 개를 비교하거나 값과 `!=`로 비교하면, 값이 NULL인 행은 일치하지 않습니다. 이런 행을 유지하려면 `it.description == null \|\| ...`이라고 쓰십시오. |
-| `it.customer?.name` 또는 `it.customer!!.name` | 조인한 고객의 `name` 컬럼 | 고객 테이블을 inner `join` 또는 `left join`으로 조인합니다. 자세한 규칙은 [3.13 연관 경로](kotlin/03-where.md#313-association-paths)를 참고하십시오. |
-| `price` 컬럼이 NULL일 때 `it.price!! > 100.0` | 행이 반환되지 않음(SQL 의미) | `price` 컬럼이 NULL인 행은 결과에 없습니다. |
-| `it.description == null` | `e0.description is null` | null 검사를 직접 작성했으므로 lambdaQL이 이를 사용합니다. |
-
-**NULL은 SQL과 동일하게 다룹니다.**   
-비교하는 컬럼이 NULL인 행은 NULL 비교 조건에 맞지 않아 결과에 없습니다.
-예를 들어 `where(o -> !text.equals(o.getDescription()))`(Kotlin은 `where { it.description != text }`)는 HQL `e0.description <> :p1`이 됩니다.   
-`description` 컬럼이 NULL인 주문은 이 조건에 맞지 않아 결과에 없습니다. Java나 Kotlin의 리스트에서는 NULL이 `text`와 다르므로 포함되는 것과 다릅니다.
-NULL인 주문도 받으려면 `o.getDescription() == null || !text.equals(o.getDescription())`처럼 null 검사를 직접 적으십시오.   
-자세한 규칙은 3.6 NULL 규칙([Java](java/03-where.md#312-null-rules) | [Kotlin](kotlin/03-where.md#312-null-rules))을 참고하십시오.
-
-### SARGable SQL
-
-lambdaQL은 인덱스를 사용할 수 있는("SARGable") SQL을 만듭니다.
-
-- 컬럼 쪽에 함수, 연산, `CASE`를 두지 않습니다.
-- 값을 바꿔야 하면(예: 소문자로) lambdaQL은 바인딩하기 전에 Java에서 **파라미터**를 바꿉니다.
-- 규칙상 컬럼에 함수가 필요하고 인덱스가 도움이 되지 않으면 lambdaQL은 경고를 로그로 남깁니다.
-
-#### Java
-
-| 작성한 코드 | lambdaQL이 만들지 **않는** 것 | lambdaQL이 만드는 것 |
-|---|---|---|
-| `o.getId() != null && o.getId() == id` | `e0.id is not null and e0.id = :p1` | `e0.id = :p1`(id는 NULL이 될 수 없음) |
-| `o.getDescription() == text` | `e0.description is not distinct from :p1`(Oracle에서는 `decode(...)`, 인덱스 없음) | `e0.description = :p1` |
-
-#### Kotlin
-
-| 작성한 코드 | lambdaQL이 만들지 **않는** 것 | lambdaQL이 만드는 것 |
-|---|---|---|
-| `it.id == id`(`it.id`는 `Long?`) | `not (e0.id is null or e0.id <> :p1)` | `e0.id = :p1`(id는 NULL이 될 수 없음) |
-
-<a id="java-and-kotlin"></a>
-### Java와 Kotlin
-
-Java와 Kotlin은 같은 분석 엔진을 사용합니다. 그러므로 의미가 같은 Kotlin 람다 표현식과 Java 람다 표현식은 같은 HQL을 만듭니다.
-예를 들어 Java의 `o.getPrice() > 100`과 Kotlin의 `it.price > 100.0`은 둘 다 `e0.price > 100.0`이 됩니다.
-다만 모든 문법을 쿼리로 변경할 수는 없습니다. 반복문, `switch`와 Kotlin의 대상이 있는 `when (x)`, 같은 의미의 SQL 함수가 없는 문자열 함수(`strip()` 등) 같은 문법을 쓰면 lambdaQL은 쿼리를 실행하기 전에 오류를 냅니다.
-언어별 차이는 9장([Java 노트](java/09-java-notes.md) | [Kotlin 노트](kotlin/09-kotlin-notes.md))을 참고하십시오.
-
-<a id="fail-loudly"></a>
-### 분석할 수 없는 람다 표현식
-
-lambdaQL은 람다 표현식을 쿼리로 분석하지 못하면 `[LQL-2004]` 같은 코드가 붙은 예외를 던집니다([11. 오류와 언어](11-errors-and-languages.md) 참고).
-
-거부되는 형태의 예:
-
-| 형태 | Java | Kotlin |
-|---|---|---|
-| 조건에 따라 선택되는 값 | `o.getStatus() == (flag ? 1 : 2)` | `it.status == if (flag) 1 else 2` |
-| 람다 표현식 안의 반복문이나 지역 변수 | 예, 거부됨 | 예, 거부됨 |
-| 람다 표현식이 아닌 것 | 익명 클래스 | `object : ...` 식, 또는 Kotlin 함수 타입 값(`val f: (Order) -> Boolean`) |
-| SQL에서 의미가 없는 메서드 호출 | 예, 거부됨 | 예, 거부됨(직접 만든 non-inline 확장 함수도 포함) |
-
-예제 코드: [`ManualSharedTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/ManualSharedTest.java)(`one-lambda-per-clause`, `agg`), [`ManualKotlinSharedTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinSharedTest.kt)(`one-lambda-per-clause`, `agg`).
+예제 코드: [`ManualSharedTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/ManualSharedTest.java)(`usage-select`), [`ManualKotlinSharedTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinSharedTest.kt)(`usage-select`, `usage`), [`ManualKotlinRepositoryTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/spring-data-jpa/src/test/kotlin/org/lambdaql/spring/ManualKotlinRepositoryTest.kt)(`usage-spring`).
 
 <a id="comparison-with-other-approaches"></a>
 ## 다른 방식과의 비교

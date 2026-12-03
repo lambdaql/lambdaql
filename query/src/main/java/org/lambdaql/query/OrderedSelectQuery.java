@@ -6,6 +6,7 @@ import org.lambdaql.engine.render.RenderedQuery;
 
 import java.util.List;
 import java.util.LinkedHashSet;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.SequencedSet;
 
@@ -31,6 +32,7 @@ public class OrderedSelectQuery<T> {
     private final List<HqlRenderer.SortBound> sorts;
     private Integer limit;
     private int offset;
+    private HqlRenderer.Keyset keyset;
 
     /**
      * Creates the query. Use {@code SelectQuery.orderBy}, {@code limit} or {@code offset} instead.
@@ -81,6 +83,84 @@ public class OrderedSelectQuery<T> {
     }
 
     /**
+     * Keyset paging: returns the rows that come after {@code row} in this order (ROADMAP D83).
+     * The sort key values are read from the row, and the condition is written from them, so the database does not read
+     * and drop the rows before (as {@code offset} does), and rows added before the place do not move the page.
+     * The id is added as the last key when the keys do not contain it (S9), so every row has its own place.
+     * {@code limit} and {@code offset} still apply after the place.
+     *
+     * <p>Example (from the test <a href="https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/KeysetPagingTest.java">KeysetPagingTest</a>):
+     * {@snippet class="org.lambdaql.query.KeysetPagingTest" region="keyset-after"}
+     *
+     * @param row the last row of the page before, usually from the same query
+     * @return this query
+     * @throws IllegalStateException if the query has no {@code orderBy}
+     * @throws NullPointerException  if {@code row} is null
+     */
+    public OrderedSelectQuery<T> after(T row) {
+        this.keyset = new HqlRenderer.Keyset(false, Objects.requireNonNull(row, "row"), null, false);
+        return requireOrder();
+    }
+
+    /**
+     * Keyset paging: returns the rows that come before {@code row} in this order (ROADMAP D83). With {@code limit}, these
+     * are the rows just before {@code row} (the page before), still in this order. {@code offset} skips rows from
+     * {@code row} backwards.
+     *
+     * <p>Example (from the test <a href="https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/KeysetPagingTest.java">KeysetPagingTest</a>):
+     * {@snippet class="org.lambdaql.query.KeysetPagingTest" region="keyset-before"}
+     *
+     * @param row the first row of the page after, usually from the same query
+     * @return this query
+     * @throws IllegalStateException if the query has no {@code orderBy}
+     * @throws NullPointerException  if {@code row} is null
+     */
+    public OrderedSelectQuery<T> before(T row) {
+        this.keyset = new HqlRenderer.Keyset(true, Objects.requireNonNull(row, "row"), null, false);
+        return requireOrder();
+    }
+
+    /**
+     * Keyset paging with the sort key values: returns the rows after the place they give (ROADMAP D83). Give one value
+     * per sort key in key order, and the id last when lambdaQL adds it (S9). Use this when the values come from outside,
+     * for example from a request.
+     *
+     * <p>Example (from the test <a href="https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/KeysetPagingTest.java">KeysetPagingTest</a>):
+     * {@snippet class="org.lambdaql.query.KeysetPagingTest" region="keyset-keys"}
+     *
+     * @param keys the sort key values; {@code null} is a NULL key value
+     * @return this query
+     * @throws IllegalStateException if the query has no {@code orderBy}
+     */
+    public OrderedSelectQuery<T> afterKeys(Object... keys) {
+        this.keyset = new HqlRenderer.Keyset(false, null, keys == null ? new Object[]{null} : keys.clone(), false);
+        return requireOrder();
+    }
+
+    /**
+     * Keyset paging with the sort key values: returns the rows before the place they give (ROADMAP D83). See
+     * {@link #afterKeys(Object...)} for the values and {@link #before(Object)} for the order of the rows.
+     *
+     * <p>Example (from the test <a href="https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/KeysetPagingTest.java">KeysetPagingTest</a>):
+     * {@snippet class="org.lambdaql.query.KeysetPagingTest" region="keyset-keys"}
+     *
+     * @param keys the sort key values; {@code null} is a NULL key value
+     * @return this query
+     * @throws IllegalStateException if the query has no {@code orderBy}
+     */
+    public OrderedSelectQuery<T> beforeKeys(Object... keys) {
+        this.keyset = new HqlRenderer.Keyset(true, null, keys == null ? new Object[]{null} : keys.clone(), false);
+        return requireOrder();
+    }
+
+    private OrderedSelectQuery<T> requireOrder() {
+        if (sorts.stream().allMatch(s -> s.items().isEmpty())) {
+            throw new IllegalStateException(LqlMessage.KEYSET_NO_ORDER.format());
+        }
+        return this;
+    }
+
+    /**
      * Builds the HQL and the parameter values with the current captured values (including run-time directions).
      *
      * <p>Example (from the test <a href="https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/SortQueryTest.java">SortQueryTest</a>):
@@ -89,7 +169,7 @@ public class OrderedSelectQuery<T> {
      * @return the HQL and its parameters
      */
     public RenderedQuery toHql() {
-        return renderer()
+        return renderer().withKeyset(keyset)
                 .select(entityClass, wheres, sorts, isPaged());
     }
 
@@ -102,7 +182,19 @@ public class OrderedSelectQuery<T> {
      * @return the rows
      */
     public List<T> toList() {
-        return context.resultList(entityClass, toHql(), offset, limit);
+        List<T> rows = context.resultList(entityClass, toHql(), offset, limit);
+        return backwards() ? reversed(rows) : rows;
+    }
+
+    /** {@code before}: the rows were read from the place backwards, so they are reversed back to this order. */
+    private boolean backwards() {
+        return keyset != null && keyset.before();
+    }
+
+    static <E> List<E> reversed(List<E> rows) {
+        List<E> out = new java.util.ArrayList<>(rows);
+        java.util.Collections.reverse(out);
+        return out;
     }
 
     /**
@@ -116,13 +208,20 @@ public class OrderedSelectQuery<T> {
      */
     public Optional<T> first() {
         if (limit != null && limit == 0) return Optional.empty();
-        RenderedQuery q = renderer()
+        if (backwards()) {
+            // the first row before the place: read from the start, unless limit or offset count from the place
+            if (limit != null || offset > 0) return toList().stream().findFirst();
+            RenderedQuery q = renderer().withKeyset(new HqlRenderer.Keyset(true, keyset.row(), keyset.keys(), true))
+                    .select(entityClass, wheres, sorts, true);
+            return context.resultList(entityClass, q, 0, 1).stream().findFirst();
+        }
+        RenderedQuery q = renderer().withKeyset(keyset)
                 .select(entityClass, wheres, sorts, true);
         return context.resultList(entityClass, q, offset, 1).stream().findFirst();
     }
 
     private boolean isPaged() {
-        return limit != null || offset > 0;
+        return limit != null || offset > 0 || keyset != null;
     }
 
     /**
@@ -156,7 +255,7 @@ public class OrderedSelectQuery<T> {
         var projection = context.analyzeSelect(ref, List.of(entityClass));
         org.lambdaql.engine.sem.SelectReader.checkGrouping(projection.columns(), List.of(), List.of(), ref.describe());
         return new ValueQuery<R>(entityClass, context, wheres, projection, ref.capturedArgs(), ref.classLoader(), null, List.of(),
-                sorts, limit, offset).withJoins(joins);
+                sorts, limit, offset).withJoins(joins).withKeyset(keyset);
     }
 
     // ------------------------------------------------------------------ explicit joins (ROADMAP D44)

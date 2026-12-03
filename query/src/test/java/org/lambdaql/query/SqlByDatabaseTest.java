@@ -133,6 +133,18 @@ class SqlByDatabaseTest {
         ex("in-made-in-lambda", qb.from(Order.class).where(o -> List.of(1, 2).contains(o.getCnt())));
         double half = 2.5;
         ex("whole-number", qb.from(Order.class).where(o -> o.getCnt() >= half));
+        // ---- EntityCompareTest (D82)
+        Customer kim = new Customer(1, "Kim", null);
+        ex("entity-captured", qb.from(Order.class).where(o -> o.getCustomer() == kim));
+        ex("entity-not-equal", qb.from(Order.class).where(o -> o.getCustomer() != kim));
+        ex("entity-join", qb.from(Order.class).join(Customer.class, (o, c) -> o.getCustomer() == c)
+                .where((o, c) -> c.getName().equals("Kim")));
+
+        // ---- KeysetPagingTest (D83)
+        ex("keyset-after", qb.from(Order.class).orderBy(o -> asc(o.getPrice())).afterKeys(20.0, 3L).limit(3));
+        ex("keyset-before", qb.from(Order.class).orderBy(o -> asc(o.getPrice())).beforeKeys(30.0, 7L).limit(3));
+        ex("keyset-nulls", qb.from(Order.class).orderBy(o -> asc(o.getDescription()).desc(o.getPrice()))
+                .afterKeys(null, 30.0, 5L).limit(3));
 
         // ---- SortQueryTest
         ex("sort-basic", qb.from(Order.class).where(o -> o.isActive()).orderBy(o -> desc(o.getPrice()).asc(o.getId())));
@@ -287,6 +299,10 @@ class SqlByDatabaseTest {
     }
 
     private void ex(String id, OrderedSelectQuery<?> q) {
+        record(id, q.toHql(), q::toList);
+    }
+
+    private void ex(String id, SelectJoinQuery<?, ?> q) {
         record(id, q.toHql(), q::toList);
     }
 

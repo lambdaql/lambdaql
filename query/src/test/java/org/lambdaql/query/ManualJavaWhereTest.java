@@ -259,16 +259,10 @@ class ManualJavaWhereTest {
 
     @Test
     void rejectedForms() {
-        Customer c = new Customer(1, "Kim", null);
         // @start region="rejected-forms"
         // a String method that has no SQL function of the same meaning
         assertEquals("LQL-3008", assertThrows(LambdaQLException.class,
                 () -> qb.from(Order.class).where(o -> o.getDescription().strip().equals("a"))).code());
-        // an entity compared with an entity: compare the ids
-        assertEquals("LQL-3011", assertThrows(LambdaQLException.class,
-                () -> qb.from(Order.class).where(o -> o.getCustomer() == c)).code());
-        assertEquals("select e0 from Order e0 where e0.customer.id = :p1",
-                qb.from(Order.class).where(o -> o.getCustomer().getId() == c.getId()).toHql().hql());
         // operators without short-circuit
         assertEquals("LQL-2013", assertThrows(LambdaQLException.class,
                 () -> qb.from(Order.class).where(o -> o.isActive() & o.getStatus() == 1)).code());

@@ -521,7 +521,7 @@ assertEquals("select e0 from Order e0 where e0.status = 1", inline.toHql().hql()
 | `==`, `!=` | 지원([9.4](#94-equality----and-areequal)) |
 | `===`, `!==` | 지원, 값 비교 |
 | enum `==` | 지원 |
-| 엔티티 `==` 엔티티 | **거부됨**(`LQL-3011`). id를 비교할 것 |
+| 엔티티 `==` 엔티티 | 지원, id 비교([3.13](03-where.md#313-association-paths) 참고) |
 | 값 객체(`@Embedded`) `==`, `!=` | 지원. 컬럼마다 펼침([3.13](03-where.md#313-association-paths) 참고). 크기 비교는 `LQL-3012` |
 | `+ - *`, 단항 `-` | 지원 |
 | `%` | 지원, `mod`로 출력 |
@@ -688,7 +688,7 @@ KC1 ~ KC5는 람다 표현식을 로드할 때 발견됩니다. 이 경우 lambd
 | KC10 | *(D21로 삭제됨)* | – | – |
 | KC11 | 직접 만든 inline이 아닌 확장 함수나 확장 속성, 엔티티 `operator` 함수 | lambdaQL은 호출 안을 볼 수 없음 | `inline fun`으로 만들거나 조건을 직접 작성 |
 | KC12 | 캡처 변수에 대한 `n++` | 람다 표현식이 변수에 씀 | 람다 표현식 밖에서 값을 계산 |
-| KC13 | 엔티티 `==` 엔티티(`it.customer == c`) | 지원하지 않음(`LQL-3011`) | `it.customer?.id == c.id` |
+| KC13 | *(D82로 삭제됨)* | – | – |
 | KC14 | `isNaN()` | 지원하지 않음 | NaN을 저장하지 말 것. [10.5](10-rules-and-limits.md#105-kotlin-and-sql-differences) 참고 |
 | KC15 | `@JvmField` 엔티티 속성 | getter가 아닌 필드 접근 | 일반 `var` / `val` |
 | KC16 | 변형된 getter 이름: `internal` 속성, `value class`, `@get:JvmName` | getter를 JPA 속성에 매핑할 수 없음 | public 일반 속성 |

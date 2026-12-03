@@ -101,6 +101,18 @@ class ManualKotlinRepositoryTest {
     }
 
     @Test
+    fun usage() {
+        // @start region="usage-spring"
+        // interface KtMemberRepository : JpaRepository<Member, Long>, LambdaQlExecutor<Member>
+        val active: List<Member> = repository.findAll { it.isActive }
+        val page: Page<Member> = repository.findAll({ it.isActive }, PageRequest.of(0, 20, Sort.by("name")))
+        // @end
+        assertEquals(ids(all.filter { it.isActive }).sortedBy { it }, ids(active).sortedBy { it })
+        assertEquals(ids(all.filter { it.isActive }.sortedWith(compareBy<Member> { it.name }.thenBy { it.id })),
+            ids(page.content))
+    }
+
+    @Test
     fun executorMethods() {
         // @start region="executor"
         val byGrade = SortSpec.of(Member::class.java) { m -> desc(m.grade).asc(m.id) }

@@ -1,6 +1,9 @@
 <a id="1-overview"></a>
 # 1. 概要
 
+> [!IMPORTANT]
+> このページは韓国語版のマニュアルより古い内容です。最新のルールは[韓国語のページ](../ko/01-overview.md)を参照してください。
+
 [マニュアルのホーム](README.md) | トラック: [Java](java/README.md) | [Kotlin](kotlin/README.md) | 次: 2. はじめよう（[Java](java/02-getting-started.md) | [Kotlin](kotlin/02-getting-started.md)）
 
 このページは両方の言語向けです。コードは **Java** と **Kotlin** のセクションに分けて載せています。
@@ -84,7 +87,6 @@ where (o1_0.status=1 or c1_0.name='Kim') and o1_0.price>?
 | なじみのある構文 | すでに知っている `==`、`&&`、`\|\|`、`!`、getter やプロパティ、メソッド呼び出しを使います。 |
 | 安全な値 | キャプチャした値と計算した値は必ずバインドパラメーターになります。クエリのテキストに書くのは、コードにコンパイルされた定数だけです（シングルクォートはエスケープします）。 |
 | ラムダ式を解析して変換 | ラムダ式の部分は実行せずに解析します。エンティティのオブジェクトを作らず、getter も呼び出さないので、直感的なクエリ文を作れます。 |
-| 解析の失敗はエラー | lambdaQL はラムダ式をクエリとして解析できないと、コード付きの例外を投げます。 |
 
 <a id="how-it-works-5-steps"></a>
 ## 動作のしくみ（5 ステップ）
@@ -250,9 +252,9 @@ lambdaQL はラムダ式をクエリとして解析できないと、`[LQL-2004]
 | 書き方 | Java | Kotlin |
 |---|---|---|
 | 条件によって選ばれる値 | `o.getStatus() == (flag ? 1 : 2)` | `it.status == if (flag) 1 else 2` |
-| ラムダ式の中のループやローカル変数 | はい、拒否されます | はい、拒否されます |
+| ラムダ式の中のループやローカル変数 | 拒否されます | 拒否されます |
 | ラムダ式ではないもの | 匿名クラス | `object : ...` 式、または Kotlin の関数型の値（`val f: (Order) -> Boolean`） |
-| SQL で意味を持たないメソッド呼び出し | はい、拒否されます | はい、拒否されます（自分で書いた inline でない拡張関数も含む） |
+| SQL で意味を持たないメソッド呼び出し | 拒否されます | 拒否されます（自分で書いた inline でない拡張関数も含む） |
 
 コード例: [`ManualSharedTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/ManualSharedTest.java)（`one-lambda-per-clause`、`agg`）、[`ManualKotlinSharedTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinSharedTest.kt)（`one-lambda-per-clause`、`agg`）。
 

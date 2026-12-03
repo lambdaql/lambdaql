@@ -190,7 +190,7 @@
 | `createdAt > dt` | `compareTo; ifle` + `checkcast ChronoLocalDateTime`(no-op) | S | `o.createdAt > :p1` | SQL | `[P]`c45, j12 |
 | `x.toLong()`, `%`, `+` | `i2l`, `irem`, `iadd` | S | 그대로(`%`는 D13) | SQL | `[P]`x06, x22, x23 |
 | `active == (status > 1)`, `(id == 1L) == active` | G40(분기로 만든 boolean 두 개를 `if_icmpne`) | C | 거부(KC7) | – | `[P]`x01, x28 |
-| `customer == c`(엔티티) | `areEqual(entity, entity)` | C | v0.2(R8, KC13) | – | `[P]`x07, `[V]`j05, e34 |
+| `customer == c`(엔티티) | `areEqual(entity, entity)` | C | 구현(D82) | – | `[P]`x07, `[V]`j05, e34 |
 | `price.isNaN()` | 호출 | C | 거부(D11, KC14) | – | `[P]`x20 |
 
 **B. `!!`, `?.`, `?:`, 스마트 캐스트, 스코프 함수**
@@ -324,7 +324,7 @@
 | KC10 | **(D21 확정: v0.1 지원. M3 후반 항목이 일정상 늦어질 때만 쓰는 임시 대체)** 범위 객체(KP11, `RangesKt.until` 포함), `when` 주제 switch(KP12 Int, KP17 String `hashCode`, KP18 enum `WhenMappings`) | v0.1에서 범위가 너무 크면 `Nullable range / when-switch on String or enum subject is not supported in v0.1; use ==/\|\| or a null-checked comparison chain.` | 비교 연쇄 `x != null && x >= a && x < b`, `status == 1 \|\| status == 2`, `code == "a" \|\| code == "b" \|\| code == "c"`(KP1), `color == Color.R \|\| color == Color.G`(`if_acmp`) | 3.8.8 #4 |
 | KC11 | 사용자 non-inline extension fun/property | `Call to non-inline function EntitiesKt.isOpen(Order) cannot be analyzed in v0.1.` | `inline fun`으로 선언(KP5), 또는 조건을 직접 씀. v0.2에서 호출 본문 분석 | `[P]`c101, c103 |
 | KC12 | 캡처 변수 쓰기(`n++`) | `Lambda writes captured variable (PUTFIELD Ref$IntRef.element).` | 람다 밖에서 계산 | `[P]`c118 |
-| KC13 | 엔티티끼리 `==` | `Entity equality (Intrinsics.areEqual(Customer, Customer)) is not supported until v0.2 (R8).` | `it.customer?.id == c.id` | `[P]`x07, `[V]`j05, e34 |
+| KC13 | *(D82로 삭제됨: 엔티티끼리 `==`는 식별자 동등)* | – | – | `[P]`x07, `[V]`j05, e34 |
 | KC14 | `isNaN()` | `isNaN is not supported (D11).` | – | `[P]`x20 |
 | KC15 | `@JvmField` 엔티티 속성(GETFIELD) | `Entity field access POrder.jf (GETFIELD, @JvmField) is not supported; use a regular property (R10).` | 일반 `var`/`val` | `[VQ]`q01–q12 |
 | KC16 | 이름이 맹글링된 getter(`internal` → `getInner$main`, value class → `getMoney-T4KvK0M`, `@get:JvmName`) | `Getter getInner$main cannot be mapped to a JPA attribute (mangled name).` | public 일반 속성 | `[VQ]`q01–q12 |
@@ -569,7 +569,7 @@
 | enum `<` | `Enum.compareTo` (ordinal 비교) | STRING 매핑이면 SQL 결과가 달라지므로 `IN (ordinal이 더 작은 상수들)`로 펼친다 |
 | `==` (String/BigDecimal/nullable) | `Intrinsics.areEqual(Object,Object)Z` | null-safe 동등(R11). **BigDecimal은 Kotlin `==`가 scale까지 비교(1.0 ≠ 1.00)하지만 SQL `=`는 값만 비교** → lambdaQL 규칙은 "값 동등"으로 하고 문서화 |
 | enum `==` | `if_acmpne` | 지원(R2·R17) |
-| 엔티티 `==` | `areEqual(Cust, Cust)` | 거부(KC13) |
+| 엔티티 `==` | `areEqual(Cust, Cust)` | 식별자 동등(D82) |
 | `+ - * / %`, 단항 `-` | `iadd…irem`, `ineg`, `i2l` | 지원. `%` → `mod`. **정수 `/`는 DB마다 결과가 다름**(MariaDB `5/2 = 2.5`) → 렌더러가 명시하거나 v0.1에서 거부 |
 | BigDecimal·BigInteger `+ - * % -x` | stdlib inline operator라 `add/subtract/multiply/remainder/negate`가 직접 나옴 | SQL 연산자로 매핑 |
 | BigDecimal `/` | `divide(x, RoundingMode.HALF_EVEN)` | SQL `/`. 그 밖의 `divide` 오버로드는 거부. 결과 scale은 DB 규칙을 따름(문서화) |

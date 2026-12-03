@@ -563,7 +563,7 @@ lambdaql은 현재 캐시가 없으므로, 호출할 때마다 클래스 파일�
 | D9 | 바이트코드 리더 정책 (2.6) | ① ASM 유지 + JDK 릴리스마다 갱신 ② ASM + `java.lang.classfile` multi-release JAR ③ 최소 JDK 25로 올리고 `java.lang.classfile`만 | v0.1은 ①, 최소 JDK를 25로 올릴 때 ②/③ 재검토 | M1 착수 전(인터페이스만 먼저) |
 | D10 | NULL 의미 계약 (2.7) | ① 엔티티 NULL은 SQL NULL 의미(Java NPE 형태 포함) ② null-safe API(`Objects.equals`, 상수 receiver `equals`, `Boolean.TRUE/FALSE.equals`, null·Boolean 상수와의 참조 `==`/`!=`)는 Java 의미로 2값 렌더링 ③ null captured 값은 null-safe 형태에서만 허용, 그 밖(receiver, `col.equals(null)`, unboxing, 순서 비교)은 예외 | 권고안 그대로 | M4 착수 전 |
 | D11 | NaN·float 정책 | NaN/Infinity 파라미터 거부, 저장된 NaN은 DB 의미로 문서화, float 소스 형태 렌더링, ~~float/int/long 컬럼과 double 비교는 컬럼 쪽 `CAST`~~ | **수정(2026-11-09, Oracle 실측)**: `cast(x as Double)`이 MariaDB(`decimal(53,20)`)·Oracle(`float(24)` decimal 저장)에서 이식되지 않으므로 CAST 규칙은 폐기. float/double 컬럼 비교의 Java 비트 단위 일치는 v0.1 계약에서 제외하고 문서화(2.7 G7). NaN/Infinity 파라미터 거부는 유지 | M5 |
-| D12 | 참조 `==`/`!=`의 의미 (D5 통합) | ① Java 동일성 의미를 지켜 거부 ② 값 비교로 정의 | **② 확정(2026-11-09 작성자 결정)**: lambdaQL 람다는 실행되지 않는 쿼리 DSL이므로 Java 메모리 규칙(박싱 캐시, intern)을 따르지 않는다. 참조끼리 `==`/`!=`는 **null-safe 값 동등**(`is [not] distinct from`)으로 번역한다(3.6 R2). 엔티티끼리 `==`는 식별자 동등(v0.2) | 확정 |
+| D12 | 참조 `==`/`!=`의 의미 (D5 통합) | ① Java 동일성 의미를 지켜 거부 ② 값 비교로 정의 | **② 확정(2026-11-09 작성자 결정)**: lambdaQL 람다는 실행되지 않는 쿼리 DSL이므로 Java 메모리 규칙(박싱 캐시, intern)을 따르지 않는다. 참조끼리 `==`/`!=`는 **null-safe 값 동등**(`is [not] distinct from`)으로 번역한다(3.6 R2). 엔티티끼리 `==`는 식별자 동등(D82에서 구현, 2026-12-03) | 확정 |
 | D13 | 오류 guard | guard 아래 `/`, `%`, CAST 등은 v0.1 거부 / CASE로 렌더링 | v0.1 거부, v0.2에 CASE 검토 | M4 |
 | D14 | 렌더링 대상 문법 | ① Hibernate 6 HQL 확장 사용 ② JPQL 표준만 | **① 기본, ② 대안(확정)**. 단 Oracle 실측으로 다음을 수정: (a) null-safe 비교는 `is [not] distinct from`(H2 네이티브, MariaDB `<=>`, Oracle `decode`; 세 DB 일치) (b) boolean null-safe 부정은 `is distinct from true`. `is [not] true/false`·`coalesce(b,false)`는 OracleDialect에서 ORA-00932라 사용 금지 (c) 복합 식에 boolean 래퍼(`= false`, `IS FALSE`, `IS NULL`) 금지, 부정은 `NOT(...)`만(G14). ②는 null-mask를 캐시 키에 넣음 | 확정 |
 | D15 | 정렬 문법 (3.7) | ① 키마다 람다(`orderBy/thenBy`, 또는 `orderBy(k1,k2).direction(d1,d2)`) ② 정적 헬퍼 ③ 키 목록 반환 + `direction()` ④ **람다 하나 + `by` 빌더 인자** ⑤ `Comparator` ⑥ 문자열 | **④ 확정(2026-11-09 작성자 결정)**: `orderBy((o, by) -> by.desc(o.getPrice()).asc(o.getId()))`, 키 1개는 `by` 생략형 `orderBy(o -> key[, Direction])`. 람다 하나로 키와 방향이 붙어 순서 불일치가 생길 수 없고, 엔티티 키는 Java·Kotlin 모두 컴파일 오류(실측). 이전 확정안(키 목록 + `direction()`)은 키마다 람다를 반복해야 해서 폐기 | 확정 |
@@ -632,6 +632,8 @@ lambdaql은 현재 캐시가 없으므로, 호출할 때마다 클래스 파일�
 | D79 | 컬럼 쪽 정수 `/`의 결과 | ① Java/Kotlin처럼 정수 결과로 맞춤(렌더러가 `cast`·`floor` 등을 명시) ② DB를 따름 | **2026-12-01 작성자 결정: ②**(작성자 지시 "컬럼쪽 결과는 DB종속적임"). 컬럼이 들어간 `/`는 그대로 SQL에 쓰고 결과를 맞추지 않는다(MariaDB·MySQL `5/2 = 2.5`, H2·PostgreSQL·Oracle은 DB 규칙). 캡처 값끼리의 계산은 지금처럼 Java/Kotlin에서 한다. 매뉴얼의 "규칙은 아직 정해지지 않았다" 문장을 이 결정으로 바꿨다(Kotlin 3.4, Java 9장, 번역본 포함). KOTLIN.md의 "렌더러가 명시하거나 v0.1에서 거부" 메모는 이 결정으로 대체 | 확정 |
 | D80 | 정수 컬럼과 비교하는 소수 캡처 값(B8 개정) | ① 소수 리터럴 `2.5BD`(B8, 현행) ② 연산자에 맞춰 올림·내림한 정수를 바인딩 ③ 단순 절삭(2로 바인딩) ④ `cast(:p as …)`로 바인딩 | **2026-12-01 작성자 결정: ②**(작성자 지적 "바인드 파라미터를 쓰지 않고 리터럴 처리하면 매번 쿼리를 만들게 되어 로컬 캐시와 DB 쿼리 캐시에 영향", "DB와 결과만 같으면 됨"). ①은 값마다 HQL·SQL 문장이 달라 Hibernate 쿼리 계획 캐시와 DB 계획 캐시가 값 수만큼 늘어난다(미측정, 구조상). ③은 `cnt >= 2.5`가 `cnt >= 2`가 되어 행이 틀린다. ④는 H2 실측(Hibernate 7.4.13·6.6.53)에서 `cast(:p as BigDecimal)`이 소수 둘째 자리로 반올림되어 `2.995`에서 틀린 결과, `Double`은 큰 `BigDecimal`의 정밀도 손실 우려. 구현(`HqlRenderer.wholeNumberCompare`): 정수 컬럼과 캡처 값의 비교에서 값이 컬럼 타입의 정수가 아니면 `>`·`<=`는 내림, `>=`·`<`는 올림한 정수를 컬럼 타입으로 바인딩(HQL은 값과 무관하게 `e0.cnt >= :p1`). `=`는 `1=0`, `<>`는 `col is not null`(SQL 의미). 올림·내림한 값이 컬럼 타입 범위 밖이면 이미 정해진 조건(`1=0` 또는 `is not null`). 값이 앞에 오는 형태는 연산자를 뒤집어 처리. IN 목록은 정수가 아닌 요소를 빼고 나머지를 한 파라미터로, 모두 빠지면 IN은 `1=0`, NOT IN은 `is not null`. 람다에 적은 상수(`2.5`)는 값이 바뀌지 않으므로 리터럴 유지(D37). 컬럼 쪽이 산술 등 컬럼이 아닌 식이면 기존 소수 리터럴로 처리. 실측 H2: 연산자별·음수·범위 밖·NOT IN의 HQL·파라미터·행(`SqlMeaningTest.roundedForEveryOperator`) | 확정 |
 | D81 | Kotlin nullable 대상의 범위와 기본형 배열 리터럴 | ① `LQL-3008`(`IntRange.contains`)·`LQL-2013`(`NEWARRAY`)로 거부(현행) ② 번역 | **2026-12-03 작성자 결정: ②**(작성자 지시 "둘 다 구현", 검토 문답 후 "그대로 두고 구현 진행"). `it.customer?.grade in 1..5`는 Kotlin이 `x != null && IntRange(1, 5).contains(x)`로 컴파일한다. `contains`를 `from <= x and x <= to`로 바꾸고(`LongRange`도, 캡처한 범위는 `getFirst()`·`getLast()`를 실행할 때 읽음), Kotlin이 쓴 `x != null`은 그대로 `x is not null`로 둔다. `in`에서는 검사가 없어도 결과가 같지만, `!in`에서 부정되면 `x is null or …`가 되어 Kotlin의 `null !in 1..5 == true`와 같은 결과를 낸다(검사를 빼는 단순화는 하지 않음, 설계 2.3.7). 조인은 D54 규칙 그대로(`in`은 inner, `!in`은 left). 해석 검토: `?.`를 "연관이 없으면 통과"(`customer is null or …`)로 읽는 안은 Kotlin과 테이블 관점 모두와 달라 채택하지 않음. 그런 조건은 `it.customer == null || …`로 직접 쓴다. `it.customer!!.grade in 1..5`는 플랫폼 타입이라 원래 비교 두 개로 동작(inner join, NULL 행 없음). 기본형 배열: 디코더에 `NEWARRAY`와 `IASTORE`~`SASTORE`를 추가하고 `HostEvaluator`가 원소를 기본형으로 바꿔 채운다(`intArrayOf`, `longArrayOf`, `shortArrayOf`). 실측 H2: `ManualKotlinWhereTest.nullableRange`, `KotlinInListTest.arrays` | 확정 |
+| D82 | 엔티티끼리의 비교 | ① `LQL-3011`로 거부하고 id 비교를 안내(현행) ② 식별자 동등으로 번역(D12, R8의 v0.2 계획) | **2026-12-03 작성자 결정: ②**(작성자 질문 "엔티티끼리 비교를 자동으로 각 @Id 어노테이션으로 처리하도록 하면 안되는걸까?", 검토 후 "진행"). 엔티티끼리의 `==`, `!=`, `equals`, `Objects.equals`, Kotlin `==`(`areEqual`)를 HQL 엔티티 비교로 쓴다. 캡처한 엔티티는 엔티티 그대로 바인딩하고(`e0.customer = :p1`), 조인한 엔티티와 쿼리 엔티티 자체는 별칭으로 쓴다(`on e0.customer = e1`, `e0 = :p1`). Hibernate가 외래 키와 id를 비교하므로 조인이 생기지 않는다(다섯 DB, Hibernate 6·7 실측: `o1_0.customer_id=?`). 영속성 컨텍스트 안에서 PK가 같으면 같은 인스턴스이므로 Java `==`의 뜻과 맞고, 사용자가 재정의한 `equals`는 SQL로 옮길 수 없으므로 무시한다. NULL은 D48 그대로: 람다에 쓴 `null`은 `is null`, 캡처한 `null`은 NULL 바인딩(행 없음, `LQL-4045`), `!=`는 SQL 의미(외래 키가 NULL인 행 제외). id가 null인 미저장 엔티티는 Hibernate가 `TransientObjectException`을 던지므로(H2 실측) 바인딩 전에 `LQL-4048`로 거부한다(`EntityModel.hasNoId`, 프록시와 복합키는 검사하지 않음). 크기 비교는 `LQL-3011`(메시지 변경: 같음·다름 비교에만 쓸 수 있음). 복합키(`@EmbeddedId`, `@IdClass`) 엔티티의 비교는 Hibernate에 맡기며 미측정. 테스트 `EntityCompareTest`, `KotlinEntityCompareTest`, SQL 기록 `entity-captured`, `entity-not-equal`, `entity-join` | 확정, 구현됨 |
+| D83 | keyset 페이징 | ① 지원하지 않음, 사용자가 조건을 직접 작성(현행) ② 정렬 키에서 조건을 생성 | **2026-12-03 작성자 결정: ②**(작성자 지시 "after, before, afterKeys 도 추가", "쿼리상 offset을 써도 아무 문제 없지 않나? 쿼리가 허용하는건 우리도 허용함", "권장안으로 해줘. 최적화 가능하면 그걸 써도 됨"). `OrderedSelectQuery`에 `after(row)`, `before(row)`, `afterKeys(...)`, `beforeKeys(...)`, `ValueQuery`에 `afterKeys`, `beforeKeys`(`beforeKeys`는 `afterKeys`와 짝으로 추가). 정렬 키(실행 시점 방향 포함)와 동순위 id(S9, keyset이면 항상 추가)마다 "뒤에 옴"(`k > :v`, NULL이 뒤에 오면 `or k is null`)과 "같음"(`k = :v`, NULL이면 `k is null`)을 만들어 `after1 or (same1 and (after2 or ...))`로 잇는다(`or` 사슬, 행 값 비교는 방향·NULL·DB 지원 차이로 쓰지 않음). 최적화: 첫 키가 NULL이 될 수 없거나 NULL이 앞에 오고 값이 NULL이 아니면 `k1 >= :v1 and (k1 > :v1 or 나머지)`로 써서 첫 키 인덱스의 범위 읽기를 허용한다. 값은 바인드 파라미터(같은 값은 같은 이름). `before`는 모든 키를 뒤집어 조건을 만들고 SQL 순서도 뒤집어 읽은 뒤 결과를 Java에서 다시 뒤집는다. `offset`, `limit`은 그대로 허용(그 자리부터 셈). `first()`는 `before`에서 limit·offset이 없으면 원래 순서로 한 행. 행에서 키 읽기: 주 엔티티 경로만(getter, 없으면 필드), 함수·계산식·조인 엔티티 키와 닫힌 영속성 컨텍스트의 지연 연관은 `LQL-4051`. 오류: orderBy 없음 `LQL-4049`, 값 개수 `LQL-4050`, 파생 테이블·CTE 쿼리의 `before` `LQL-4052`. 다른 `where`에 최상위 `or`가 있으면 괄호. 다섯 DB, Hibernate 6·7 SQL 기록(`keyset-after`, `keyset-before`, `keyset-nulls`). 테스트 `KeysetPagingTest`(NULL·동일 값이 섞인 8가지 순서를 앞뒤로 끝까지 넘겨 한 번에 읽은 결과와 비교), `KotlinKeysetPagingTest`. 스프링 `Window`/`ScrollPosition` 연동은 이 생성기 위에 별도 결정 | 확정, 구현됨 |
 | D8 | 라이선스와 특허 | (A/A'일 때) LGPL 의존 허용 여부. ExTree `LICENSE`(2.1)와 `pom.xml:30-35`(3.0) 불일치. FluentJPA `pom.xml:31-34`는 LGPL-3.0만 선언해 `LICENSE`(AGPL-3.0 소스 / LGPL-3.0 바이너리)와 불일치. FluentJPA `README.md:1`의 'Patent Pending' 표기는 (B) clean-room이라도 특허 여부 확인 필요 | 법무 확인 | D1과 함께 |
 
 ### 2.6 바이트코드 읽기 계층: ASM, `java.lang.classfile`, Babylon Code Reflection
@@ -880,7 +882,7 @@ C# Expression Tree에 해당하는 기능이 OpenJDK **Project Babylon**의 **Co
    - JVM 수준 타입을 정규화합니다 **(변경, probe #13/#15 근거)**. int로 표현된 boolean, short/byte/char 상수가 대상입니다.
    - 그 밖의 엔티티 의존 호출은 `TranslationException`을 던집니다.
    - `nullSafe` 판정(D10): `Objects.equals(col,v)`, 상수 receiver `equals`(`"x".equals(col)`), `Boolean.TRUE/FALSE.equals(col)`, null·Boolean 상수와의 참조 `==`/`!=`, (v0.2) `Collection.contains`는 `nullSafe=true`. 엔티티 receiver `col.equals(v)`와 unboxing 비교는 `nullSafe=false`(SQL NULL 의미).
-   - 참조끼리 `==`/`!=`(IF_ACMPEQ/NE)는 D12에 따라 `Compare(EQ|NE, nullSafe=true)`로 정규화합니다(3.6 R2). 엔티티끼리 비교는 v0.2 전까지 `TranslationException`입니다.
+   - 참조끼리 `==`/`!=`(IF_ACMPEQ/NE)는 D12에 따라 `Compare(EQ|NE, nullSafe=true)`로 정규화합니다(3.6 R2). 엔티티끼리 비교는 식별자 동등입니다(D82).
    - guard(`&&`/`||`) 아래의 `/`, `%`, CAST 등 오류 유발 식은 D13에 따라 거부합니다.
 
 ### 3.4 바인드 파라미터
@@ -924,7 +926,7 @@ C# Expression Tree에 해당하는 기능이 OpenJDK **Project Babylon**의 **Co
 | R5 | `Objects.equals(a, b)`, `"x".equals(a)`, `Boolean.TRUE.equals(a)` | 값 동등 | null-safe (`is [not] distinct from`) | D10 ② |
 | R6 | `!`, `&&`, `\|\|` | `NOT`, `AND`, `OR` (구조 축약, 원자 1회 사용) | SQL 3값 논리. javac의 NOT 재배치는 결과에 영향 없음 | 2.3.7 |
 | R7 | 문자열 값 비교(R2, R4, R5) | DB의 값 비교 | 대소문자·끝 공백은 **DB collation**을 따름(MariaDB `_ci`는 무시). Oracle은 `''`를 NULL로 취급 | 2.7 G11 |
-| R8 | 엔티티끼리 `==`/`equals` | 식별자 동등(`o.customer = :c`) | null-safe | v0.2 |
+| R8 | 엔티티끼리 `==`/`equals` | 식별자 동등(`o.customer = :c`) | SQL 의미(D48) | D82에서 구현 |
 | R10 | **속성 접근은 getter 호출로 해석**: Java `o.getId()`, Kotlin `it.id`(바이트코드는 둘 다 `invokevirtual getId()`) → JPA Metamodel 속성 | `ColumnPath` | – | 2026-11-09 작성자 결정: GETFIELD 직접 대응과 별도 메타모델 생성은 하지 않음(IDE 오류, 관리 이중화) |
 | R11 | **Kotlin `==`/`!=`**: `Intrinsics.areEqual(a, b)` 호출(오버로드는 이름으로 매칭). non-null 기본형끼리(`Boolean` 둘 포함)는 `areEqual`이 아니라 분기라 R1·3.3 규칙을 따름 | null-safe 값 동등 `is [not] distinct from` | `=`/`<>` 축약은 양쪽이 **스키마상 non-null**(기본형 속성, `@Id`, `nullable=false`, Metamodel `isOptional()==false`)일 때만. **Kotlin non-null 참조 타입(`code: String`)은 근거가 아님**(Hibernate가 NULL을 그대로 넣음) | [`KOTLIN.md`](KOTLIN.md) 5절 |
 | R12 | **Kotlin nullable 기본형과 기본형 비교**(`it.id == 1L`, `id: Long?`): 컴파일러가 `dup; ifnonnull; pop; goto X` null 확인을 자동 삽입 | **자동 삽입된 null 확인은 무시**(D22) → `id = 1`, `!=`는 `id <> 1`. Java `o.getId() == 1L`(unboxing, R1)과 같은 SQL. nullable 캡처 우변(`it.id == q`, `q: Long?`)은 `areEqual`이라 R11(null-safe) | SQL 의미(NULL이면 UNKNOWN). NULL 행을 포함하려면 `it.id == null \|\| …`를 명시 | D22, 실측 `/tmp/lql-kt/explicit/E.kt` |
@@ -1032,7 +1034,7 @@ qb.from(Order.class).leftJoin(Customer.class, (o, c) -> o.getCustomer().getId() 
   4. 렌더러: 조건식 안의 연관 경로도 **LEFT JOIN**(R16).
 - **H2 검증으로 정정한 번역 3가지**: nullable `when` 주제를 가드 없이 `IN`으로 접기, nullable 쪽이 있는 `equals(ignoreCase=true)`를 `lower()=lower()`로 접기, `!!`·플랫폼 타입 경로를 inner join으로 렌더링 — 모두 행 결과가 달라져 수정했습니다.
 - **문서화하고 허용하는 차이**: `===`도 값 비교(R2·R17), `ignoreCase`의 Unicode 대소문자 접기(ſ, İ), NaN(G6).
-- **제약사항(KC1~KC21)**: `-Xsam-conversions=class`로 컴파일, `inline fun` 본문 안의 쿼리 람다, Kotlin `fun interface`에 콜러블 레퍼런스, 함수 타입 값을 SAM으로 변환, 값 `if`/`when`, boolean 식끼리 `==`, 람다 안에서 만든 컬렉션, `isBlank`, 사용자 non-inline 확장 함수, 캡처 변수 쓰기, 엔티티끼리 `==`, `@JvmField`·이름이 맹글링된 getter, 화이트리스트 밖 stdlib 함수 등. 각각 오류 메시지와 대안 문법을 [`KOTLIN.md`](KOTLIN.md) 4절에 정리했습니다.
+- **제약사항(KC1~KC21)**: `-Xsam-conversions=class`로 컴파일, `inline fun` 본문 안의 쿼리 람다, Kotlin `fun interface`에 콜러블 레퍼런스, 함수 타입 값을 SAM으로 변환, 값 `if`/`when`, boolean 식끼리 `==`, 람다 안에서 만든 컬렉션, `isBlank`, 사용자 non-inline 확장 함수, 캡처 변수 쓰기, `@JvmField`·이름이 맹글링된 getter, 화이트리스트 밖 stdlib 함수 등. 각각 오류 메시지와 대안 문법을 [`KOTLIN.md`](KOTLIN.md) 4절에 정리했습니다.
 - **마일스톤 반영**: M1~M7 각각에 Kotlin 작업과 완료 기준을 추가합니다([`KOTLIN.md`](KOTLIN.md) 7절). 공통 기반은 `query/src/test/kotlin` 테스트 소스, kotlinc 버전 매트릭스, main scope에 Kotlin 의존을 추가하지 않는 것입니다.
 
 ### 3.9 SARGable 렌더링 원칙 (기본 규칙) **(신규, 2026-11-10 작성자 결정)**
@@ -2085,7 +2087,7 @@ interface OrderRepository : JpaRepository<Order, Long>, LambdaQlExecutor<Order> 
 - 엔티티 쪽 함수(`trim`, `toUpperCase` → `Func`). 매핑 표 개념은 Jinq `SymbExToColumns.java:552-777`, FluentJPA `@Function`(`FJ/DSLInterpreter.java:877-1021`)
 - `JpqlFunction` 정적 함수 연결(8.1절의 매핑 오류를 먼저 정정)
 - 사용자 함수 등록 API(개념: Jinq `MetamodelUtil.java:150-157`, FluentJPA `spi/impl/SQLConfiguratorImpl.java:80-97`)
-- 정렬 S2: 함수 키(`lower` 등, where의 `Func`와 동시), 조인 키 메서드 레퍼런스(D18 ②/③), 조인용 `SortSpec`, Spring `Sort`/`Pageable` 연동 모듈, 메타모델 검증 문자열 경로, keyset 페이징 (S1은 M5.5)
+- 정렬 S2: 함수 키(`lower` 등, where의 `Func`와 동시), 조인 키 메서드 레퍼런스(D18 ②/③), 조인용 `SortSpec`, Spring `Sort`/`Pageable` 연동 모듈, 메타모델 검증 문자열 경로, keyset 페이징(D83에서 구현) (S1은 M5.5)
 - `groupBy` 람다, Update/Delete JPQL, join(`EntityRef` index 1)
 - ~~Kotlin 지원(v0.2)~~ → **v0.1로 이동(D17)**. 아래 항목은 v0.1 각 마일스톤에 배분 예정: R10~R12 구현, `Intrinsics.areEqual`·`Intrinsics.checkNotNull*` 처리, Kotlin `if` 식·`when`·스마트 캐스트 바이트코드 형태 조사, kotlinc로 만든 golden 바이트코드 코퍼스(G01~G41 대응)와 3값 property test. 실측 출발점 `/tmp/lql-kt/{Ent.java,K.kt}`(kotlinc 2.3.21 embeddable, Gradle 캐시)
 - 엔티티 참조 `==`를 id 비교로 바꾸기
@@ -2100,17 +2102,17 @@ D56에 따라 매뉴얼에서 뺀 항목이다. 각 항목의 거부 코드는 H
 **조건(`where`)**
 
 - 문자열 함수: `startsWith`, `endsWith`, `contains`는 D60에서, `lower`·`upper`·`trim`·`length`·`substring`·`locate`·`replace`·`concat` 번역은 D74에서 구현(2026-11-26). 남은 것: 대소문자 무시 경로 표(D24)와 규칙 3(시작 시 메타데이터로 경로 선택)
-- 엔티티끼리 비교(KC13), `takeIf`(`LQL-2021`). 문자열 연결은 D74에서 구현(2026-11-26). 값 삼항 연산자와 값 `if`·`when`은 D62에서 `case when`으로 구현(2026-11-24)
+- `takeIf`(`LQL-2021`). 엔티티끼리 비교(KC13)는 D82에서 구현(2026-12-03). 문자열 연결은 D74에서 구현(2026-11-26). 값 삼항 연산자와 값 `if`·`when`은 D62에서 `case when`으로 구현(2026-11-24)
 - 두 boolean 식의 비교(D25) `o.isActive() == (o.getStatus() > s)`: D62에서 `case when`으로 구현(2026-11-24)
 - 가드 아래 `/`, `%`, 캐스트 거부(D13, G10): 구현되지 않았다. 지금은 그대로 렌더링한다(`e0.qty <> 0 and (e0.price / e0.qty) > 2.0`)
 - 조건의 메서드 참조 `where(Order::isActive)`(Java), Kotlin 속성 참조(R23): `LQL-1009`. 정렬 키의 getter 참조만 동작한다
-- Kotlin 범위: `in a..b`는 `between`이 아니라 비교 두 개(`1 <= x and x < 6`)로 렌더링한다(D21의 `BETWEEN` 번역은 미구현). nullable 대상(`it.customer?.grade in 1..5`)과 `LocalDate`·`LocalDateTime` 범위는 `LQL-3008`, `BigDecimal` 범위는 미검증
+- Kotlin 범위: `in a..b`는 `between`이 아니라 비교 두 개(`1 <= x and x < 6`)로 렌더링한다(D21의 `BETWEEN` 번역은 미구현). 날짜·시간 범위는 D77, nullable 대상(`it.customer?.grade in 1..5`)은 D81에서 구현(2026-11-26, 12-03). `BigDecimal` 범위는 미검증
 - Kotlin `when (subject)`: `switch`로 컴파일되는 형태(Int 상수 2개 이상, String 상수 3개 이상)는 `LQL-2010`, enum 대상은 `LQL-2013`(IALOAD). D21의 `IN` 번역은 미구현
 - Kotlin 스코프 함수 `?.let`, `run`, `with`, `also`: `LQL-2013`(NOP). 직접 만든 `inline fun`은 동작한다
 
 **정렬과 페이징**
 
-- 집계 별칭 정렬(함수 키 `lower(name)`은 D74로 동작), 문자열 하나의 정렬 지정(`"price,desc_nulls_last"`, S11), `SortSpec`의 조인 형태(S6), 키셋 페이징
+- 집계 별칭 정렬(함수 키 `lower(name)`은 D74로 동작), 문자열 하나의 정렬 지정(`"price,desc_nulls_last"`, S11), `SortSpec`의 조인 형태(S6). 키셋 페이징은 D83에서 구현(2026-12-03)
 - Kotlin 속성 참조 `orderBy(Order::price)`(S13)
 - 컬렉션 fetch join + 페이징 거부(S9)
 - 정렬 람다의 반복문·지역 변수 거부, Kotlin `@field:Sortable` 표기: 미검증
@@ -2148,7 +2150,7 @@ D56에 따라 매뉴얼에서 뺀 항목이다. 각 항목의 거부 코드는 H
 | `o.getX().equals(p)`(엔티티 receiver) | 지원 | `Compare EQ`, SQL NULL 의미(D10) | #7 OK(트리) |
 | `Objects.equals(col, p)`, `"x".equals(col)`, `Boolean.TRUE.equals(col)`, null·Boolean 상수와의 참조 `==`/`!=`와 그 부정 | 지원 | nullSafe 2값 렌더링(`is [not] distinct from`, D14) | Java와 같은 결과(C5, C6, MariaDB `<=>` 실측) |
 | `Objects.equals(colA, colB)`와 그 부정 | 지원 | `is [not] distinct from` 또는 표준 2값 전개 | 단순 `=`/`<>` 템플릿은 틀림 |
-| 엔티티끼리 `==` (`o.getCustomer() == c`) | 미지원(v0.2) | 규칙은 식별자 동등(`o.customer = :c`) | 3.6 R2 |
+| 엔티티끼리 `==` (`o.getCustomer() == c`) | **지원**(D82) | 식별자 동등(`o.customer = :c`), 조인 없음 | 3.6 R2 |
 | null captured 값과 `p.equals(col)`, `col.equals(p)`, unboxing 비교, 순서 비교 | 거부 | 바인딩 시 예외 | Java도 NPE이거나 항상 false |
 | javac의 NOT 재작성 형태(드모르간, `!!`, `!(x>y)`, `!(n==null)`) | 지원 | 원자 그래프 + R1~R4. 형태와 무관하게 같은 3값 결과 | 2.3.7 |
 | boolean getter 단독, `!o.isActive()` | 지원 | `BoolTest` | #5, #6 OK |

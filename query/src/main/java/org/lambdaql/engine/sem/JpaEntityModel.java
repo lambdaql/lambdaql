@@ -79,6 +79,32 @@ public final class JpaEntityModel implements EntityModel {
 
     /** {@inheritDoc} */
     @Override
+    public boolean hasNoId(Object entity) {
+        // a proxy class is not in the metamodel, and a proxy always has an id
+        if (entity == null || !isEntity(entity.getClass())) return false;
+        EntityType<?> type = metamodel.entity(entity.getClass());
+        if (!type.hasSingleIdAttribute()) return false;
+        for (SingularAttribute<?, ?> a : type.getSingularAttributes()) {
+            if (!a.isId()) continue;
+            try {
+                java.lang.reflect.Member m = a.getJavaMember();
+                if (m instanceof java.lang.reflect.Field f) {
+                    f.setAccessible(true);
+                    return f.get(entity) == null;
+                }
+                if (m instanceof java.lang.reflect.Method method) {
+                    method.setAccessible(true);
+                    return method.invoke(entity) == null;
+                }
+            } catch (ReflectiveOperationException | RuntimeException e) {
+                return false;       // cannot read it: Hibernate decides
+            }
+        }
+        return false;
+    }
+
+    /** {@inheritDoc} */
+    @Override
     public boolean versioned(Class<?> entity) {
         return metamodel.entity(entity).hasVersionAttribute();
     }

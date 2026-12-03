@@ -396,6 +396,127 @@ assertEquals("select e0 from OrderLine e0 join e0.order j1 order by j1.price asc
 
 예제 코드: [`ManualKotlinSortTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinSortTest.kt)(`page`, `page-only`, `first-and-count`, `unique-key`).
 
+<a id="keyset-paging"></a>
+### keyset 페이징(`after`, `before`)
+
+<!-- region: KotlinKeysetPagingTest.kt#keyset-after -->
+```kotlin
+// the next page: the rows after the last row of the page before
+val next = qb.from(Order::class.java)
+    .orderBy { o -> asc(o.price) }
+    .after(page1.last())
+    .limit(3)
+assertEquals("select e0 from Order e0 where e0.price >= :p1 and (e0.price > :p1 or e0.id > :p2)"
+    + " order by e0.price asc, e0.id asc", next.toHql().hql())
+
+// the page before: the rows just before the first row of a page, still in the query order
+val previous = qb.from(Order::class.java)
+    .orderBy { o -> asc(o.price) }
+    .before(whole[6])
+    .limit(3)
+```
+
+**데이터베이스별 SQL**
+
+<!-- sql: keyset-after -->
+```sql
+-- H2, PostgreSQL, Oracle
+select …
+from orders o1_0
+where o1_0.price>=? and (o1_0.price>? or o1_0.id>?)
+order by o1_0.price,o1_0.id
+fetch first ? rows only
+
+-- MariaDB, MySQL
+select …
+from orders o1_0
+where o1_0.price>=? and (o1_0.price>? or o1_0.id>?)
+order by o1_0.price,o1_0.id
+limit ?
+```
+
+<!-- sql: keyset-before -->
+```sql
+-- H2, PostgreSQL, Oracle
+select …
+from orders o1_0
+where o1_0.price<=? and (o1_0.price<? or o1_0.id<?)
+order by o1_0.price desc,o1_0.id desc
+fetch first ? rows only
+
+-- MariaDB, MySQL
+select …
+from orders o1_0
+where o1_0.price<=? and (o1_0.price<? or o1_0.id<?)
+order by o1_0.price desc,o1_0.id desc
+limit ?
+```
+
+`after(row)`는 그 행 다음에 오는 행을, `before(row)`는 그 행 앞에 오는 행을 반환합니다. lambdaQL은 정렬 키 값을 행에서 읽어 조건을 만듭니다.
+
+- `offset`과 달리 앞의 행을 읽고 버리지 않으므로, 뒤 페이지도 앞 페이지와 비용이 같습니다.
+- 앞쪽에 행이 추가되거나 삭제되어도 다음 페이지의 행이 밀리지 않습니다.
+- 동순위 처리용 id([위 절](#tie-breaker-automatic-id))가 마지막 키로 들어가므로 모든 행의 자리가 하나로 정해집니다.
+- 첫 키가 NULL이 될 수 없으면 조건을 `e0.price >= :p1 and (...)`로 시작합니다. 데이터베이스는 첫 키의 인덱스를 범위로 읽을 수 있습니다.
+- `limit`과 `offset`은 그 자리부터 적용됩니다. `before`는 SQL에서 순서를 뒤집어 읽고, 결과는 원래 쿼리 순서로 돌려줍니다.
+
+**값으로 자리 지정.** 요청 파라미터처럼 행 대신 값을 받을 때와 `select` 결과에는 `afterKeys`와 `beforeKeys`를 씁니다.
+정렬 키마다 값을 하나씩 순서대로 넘기고, lambdaQL이 id를 추가했다면 id를 마지막에 넘깁니다.
+
+<!-- region: KotlinKeysetPagingTest.kt#keyset-keys -->
+```kotlin
+// the place given by values: one value per sort key, and the id last
+val next = qb.from(Order::class.java)
+    .orderBy { o -> desc(o.price) }
+    .afterKeys(price, id)
+    .limit(3)
+
+// selected values have no row to read, so the place is given by values
+val views = qb.from(Order::class.java)
+    .orderBy { o -> desc(o.price) }
+    .select { OrderView(it.id, it.price) }
+    .afterKeys(price, id)
+    .limit(3)
+assertEquals("select e0.id, e0.price from Order e0 where e0.price <= :p1 and (e0.price < :p1 or e0.id > :p2)"
+    + " order by e0.price desc, e0.id asc", views.toHql().hql())
+```
+
+**NULL 키.** NULL도 순서의 한 자리입니다. `asc`에서는 NULL이 먼저 오므로 NULL 다음에는 모든 값이 옵니다.
+
+<!-- sql: keyset-nulls -->
+```sql
+-- H2
+select …
+from orders o1_0
+where o1_0.description is not null or (o1_0.description is null and (o1_0.price<? or (o1_0.price=? and o1_0.id>?)))
+order by o1_0.description,o1_0.price desc,o1_0.id
+fetch first ? rows only
+
+-- MariaDB, MySQL
+select …
+from orders o1_0
+where o1_0.description is not null or (o1_0.description is null and (o1_0.price<? or (o1_0.price=? and o1_0.id>?)))
+order by o1_0.description,o1_0.price desc,o1_0.id
+limit ?
+
+-- PostgreSQL, Oracle
+select …
+from orders o1_0
+where o1_0.description is not null or (o1_0.description is null and (o1_0.price<? or (o1_0.price=? and o1_0.id>?)))
+order by o1_0.description asc nulls first,o1_0.price desc,o1_0.id
+fetch first ? rows only
+```
+
+오류가 되는 경우:
+
+- `orderBy`가 없으면 `IllegalStateException`입니다(`LQL-4049`).
+- 값의 개수가 정렬 키 개수와 다르면 `IllegalArgumentException`입니다(`LQL-4050`).
+- 행에서 읽을 수 있는 키는 주 엔티티의 경로뿐입니다. 함수나 계산식 키, 조인한 엔티티의 키는 `afterKeys`, `beforeKeys`로 값을 넘깁니다(`LQL-4051`).
+  지연 로딩 연관을 거치는 키(`o.customer?.name`)도 영속성 컨텍스트가 닫힌 뒤에는 읽을 수 없습니다(`LQL-4051`).
+- 파생 테이블이나 CTE의 쿼리에서는 `before`와 `beforeKeys`를 쓸 수 없습니다(`LQL-4052`). `after`와 `afterKeys`는 쓸 수 있습니다.
+
+예제 코드: [`KotlinKeysetPagingTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinKeysetPagingTest.kt)(`keyset-after`, `keyset-keys`).
+
 <a id="49-strings-and-special-values"></a>
 ## 4.9 문자열과 특수 값
 

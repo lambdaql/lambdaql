@@ -1,6 +1,9 @@
 <a id="1-overview"></a>
 # 1. 概述
 
+> [!IMPORTANT]
+> 本页比韩文手册旧。最新规则请参见[韩文页面](../ko/01-overview.md)。
+
 [手册首页](README.md) | 路线：[Java](java/README.md) | [Kotlin](kotlin/README.md) | 下一章：2. 入门（[Java](java/02-getting-started.md) | [Kotlin](kotlin/02-getting-started.md)）
 
 本页适用于两种语言。代码分别展示在 **Java** 和 **Kotlin** 两个小节中。
@@ -84,7 +87,6 @@ Lambda 表达式看起来像普通的 Java 或 Kotlin 代码。
 | 熟悉的语法 | 使用已经熟悉的 `==`、`&&`、`\|\|`、`!`、getter 或属性，以及方法调用。 |
 | 安全的值 | 捕获的值和计算出的值始终成为绑定参数。只有编译进代码的常量才写入查询文本（单引号会被转义）。 |
 | 分析并转换 Lambda 表达式 | 不执行 Lambda 表达式部分，而是进行分析。不创建实体对象，也不调用 getter，因此能生成直观的查询语句。 |
-| 分析失败即错误 | lambdaQL 无法把 Lambda 表达式分析为查询时，会抛出带错误码的异常。 |
 
 <a id="how-it-works-5-steps"></a>
 ## 工作原理（5 个步骤）
@@ -251,9 +253,9 @@ lambdaQL 无法把 Lambda 表达式分析为查询时，会抛出带有类似 `[
 | 写法 | Java | Kotlin |
 |---|---|---|
 | 由条件选择的值 | `o.getStatus() == (flag ? 1 : 2)` | `it.status == if (flag) 1 else 2` |
-| Lambda 表达式内部的循环或局部变量 | 是，会被拒绝 | 是，会被拒绝 |
+| Lambda 表达式内部的循环或局部变量 | 会被拒绝 | 会被拒绝 |
 | 不是 Lambda 表达式 | 匿名类 | `object : ...` 表达式，或 Kotlin 函数类型的值（`val f: (Order) -> Boolean`） |
-| 在 SQL 中没有意义的方法调用 | 是，会被拒绝 | 是，会被拒绝（包括自定义的非 inline 扩展函数） |
+| 在 SQL 中没有意义的方法调用 | 会被拒绝 | 会被拒绝（包括自定义的非 inline 扩展函数） |
 
 示例代码：[`ManualSharedTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/ManualSharedTest.java)（`one-lambda-per-clause`、`agg`）、[`ManualKotlinSharedTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinSharedTest.kt)（`one-lambda-per-clause`、`agg`）。
 
