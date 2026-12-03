@@ -98,9 +98,24 @@ val views = qb.from(Order::class.java)
     .toList()
 ```
 
-The examples below are in Kotlin only. The Java examples are in each chapter of the [Java track](docs/manual/en/java/README.md).
-
 ### Join, update, delete and insert
+
+#### Java
+
+```java
+// join: an entity compared with an entity is compared by the id
+List<Order> kimOrders = qb.from(Order.class)
+        .join(Customer.class, (o, c) -> o.getCustomer() == c)
+        .where((o, c) -> c.getName().equals("Kim"))
+        .toList();
+
+// update, delete, insert
+int changed = qb.update(Order.class).set(o -> o.setStatus((short) 2)).where(o -> o.getStatus() == 1).execute();
+int deleted = qb.delete(Order.class).where(o -> o.getStatus() == 3).execute();
+int inserted = qb.insert(Customer.class).values(c -> { c.setId(3); c.setName("Park"); }).execute();
+```
+
+#### Kotlin
 
 ```kotlin
 // join: an entity compared with an entity is compared by the id
@@ -115,7 +130,123 @@ val deleted = qb.delete(Order::class.java).where { it.status.toInt() == 3 }.exec
 val inserted = qb.insert(Customer::class.java).values { it.id = 3; it.name = "Park" }.execute()
 ```
 
+### Subquery
+
+#### Java
+
+```java
+// orders without items: a subquery written with sub.from(...)
+List<Order> noItems = qb.from(Order.class)
+        .where((o, sub) -> !sub.from(Item.class).where(i -> i.getOrder() == o).exists())
+        .toList();
+```
+
+#### Kotlin
+
+```kotlin
+// orders without items: a subquery written with sub.from(...)
+val noItems = qb.from(Order::class.java)
+    .where { o, sub -> !sub.from(Item::class.java).where { i -> i.order == o }.exists() }
+    .toList()
+```
+
+### Group by and CTE
+
+#### Java
+
+```java
+// group by, then a CTE (with) that the outer query reads like a table
+ValueQuery<Stat> totals = qb.from(Order.class)
+        .where(o -> o.getCustomer() != null)
+        .groupBy(o -> o.getCustomer().getId())
+        .select(o -> new Stat(o.getCustomer().getId(), Agg.count(), Agg.sum(o.getPrice())));
+List<Stat> regulars = qb.from(qb.with(totals)).where(r -> r.cnt() >= 2).toList();
+```
+
+#### Kotlin
+
+```kotlin
+// group by, then a CTE (with) that the outer query reads like a table
+val totals = qb.from(Order::class.java)
+    .where { it.customer != null }
+    .groupBy { it.customer?.id }
+    .select { CustomerTotal(it.customer?.id, Agg.count(), Agg.sum(it.price)) }
+val regulars = qb.from(qb.with(totals)).where { r -> r.cnt >= 2 }.toList()
+```
+
+### Upsert
+
+#### Java
+
+```java
+// upsert: insert the row, or update the row with the same @Id
+int saved = qb.upsert(Archive.class).values(a -> { a.setId(200L); a.setPrice(3.0); }).execute();
+```
+
+#### Kotlin
+
+```kotlin
+// upsert: insert the row, or update the row with the same @Id
+val saved = qb.upsert(Archive::class.java).values { it.id = 200L; it.price = 3.0 }.execute()
+```
+
+### Keyset paging
+
+#### Java
+
+```java
+// keyset paging: the next page starts after the last row of the page before
+List<Order> nextPage = qb.from(Order.class).orderBy(o -> asc(o.getPrice())).after(page1.getLast()).limit(20).toList();
+```
+
+#### Kotlin
+
+```kotlin
+// keyset paging: the next page starts after the last row of the page before
+val nextPage = qb.from(Order::class.java).orderBy { o -> asc(o.price) }.after(page1.last()).limit(20).toList()
+```
+
+### Procedures and database functions
+
+#### Java
+
+```java
+// a stored procedure declared as a method of an interface with @SqlProcedure
+Double calculated = qb.call(OrderProcs.class, p -> p.calc(customerId, rate)).execute();
+```
+
+#### Kotlin
+
+```kotlin
+// a stored procedure declared as a method of an interface with @SqlProcedure
+val calculated: Double? = qb.call(OrderProcs::class.java) { it.calc(customerId, rate) }.execute()
+```
+
+#### Java
+
+```java
+// a database function declared with @SqlFunction, used in a condition
+List<Order> discounted = qb.from(Order.class).where(o -> OrderFns.discount(o.getPrice()) > 100).toList();
+```
+
+#### Kotlin
+
+```kotlin
+// a database function declared with @SqlFunction, used in a condition
+val discounted = qb.from(Order::class.java).where { OrderFns.discount(it.price)!! > 100 }.toList()
+```
+
 ### Spring Data JPA
+
+#### Java
+
+```java
+// interface MemberRepository extends JpaRepository<Member, Long>, LambdaQlExecutor<Member>
+List<Member> active = repository.findAll(m -> m.isActive());
+Page<Member> page = repository.findAll(m -> m.isActive(), PageRequest.of(0, 20, Sort.by("name")));
+```
+
+#### Kotlin
 
 ```kotlin
 // interface KtMemberRepository : JpaRepository<Member, Long>, LambdaQlExecutor<Member>

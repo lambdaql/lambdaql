@@ -190,6 +190,12 @@ class ManualKotlinFunctionTest {
         assertEquals("select e0 from Order e0 where function('SQ_FN_DISCOUNT' as Double, e0.price) > 100.0", q.toHql().hql())
         // @end
         assertEquals(ids(orders.filter { it.price * 0.9 > 100 }), ids(q.toList()))
+
+        // @start region="usage-function"
+        // a database function declared with @SqlFunction, used in a condition
+        val discounted = qb.from(Order::class.java).where { OrderFns.discount(it.price)!! > 100 }.toList()
+        // @end
+        assertEquals(ids(q.toList()), ids(discounted))
     }
 
     @Test

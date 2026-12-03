@@ -318,6 +318,9 @@ export LQL_DB_PASSWORD="$(docker inspect lql-oracle --format '{{range .Config.En
 | Kotlin nullable 대상의 범위(`it.customer?.grade in 1..5`, Kotlin의 null 검사 포함), 람다 안의 기본형 배열(`intArrayOf` 등) | 2026-12-03 구현 | 예(`ManualKotlinWhereTest`, `KotlinInListTest`) | D81 |
 | 엔티티끼리의 비교(`o.getCustomer() == c`, `equals`, Kotlin `==`)를 식별자 동등으로 번역(조인 없음), 미저장 엔티티는 `LQL-4048` | 2026-12-03 구현 | 예(`EntityCompareTest`, `KotlinEntityCompareTest`) | D82 |
 | keyset 페이징(`after`, `before`, `afterKeys`, `beforeKeys`): 정렬 키와 동순위 id로 `or` 사슬 조건 생성, 첫 키 범위 최적화, NULL 자리 반영 | 2026-12-03 구현 | 예(`KeysetPagingTest`, `KotlinKeysetPagingTest`) | D83 |
+| Spring `findSlice`(count 없는 `Slice`), `findScroll`(offset·keyset `Window`) | 2026-12-03 구현 | 예(`ExecutorTest`, `ManualKotlinRepositoryTest`) | D84 |
+| 코어 `toStream()`, Spring `findStream`, `findBy`(`FetchableFluentQuery`), `findScroll` 오버로드와 조건 없는 형태 | 2026-12-03 구현 | 예(`StreamQueryTest`, `ExecutorTest`, `ManualKotlinRepositoryTest`) | D85 |
+| `readOnly()`, `fetchSize(n)`, `hint(name, value)`, `QueryBuilder.warmUp()`, Spring Boot 시작 예열(`lambdaql.warm-up.enabled`) | 2026-12-03 구현 | 예(`QueryHintsTest`, `KotlinQueryHintsTest`, `WarmUpDisabledTest`) | D86 |
 | 분석 캐시(EntityManagerFactory별 공유) | 구현됨 | – | D47 |
 | Spring Data JPA 모듈(`LambdaQlExecutor<T>`, `Sort`, `Pageable`, DML 단축 메서드, 자동 구성) | 구현됨, 다섯 DB·Spring Boot 3.5.16·4.1.2 테스트. DML에는 호출자 트랜잭션 필요 | 예(`spring-data-jpa/src/test/kotlin`, 2026-11-23) | D34, D39, M12 |
 

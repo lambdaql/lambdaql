@@ -11,10 +11,16 @@ import org.lambdaql.query.UpdateQuery;
 import org.lambdaql.query.UpsertQuery;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.repository.query.FluentQuery;
+import org.springframework.data.domain.ScrollPosition;
+import org.springframework.data.domain.Slice;
+import org.springframework.data.domain.Window;
 import org.springframework.data.domain.Sort;
 
 import java.util.Collection;
 import java.util.List;
+import java.util.function.Function;
+import java.util.stream.Stream;
 import java.util.Optional;
 import java.util.SequencedSet;
 
@@ -115,6 +121,233 @@ public interface LambdaQlExecutor<T> {
      * @throws UnsupportedOperationException if an order uses {@code ignoreCase}
      */
     Page<T> findAll(Where<T> where, Pageable pageable);
+
+    /**
+     * Returns one slice of the rows that match: a page without the total. One more row than the page size is read to
+     * know if there is a next slice, so no {@code count} query runs. When the keys do not contain the id, the id is added
+     * as the last key, so rows do not move between slices (S9).
+     *
+     * <p>Example (from the test <a href="https://github.com/lambdaql/lambdaql/blob/main/spring-data-jpa/src/test/java/org/lambdaql/spring/ExecutorTest.java">ExecutorTest</a>):
+     * {@snippet class="org.lambdaql.spring.ExecutorTest" region="slice"}
+     *
+     * @param where    the condition
+     * @param pageable the page number, size and sort; {@code Pageable.unpaged()} gives all rows
+     * @return the slice; {@code hasNext()} tells if another slice follows
+     * @throws IllegalArgumentException      if the offset is larger than {@code Integer.MAX_VALUE}
+     * @throws UnsupportedOperationException if an order uses {@code ignoreCase}
+     */
+    Slice<T> findSlice(Where<T> where, Pageable pageable);
+
+    /**
+     * Returns a window of the rows that match, from a scroll position (ROADMAP D84).
+     * <ul>
+     *   <li>{@code ScrollPosition.offset()}: rows from an offset. {@code window.positionAt(i)} gives the offset of the
+     *       row, and scrolling from it continues after that row.</li>
+     *   <li>{@code ScrollPosition.keyset()}: keyset paging (D83). The keys of a position are the sort properties and the
+     *       id with the values of a row; scrolling continues after that row ({@code forward}) or before it
+     *       ({@code backward}). The rows of a backward window are still in the sort order.</li>
+     * </ul>
+     * One more row than {@code limit} is read to know if there are more rows in the scroll direction
+     * ({@code window.hasNext()}). Without a sort, a keyset scroll sorts by the id.
+     *
+     * <p>Example (from the test <a href="https://github.com/lambdaql/lambdaql/blob/main/spring-data-jpa/src/test/java/org/lambdaql/spring/ExecutorTest.java">ExecutorTest</a>):
+     * {@snippet class="org.lambdaql.spring.ExecutorTest" region="scroll"}
+     *
+     * @param where    the condition
+     * @param sort     the sort; may be {@code Sort.unsorted()}
+     * @param limit    the most rows in the window (1 or more)
+     * @param position the position to scroll from, for example {@code ScrollPosition.keyset()} for the start
+     * @return the window
+     * @throws IllegalArgumentException      if {@code limit} is less than 1, the offset is too large, or a keyset
+     *                                       position has no value for a sort property ({@code LQL-4053}); through a
+     *                                       repository, Spring turns it into {@code InvalidDataAccessApiUsageException}
+     * @throws UnsupportedOperationException if an order uses {@code ignoreCase}
+     */
+    Window<T> findScroll(Where<T> where, Sort sort, int limit, ScrollPosition position);
+
+    /**
+     * Returns a window of all rows that match from a scroll position, without a sort (ROADMAP D84). A keyset scroll
+     * sorts by the id; an offset scroll has no order by (D73). See
+     * {@link #findScroll(Where, Sort, int, ScrollPosition)}.
+     *
+     * <p>Example (from the test <a href="https://github.com/lambdaql/lambdaql/blob/main/spring-data-jpa/src/test/java/org/lambdaql/spring/ExecutorTest.java">ExecutorTest</a>):
+     * {@snippet class="org.lambdaql.spring.ExecutorTest" region="scroll-overloads"}
+     *
+     * @param where    the condition
+     * @param position the position to scroll from
+     * @return the window with every row after (or before) the position
+     */
+    Window<T> findScroll(Where<T> where, ScrollPosition position);
+
+    /**
+     * Returns a window of at most {@code limit} rows from a scroll position, without a sort (ROADMAP D84). A keyset
+     * scroll sorts by the id; an offset scroll has no order by (D73). See
+     * {@link #findScroll(Where, Sort, int, ScrollPosition)}.
+     *
+     * <p>Example (from the test <a href="https://github.com/lambdaql/lambdaql/blob/main/spring-data-jpa/src/test/java/org/lambdaql/spring/ExecutorTest.java">ExecutorTest</a>):
+     * {@snippet class="org.lambdaql.spring.ExecutorTest" region="scroll-overloads"}
+     *
+     * @param where    the condition
+     * @param limit    the most rows in the window (1 or more)
+     * @param position the position to scroll from
+     * @return the window
+     * @throws IllegalArgumentException if {@code limit} is less than 1
+     */
+    Window<T> findScroll(Where<T> where, int limit, ScrollPosition position);
+
+    /**
+     * Returns a window of all rows that match from a scroll position, in the order of a Spring {@link Sort}
+     * (ROADMAP D84). See {@link #findScroll(Where, Sort, int, ScrollPosition)}.
+     *
+     * <p>Example (from the test <a href="https://github.com/lambdaql/lambdaql/blob/main/spring-data-jpa/src/test/java/org/lambdaql/spring/ExecutorTest.java">ExecutorTest</a>):
+     * {@snippet class="org.lambdaql.spring.ExecutorTest" region="scroll-overloads"}
+     *
+     * @param where    the condition
+     * @param sort     the sort; may be {@code Sort.unsorted()}
+     * @param position the position to scroll from
+     * @return the window with every row after (or before) the position
+     * @throws UnsupportedOperationException if an order uses {@code ignoreCase}
+     */
+    Window<T> findScroll(Where<T> where, Sort sort, ScrollPosition position);
+
+    /**
+     * Returns the rows that match as a stream that reads them from the database while it is used (ROADMAP D85).
+     * Call it inside a transaction and close the stream after use (try-with-resources), as with the {@code Stream}
+     * methods of Spring Data JPA. The order is not fixed; give a sort to fix it.
+     *
+     * <p>Example (from the test <a href="https://github.com/lambdaql/lambdaql/blob/main/spring-data-jpa/src/test/java/org/lambdaql/spring/ExecutorTest.java">ExecutorTest</a>):
+     * {@snippet class="org.lambdaql.spring.ExecutorTest" region="find-stream"}
+     *
+     * @param where the condition
+     * @return the rows; close it after use
+     */
+    Stream<T> findStream(Where<T> where);
+
+    /**
+     * Returns the rows that match in the order of a Spring {@link Sort} as a stream (ROADMAP D85). See
+     * {@link #findStream(Where)}.
+     *
+     * <p>Example (from the test <a href="https://github.com/lambdaql/lambdaql/blob/main/spring-data-jpa/src/test/java/org/lambdaql/spring/ExecutorTest.java">ExecutorTest</a>):
+     * {@snippet class="org.lambdaql.spring.ExecutorTest" region="find-stream"}
+     *
+     * @param where the condition
+     * @param sort  the sort; may be {@code Sort.unsorted()}
+     * @return the rows in order; close it after use
+     * @throws UnsupportedOperationException if an order uses {@code ignoreCase}
+     */
+    Stream<T> findStream(Where<T> where, Sort sort);
+
+    /**
+     * Runs the rows that match through Spring Data's {@link FluentQuery.FetchableFluentQuery}, the same form as
+     * {@code JpaSpecificationExecutor.findBy} (ROADMAP D85): {@code sortBy} and {@code limit}, then one of
+     * {@code all}, {@code first}, {@code firstValue}, {@code one}, {@code oneValue}, {@code page}, {@code slice},
+     * {@code scroll}, {@code stream}, {@code count} and {@code exists}. {@code sortBy} adds to the sort as in Spring
+     * Data; {@code page} and {@code slice} use the sort of the query, then the sort of the {@code Pageable}.
+     * {@code as} and {@code project} are not supported ({@code LQL-4054}): select values with {@code query()}.
+     *
+     * <p>Example (from the test <a href="https://github.com/lambdaql/lambdaql/blob/main/spring-data-jpa/src/test/java/org/lambdaql/spring/ExecutorTest.java">ExecutorTest</a>):
+     * {@snippet class="org.lambdaql.spring.ExecutorTest" region="find-by"}
+     *
+     * @param where the condition
+     * @param query the work with the fluent query, for example {@code q -> q.sortBy(sort).limit(10).all()}
+     * @param <R>   the result type
+     * @return the result of {@code query}
+     */
+    <R> R findBy(Where<T> where, Function<? super FluentQuery.FetchableFluentQuery<T>, R> query);
+
+    // ------------------------------------------------------------------ without a condition (all rows)
+
+    /**
+     * Returns one slice of all rows. See {@link #findSlice(Where, Pageable)}.
+     *
+     * <p>Example (from the test <a href="https://github.com/lambdaql/lambdaql/blob/main/spring-data-jpa/src/test/java/org/lambdaql/spring/ExecutorTest.java">ExecutorTest</a>):
+     * {@snippet class="org.lambdaql.spring.ExecutorTest" region="no-condition"}
+     *
+     * @param pageable the page number, size and sort; {@code Pageable.unpaged()} gives all rows
+     * @return the slice
+     * @throws IllegalArgumentException      if the offset is larger than {@code Integer.MAX_VALUE}
+     * @throws UnsupportedOperationException if an order uses {@code ignoreCase}
+     */
+    Slice<T> findSlice(Pageable pageable);
+
+    /**
+     * Returns a window of all rows from a scroll position, without a sort. See
+     * {@link #findScroll(Where, ScrollPosition)}.
+     *
+     * <p>Example (from the test <a href="https://github.com/lambdaql/lambdaql/blob/main/spring-data-jpa/src/test/java/org/lambdaql/spring/ExecutorTest.java">ExecutorTest</a>):
+     * {@snippet class="org.lambdaql.spring.ExecutorTest" region="no-condition"}
+     *
+     * @param position the position to scroll from
+     * @return the window
+     */
+    Window<T> findScroll(ScrollPosition position);
+
+    /**
+     * Returns a window of at most {@code limit} rows from a scroll position, without a sort. See
+     * {@link #findScroll(Where, int, ScrollPosition)}.
+     *
+     * @param limit    the most rows in the window (1 or more)
+     * @param position the position to scroll from
+     * @return the window
+     * @throws IllegalArgumentException if {@code limit} is less than 1
+     */
+    Window<T> findScroll(int limit, ScrollPosition position);
+
+    /**
+     * Returns a window of all rows from a scroll position, in the order of a Spring {@link Sort}. See
+     * {@link #findScroll(Where, Sort, ScrollPosition)}.
+     *
+     * @param sort     the sort; may be {@code Sort.unsorted()}
+     * @param position the position to scroll from
+     * @return the window
+     * @throws UnsupportedOperationException if an order uses {@code ignoreCase}
+     */
+    Window<T> findScroll(Sort sort, ScrollPosition position);
+
+    /**
+     * Returns a window of at most {@code limit} rows from a scroll position, in the order of a Spring {@link Sort}.
+     * See {@link #findScroll(Where, Sort, int, ScrollPosition)}.
+     *
+     * @param sort     the sort; may be {@code Sort.unsorted()}
+     * @param limit    the most rows in the window (1 or more)
+     * @param position the position to scroll from
+     * @return the window
+     * @throws IllegalArgumentException      if {@code limit} is less than 1
+     * @throws UnsupportedOperationException if an order uses {@code ignoreCase}
+     */
+    Window<T> findScroll(Sort sort, int limit, ScrollPosition position);
+
+    /**
+     * Returns all rows as a stream. See {@link #findStream(Where)}.
+     *
+     * <p>Example (from the test <a href="https://github.com/lambdaql/lambdaql/blob/main/spring-data-jpa/src/test/java/org/lambdaql/spring/ExecutorTest.java">ExecutorTest</a>):
+     * {@snippet class="org.lambdaql.spring.ExecutorTest" region="no-condition"}
+     *
+     * @return the rows; close it after use
+     */
+    Stream<T> findStream();
+
+    /**
+     * Returns all rows in the order of a Spring {@link Sort} as a stream. See {@link #findStream(Where)}.
+     *
+     * @param sort the sort; may be {@code Sort.unsorted()}
+     * @return the rows in order; close it after use
+     * @throws UnsupportedOperationException if an order uses {@code ignoreCase}
+     */
+    Stream<T> findStream(Sort sort);
+
+    /**
+     * Runs all rows through Spring Data's {@link FluentQuery.FetchableFluentQuery}. See
+     * {@link #findBy(Where, Function)}.
+     *
+     * <p>Example (from the test <a href="https://github.com/lambdaql/lambdaql/blob/main/spring-data-jpa/src/test/java/org/lambdaql/spring/ExecutorTest.java">ExecutorTest</a>):
+     * {@snippet class="org.lambdaql.spring.ExecutorTest" region="no-condition"}
+     *
+     * @param query the work with the fluent query, for example {@code q -> q.sortBy(sort).first()}
+     * @param <R>   the result type
+     * @return the result of {@code query}
+     */
+    <R> R findBy(Function<? super FluentQuery.FetchableFluentQuery<T>, R> query);
 
     /**
      * Returns all rows that match as a set ({@code LinkedHashSet}). Like {@link #findAll(Where)}, the order is not fixed;

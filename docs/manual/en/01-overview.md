@@ -156,6 +156,63 @@ val deleted = qb.delete(Order::class.java).where { it.status.toInt() == 3 }.exec
 val inserted = qb.insert(Customer::class.java).values { it.id = 3; it.name = "Park" }.execute()
 ```
 
+<a id="usage-subquery"></a>
+### Subquery
+
+<!-- region: ManualKotlinSubqueryTest.kt#usage-subquery -->
+```kotlin
+// orders without items: a subquery written with sub.from(...)
+val noItems = qb.from(Order::class.java)
+    .where { o, sub -> !sub.from(Item::class.java).where { i -> i.order == o }.exists() }
+    .toList()
+```
+
+<a id="usage-cte"></a>
+### Group by and CTE
+
+<!-- region: ManualKotlinSelectTest.kt#usage-cte -->
+```kotlin
+// group by, then a CTE (with) that the outer query reads like a table
+val totals = qb.from(Order::class.java)
+    .where { it.customer != null }
+    .groupBy { it.customer?.id }
+    .select { CustomerTotal(it.customer?.id, Agg.count(), Agg.sum(it.price)) }
+val regulars = qb.from(qb.with(totals)).where { r -> r.cnt >= 2 }.toList()
+```
+
+<a id="usage-upsert"></a>
+### Upsert
+
+<!-- region: ManualKotlinDmlTest.kt#usage-upsert -->
+```kotlin
+// upsert: insert the row, or update the row with the same @Id
+val saved = qb.upsert(Archive::class.java).values { it.id = 200L; it.price = 3.0 }.execute()
+```
+
+<a id="usage-keyset"></a>
+### Keyset paging
+
+<!-- region: KotlinKeysetPagingTest.kt#usage-keyset -->
+```kotlin
+// keyset paging: the next page starts after the last row of the page before
+val nextPage = qb.from(Order::class.java).orderBy { o -> asc(o.price) }.after(page1.last()).limit(20).toList()
+```
+
+<a id="usage-procedure"></a>
+### Procedures and database functions
+
+<!-- region: ManualKotlinProcedureTest.kt#usage-procedure -->
+```kotlin
+// a stored procedure declared as a method of an interface with @SqlProcedure
+val calculated: Double? = qb.call(OrderProcs::class.java) { it.calc(customerId, rate) }.execute()
+```
+
+<!-- region: ManualKotlinFunctionTest.kt#usage-function -->
+```kotlin
+// a database function declared with @SqlFunction, used in a condition
+val discounted = qb.from(Order::class.java).where { OrderFns.discount(it.price)!! > 100 }.toList()
+```
+
 <a id="usage-spring"></a>
 ### Spring Data JPA
 
@@ -166,7 +223,7 @@ val active: List<Member> = repository.findAll { it.isActive }
 val page: Page<Member> = repository.findAll({ it.isActive }, PageRequest.of(0, 20, Sort.by("name")))
 ```
 
-Example code: [`ManualSharedTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/ManualSharedTest.java) (`usage-select`), [`ManualKotlinSharedTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinSharedTest.kt) (`usage-select`, `usage`), [`ManualKotlinRepositoryTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/spring-data-jpa/src/test/kotlin/org/lambdaql/spring/ManualKotlinRepositoryTest.kt) (`usage-spring`).
+Example code: [`ManualSharedTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/ManualSharedTest.java) (`usage-select`), [`ManualKotlinSharedTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinSharedTest.kt) (`usage-select`, `usage`), [`ManualKotlinRepositoryTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/spring-data-jpa/src/test/kotlin/org/lambdaql/spring/ManualKotlinRepositoryTest.kt) (`usage-spring`), [`ManualKotlinSubqueryTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinSubqueryTest.kt) (`usage-subquery`), [`ManualKotlinSelectTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinSelectTest.kt) (`usage-cte`), [`ManualKotlinDmlTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinDmlTest.kt) (`usage-upsert`), [`KotlinKeysetPagingTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinKeysetPagingTest.kt) (`usage-keyset`), [`ManualKotlinProcedureTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinProcedureTest.kt) (`usage-procedure`), [`ManualKotlinFunctionTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinFunctionTest.kt) (`usage-function`).
 
 <a id="comparison-with-other-approaches"></a>
 ## Comparison with other approaches

@@ -72,6 +72,12 @@ class KotlinKeysetPagingTest {
         // @end
         assertEquals(ids(whole.subList(3, 6)), ids(next.toList()))
         assertEquals(ids(whole.subList(3, 6)), ids(previous.toList()))
+
+        // @start region="usage-keyset"
+        // keyset paging: the next page starts after the last row of the page before
+        val nextPage = qb.from(Order::class.java).orderBy { o -> asc(o.price) }.after(page1.last()).limit(20).toList()
+        // @end
+        assertEquals(ids(whole.subList(3, whole.size)), ids(nextPage))
     }
 
     @Test

@@ -253,6 +253,12 @@ class ProcedureTest {
         assertEquals(ofKim().size(), stat.cnt());
         assertEquals(new Adjusted(15, "ok"), adjusted);
         assertEquals(ofKim().stream().map(o -> new Line(o.getId(), o.getPrice())).toList(), recent);
+
+        // @start region="usage-procedure"
+        // a stored procedure declared as a method of an interface with @SqlProcedure
+        Double calculated = qb.call(OrderProcs.class, p -> p.calc(customerId, rate)).execute();
+        // @end
+        assertEquals(total, calculated);
     }
 
     @Test

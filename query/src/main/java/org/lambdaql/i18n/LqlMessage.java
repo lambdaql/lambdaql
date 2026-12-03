@@ -323,10 +323,10 @@ public enum LqlMessage {
     /** LQL-3068: The &#64;Version column cannot be assigned; Hibernate increases it in every update (U15): &#123;0&#125; */
     VERSION_ASSIGN("LQL-3068", 1),
 
-    /** LQL-3069: With a Direction argument, the sort lambda must be one key, not the functions of By: write orderBy(o -> sort(o.getPrice(), direction)) instead. */
+    /** LQL-3069: With a Direction argument, the sort lambda must be one key, not the functions of By: write orderBy(o -&gt; sort(o.getPrice(), direction)) instead. */
     SORT_KEYS_WITH_DIRECTION("LQL-3069", 0),
 
-    /** LQL-3070: The lambda of count(column) must give one value of the entity, such as o -> o.getDescription(); not a constructor or an Agg function. */
+    /** LQL-3070: The lambda of count(column) must give one value of the entity, such as o -&gt; o.getDescription(); not a constructor or an Agg function. */
     COUNT_COLUMN_NOT_VALUE("LQL-3070", 0),
 
     /** LQL-3071: A column of a derived table or CTE cannot be an entity; select its id or columns instead (J5): &#123;0&#125; */
@@ -488,6 +488,15 @@ public enum LqlMessage {
     /** LQL-4052: before cannot be used in the query of a derived table or CTE: the rows would have to be read backwards. Use after. */
     KEYSET_BEFORE_IN_SOURCE("LQL-4052", 0),
 
+    /** LQL-4053: The scroll position has no value for the sort property &#123;0&#125;. Keys of the position: &#123;1&#125; */
+    KEYSET_POSITION_KEY_MISSING("LQL-4053", 2),
+
+    /** LQL-4054: &#123;0&#125; of findBy is not supported. Select values with query().where(...).select(...). */
+    FLUENT_PROJECTION_UNSUPPORTED("LQL-4054", 1),
+
+    /** LQL-4055: fetchSize must be 1 or more: &#123;0&#125; */
+    FETCH_SIZE_INVALID("LQL-4055", 1),
+
     /** LQL-4999: Internal error in lambdaQL. Please report it: &#123;0&#125; */
     INTERNAL_ERROR("LQL-4999", 1),
 
@@ -529,7 +538,6 @@ public enum LqlMessage {
 
     /** LQL-5013: The condition computes on the columns &#123;0&#125;, so it cannot use an index on them: &#123;1&#125; */
     SARGABLE_COLUMN_EXPRESSION("LQL-5013", 2);
-
 
     private final String code;
     private final int argCount;

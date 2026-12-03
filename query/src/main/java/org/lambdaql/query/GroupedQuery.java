@@ -57,7 +57,23 @@ public class GroupedQuery<T> {
         var projection = context.analyzeSelect(ref, List.of(entityClass));
         org.lambdaql.engine.sem.SelectReader.checkGrouping(projection.columns(), keys.exprs(),
                 havings.stream().map(HqlRenderer.Bound::pred).toList(), ref.describe());
-        return new ValueQuery<>(entityClass, context, wheres, projection, ref.capturedArgs(), ref.classLoader(), keys, havings,
-                List.of(), null, 0);
+        return new ValueQuery<R>(entityClass, context, wheres, projection, ref.capturedArgs(), ref.classLoader(), keys, havings,
+                List.of(), null, 0).withHints(hints);
     }
+
+    // ------------------------------------------------------------------ query hints (ROADMAP D86)
+
+    private QueryHints hints = new QueryHints();
+
+    /** Shares the hints of the step before. Not public API. */
+    GroupedQuery<T> withHints(QueryHints hints) {
+        this.hints = hints;
+        return this;
+    }
+
+    /** The hints of this query. Not public API. */
+    QueryHints hints() {
+        return hints;
+    }
+
 }

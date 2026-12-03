@@ -156,6 +156,28 @@ class ManualSharedTest {
     }
 
     @Test
+    void usage() {
+        List<Order> before = qb.from(Order.class).toList();
+        // @start region="usage"
+        // join: an entity compared with an entity is compared by the id
+        List<Order> kimOrders = qb.from(Order.class)
+                .join(Customer.class, (o, c) -> o.getCustomer() == c)
+                .where((o, c) -> c.getName().equals("Kim"))
+                .toList();
+
+        // update, delete, insert
+        int changed = qb.update(Order.class).set(o -> o.setStatus((short) 2)).where(o -> o.getStatus() == 1).execute();
+        int deleted = qb.delete(Order.class).where(o -> o.getStatus() == 3).execute();
+        int inserted = qb.insert(Customer.class).values(c -> { c.setId(3); c.setName("Park"); }).execute();
+        // @end
+        assertEquals(orders.stream().filter(o -> o.getCustomer() != null && o.getCustomer().getName().equals("Kim"))
+                .map(Order::getId).sorted().toList(), kimOrders.stream().map(Order::getId).sorted().toList());
+        assertEquals(before.stream().filter(o -> o.getStatus() == 1).count(), changed);
+        assertEquals(before.stream().filter(o -> o.getStatus() == 3).count(), deleted);
+        assertEquals(1, inserted);
+    }
+
+    @Test
     void readmeFirst() {
         double minPrice = 100;
         // @start region="readme-first"

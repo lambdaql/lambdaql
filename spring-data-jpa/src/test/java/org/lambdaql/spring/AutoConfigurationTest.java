@@ -31,6 +31,14 @@ class AutoConfigurationTest {
     private TeamRepository teams;
     @Autowired
     private PlatformTransactionManager txManager;
+    @Autowired
+    private org.springframework.context.ApplicationContext context;
+
+    @Test
+    void warmUpBean() {
+        // on by default (lambdaql.warm-up.enabled); it already ran when the context started
+        assertEquals(true, context.containsBean("lambdaQlWarmUp"));
+    }
 
     @Test
     void queryBuilderBean() {

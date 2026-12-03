@@ -138,7 +138,22 @@ public class SelectQuery<T> {
      * @return the matching entities
      */
     public List<T> toList() {
-        return context.resultList(entityClass, toHql(), 0, null);
+        return context.resultList(entityClass, toHql(), 0, null, hints);
+    }
+
+    /**
+     * Runs the query and returns the rows as a stream that reads them from the database while it is used, instead of
+     * loading every row first (ROADMAP D85). Close the stream after use (try-with-resources): it holds a database
+     * cursor. With a shared entity manager (Spring), use it inside a transaction. The entities read stay in the
+     * persistence context until it is cleared.
+     *
+     * <p>Example (from the test <a href="https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/StreamQueryTest.java">StreamQueryTest</a>):
+     * {@snippet class="org.lambdaql.query.StreamQueryTest" region="to-stream"}
+     *
+     * @return the matching entities; close it after use
+     */
+    public java.util.stream.Stream<T> toStream() {
+        return context.resultStream(entityClass, toHql(), 0, null, hints);
     }
 
     /**
@@ -166,7 +181,7 @@ public class SelectQuery<T> {
      * @throws NonUniqueResultException if two or more rows match
      */
     public Optional<T> one() {
-        List<T> rows = context.resultList(entityClass, toHql(), 0, 2);
+        List<T> rows = context.resultList(entityClass, toHql(), 0, 2, hints);
         if (rows.size() > 1) {
             throw new NonUniqueResultException(LqlMessage.MORE_THAN_ONE_ROW.format(toHql().hql()));
         }
@@ -182,7 +197,7 @@ public class SelectQuery<T> {
      * @return the number of rows
      */
     public long count() {
-        return context.resultList(Long.class, countHql(), 0, null).get(0);
+        return context.resultList(Long.class, countHql(), 0, null, hints).get(0);
     }
 
     /**
@@ -201,7 +216,7 @@ public class SelectQuery<T> {
      * @throws org.lambdaql.LambdaAnalysisException if the lambda is not one value of the entity
      */
     public long count(Select<T, ?> column) {
-        return context.resultList(Long.class, countHql(column, distinct), 0, null).get(0);
+        return context.resultList(Long.class, countHql(column, distinct), 0, null, hints).get(0);
     }
 
     /**
@@ -254,7 +269,7 @@ public class SelectQuery<T> {
      * @return {@code true} if a row matches
      */
     public boolean exists() {
-        return !context.resultList(Integer.class, existsHql(), 0, 1).isEmpty();
+        return !context.resultList(Integer.class, existsHql(), 0, 1, hints).isEmpty();
     }
 
     /**
@@ -291,7 +306,7 @@ public class SelectQuery<T> {
     public OrderedSelectQuery<T> orderBy(SortBy<T> spec) {
         LambdaRef ref = QueryContext.read(spec);
         List<SortItem> items = context.analyzeSortBy(ref, List.of(entityClass));
-        return new OrderedSelectQuery<>(entityClass, context, wheres, List.of(new HqlRenderer.SortBound(items, ref.capturedArgs()))).withJoins(joins).withDistinct(distinct);
+        return new OrderedSelectQuery<>(entityClass, context, wheres, List.of(new HqlRenderer.SortBound(items, ref.capturedArgs()))).withJoins(joins).withDistinct(distinct).withHints(hints);
     }
 
     /**
@@ -311,7 +326,7 @@ public class SelectQuery<T> {
         if (!spec.type().isAssignableFrom(entityClass)) {
             throw new IllegalArgumentException(LqlMessage.SORT_SPEC_TYPE.format(spec.type().getName(), entityClass.getName()));
         }
-        return new OrderedSelectQuery<>(entityClass, context, wheres, spec.bind(context, entityClass)).withJoins(joins).withDistinct(distinct);
+        return new OrderedSelectQuery<>(entityClass, context, wheres, spec.bind(context, entityClass)).withJoins(joins).withDistinct(distinct).withHints(hints);
     }
 
     /**
@@ -332,7 +347,7 @@ public class SelectQuery<T> {
         LambdaRef ref = QueryContext.read(key);
         Expr k = context.analyzeSortKey(ref, entityClass);
         SortItem item = new SortItem(k, SortItem.Kind.SORT, new Expr.Const(direction, Type.getType(Direction.class)));
-        return new OrderedSelectQuery<>(entityClass, context, wheres, List.of(new HqlRenderer.SortBound(List.of(item), ref.capturedArgs()))).withJoins(joins).withDistinct(distinct);
+        return new OrderedSelectQuery<>(entityClass, context, wheres, List.of(new HqlRenderer.SortBound(List.of(item), ref.capturedArgs()))).withJoins(joins).withDistinct(distinct).withHints(hints);
     }
 
     /**
@@ -348,7 +363,7 @@ public class SelectQuery<T> {
      * @throws IllegalArgumentException if {@code count} is negative
      */
     public OrderedSelectQuery<T> limit(int count) {
-        return new OrderedSelectQuery<>(entityClass, context, wheres, List.of()).limit(count).withJoins(joins).withDistinct(distinct);
+        return new OrderedSelectQuery<>(entityClass, context, wheres, List.of()).limit(count).withJoins(joins).withDistinct(distinct).withHints(hints);
     }
 
     /**
@@ -364,7 +379,7 @@ public class SelectQuery<T> {
      * @throws IllegalArgumentException if {@code count} is negative
      */
     public OrderedSelectQuery<T> offset(int count) {
-        return new OrderedSelectQuery<>(entityClass, context, wheres, List.of()).offset(count).withJoins(joins).withDistinct(distinct);
+        return new OrderedSelectQuery<>(entityClass, context, wheres, List.of()).offset(count).withJoins(joins).withDistinct(distinct).withHints(hints);
     }
 
     /**
@@ -387,7 +402,7 @@ public class SelectQuery<T> {
         var projection = context.analyzeSelect(ref, List.of(entityClass));
         org.lambdaql.engine.sem.SelectReader.checkGrouping(projection.columns(), List.of(), List.of(), ref.describe());
         return new ValueQuery<R>(entityClass, context, wheres, projection, ref.capturedArgs(), ref.classLoader(), null, List.of(),
-                List.of(), null, 0).withJoins(joins);
+                List.of(), null, 0).withJoins(joins).withHints(hints);
     }
 
     /**
@@ -403,7 +418,7 @@ public class SelectQuery<T> {
     public GroupedQuery<T> groupBy(GroupBy<T> keys) {
         LambdaRef ref = QueryContext.read(keys);
         return new GroupedQuery<>(entityClass, context, wheres,
-                new HqlRenderer.ValueBound(context.analyzeGroupKeys(ref, List.of(entityClass)), ref.capturedArgs()));
+                new HqlRenderer.ValueBound(context.analyzeGroupKeys(ref, List.of(entityClass)), ref.capturedArgs())).withHints(hints);
     }
 
     /**
@@ -573,5 +588,71 @@ public class SelectQuery<T> {
 
     List<HqlRenderer.Bound> wheres() {
         return wheres;
+    }
+
+    // ------------------------------------------------------------------ query hints (ROADMAP D86)
+
+    private QueryHints hints = new QueryHints();
+
+    /** Shares the hints of the step before. Not public API. */
+    SelectQuery<T> withHints(QueryHints hints) {
+        this.hints = hints;
+        return this;
+    }
+
+    /** The hints of this query. Not public API. */
+    QueryHints hints() {
+        return hints;
+    }
+
+    /**
+     * Reads the entities as read-only (ROADMAP D86). Hibernate keeps no snapshot of them for dirty checking, so a large
+     * read uses less memory and the flush has less to check. Changes made to these entities are not written to the
+     * database. Entities that are already in the persistence context stay as they are. This sends the JPA hint
+     * {@code org.hibernate.readOnly}; a provider that does not know it ignores it. The hint applies to the whole
+     * query, also when it is given before {@code orderBy} or {@code select}.
+     *
+     * <p>Example (from the test <a href="https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/QueryHintsTest.java">QueryHintsTest</a>):
+     * {@snippet class="org.lambdaql.query.QueryHintsTest" region="read-only"}
+     *
+     * @return this query
+     */
+    public SelectQuery<T> readOnly() {
+        hints.readOnly();
+        return this;
+    }
+
+    /**
+     * Sets how many rows the JDBC driver reads at a time (ROADMAP D86), for large results and {@code toStream()}.
+     * This sends the hint {@code org.hibernate.fetchSize}. What the driver does with it depends on the database: for
+     * example PostgreSQL reads in parts only inside a transaction, and MySQL only with {@code useCursorFetch=true}.
+     *
+     * <p>Example (from the test <a href="https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/QueryHintsTest.java">QueryHintsTest</a>):
+     * {@snippet class="org.lambdaql.query.QueryHintsTest" region="hints"}
+     *
+     * @param rows the rows to read at a time (1 or more)
+     * @return this query
+     * @throws IllegalArgumentException if {@code rows} is less than 1 ({@code LQL-4055})
+     */
+    public SelectQuery<T> fetchSize(int rows) {
+        hints.fetchSize(rows);
+        return this;
+    }
+
+    /**
+     * Sets a JPA query hint (ROADMAP D86), for example {@code jakarta.persistence.query.timeout} (milliseconds) or
+     * {@code org.hibernate.comment}. The hint is given to {@code Query.setHint} when the query runs.
+     *
+     * <p>Example (from the test <a href="https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/QueryHintsTest.java">QueryHintsTest</a>):
+     * {@snippet class="org.lambdaql.query.QueryHintsTest" region="hints"}
+     *
+     * @param name  the hint name
+     * @param value the hint value
+     * @return this query
+     * @throws NullPointerException if {@code name} is null
+     */
+    public SelectQuery<T> hint(String name, Object value) {
+        hints.hint(name, value);
+        return this;
     }
 }

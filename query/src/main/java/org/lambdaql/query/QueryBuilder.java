@@ -32,6 +32,19 @@ public class QueryBuilder {
     }
 
     /**
+     * Loads the parts that make the first query of a new JVM slow (ROADMAP D86): Hibernate's HQL parser (about 110 ms,
+     * measured) and lambdaQL's lambda analysis (about 26 ms, measured). It analyzes a lambda on the first entity of the
+     * persistence unit and lets Hibernate parse the HQL, without running it, so nothing is sent to the database. Call it
+     * when the application starts; the Spring Boot module does it by itself (property {@code lambdaql.warm-up.enabled}).
+     *
+     * <p>Example (from the test <a href="https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/QueryHintsTest.java">QueryHintsTest</a>):
+     * {@snippet class="org.lambdaql.query.QueryHintsTest" region="warm-up"}
+     */
+    public void warmUp() {
+        context.warmUp();
+    }
+
+    /**
      * Starts a select query on an entity.
      *
      * <p>Example (from the test <a href="https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/SelectQueryTest.java">SelectQueryTest</a>):

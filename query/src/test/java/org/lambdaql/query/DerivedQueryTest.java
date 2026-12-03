@@ -121,6 +121,16 @@ class DerivedQueryTest {
         // @end
         List<Stat> expected = stats().stream().filter(s -> s.cnt() >= 2).sorted(Comparator.comparing(Stat::customerId)).toList();
         assertEquals(expected, q.toList().stream().sorted(Comparator.comparing(Stat::customerId)).toList());
+
+        // @start region="usage-cte"
+        // group by, then a CTE (with) that the outer query reads like a table
+        ValueQuery<Stat> totals = qb.from(Order.class)
+                .where(o -> o.getCustomer() != null)
+                .groupBy(o -> o.getCustomer().getId())
+                .select(o -> new Stat(o.getCustomer().getId(), Agg.count(), Agg.sum(o.getPrice())));
+        List<Stat> regulars = qb.from(qb.with(totals)).where(r -> r.cnt() >= 2).toList();
+        // @end
+        assertEquals(new java.util.HashSet<>(q.toList()), new java.util.HashSet<>(regulars));
     }
 
     @Test

@@ -36,6 +36,14 @@ class KeysetPagingTest {
     record OrderView(Long id, double price) {
     }
 
+    /** A row of a left join with Customer: the sort key, the order id and the customer id (NULL without a match). */
+    record CustomerRow(double price, Long orderId, Integer customerId) {
+    }
+
+    /** A row of a left join with Item: the sort key, the order id and the item id (NULL without a match). */
+    record ItemRow(double price, Long orderId, Long itemId) {
+    }
+
     @BeforeEach
     void seed() {
         qb = new QueryBuilder(emf);
@@ -54,6 +62,7 @@ class KeysetPagingTest {
             Double[] total = {null, 1.0, 2.0, null, 1.0, null, 3.0, 2.0, null};
             Integer[] cnt = {1, null, 2, 1, null, 2, 3, null, 1};
             Customer[] customer = {kim, null, lee, kim, null, lee, kim, null, lee};
+            int[] items = {2, 0, 1, 0, 0, 2, 0, 1, 0};
             for (int i = 0; i < price.length; i++) {
                 Order o = new Order();
                 o.setPrice(price[i]);
@@ -62,6 +71,13 @@ class KeysetPagingTest {
                 o.setCnt(cnt[i]);
                 o.setCustomer(customer[i]);
                 em.persist(o);
+                for (int k = 0; k < items[i]; k++) {
+                    Item item = new Item();
+                    item.setOrder(o);
+                    item.setQty(k + 1);
+                    item.setPrice(1.0);
+                    em.persist(item);
+                }
             }
             em.getTransaction().commit();
         } finally {
@@ -115,6 +131,12 @@ class KeysetPagingTest {
         // @end
         List<Order> whole = qb.from(Order.class).orderBy(o -> asc(o.getPrice())).limit(100).toList();
         assertEquals(ids(whole.subList(3, 6)), ids(next.toList()));
+
+        // @start region="usage-keyset"
+        // keyset paging: the next page starts after the last row of the page before
+        List<Order> nextPage = qb.from(Order.class).orderBy(o -> asc(o.getPrice())).after(page1.getLast()).limit(20).toList();
+        // @end
+        assertEquals(ids(whole.subList(3, whole.size())), ids(nextPage));
     }
 
     @Test
@@ -264,6 +286,49 @@ class KeysetPagingTest {
         assertEquals("LQL-4052", code(assertThrows(IllegalStateException.class, () -> qb.from(qb.from(Order.class)
                 .orderBy(o -> asc(o.getPrice())).select(o -> new OrderView(o.getId(), o.getPrice()))
                 .beforeKeys(price, id).limit(3)).toHql()).getMessage()));
+    }
+
+    /**
+     * Reads the rows of a join query page by page with afterKeys, and backwards with beforeKeys, and compares them
+     * with one read of the whole order.
+     */
+    private <R> void walkJoin(Supplier<ValueQuery<R>> query, java.util.function.Function<R, Object[]> keys) {
+        List<R> whole = query.get().limit(100).toList();
+        List<R> forward = new ArrayList<>();
+        List<R> page = query.get().limit(2).toList();
+        while (!page.isEmpty()) {
+            forward.addAll(page);
+            page = query.get().afterKeys(keys.apply(page.getLast())).limit(2).toList();
+        }
+        assertEquals(whole, forward);
+        List<R> backward = new ArrayList<>(List.of(whole.getLast()));
+        page = query.get().beforeKeys(keys.apply(whole.getLast())).limit(2).toList();
+        while (!page.isEmpty()) {
+            backward.addAll(0, page);
+            page = query.get().beforeKeys(keys.apply(page.getFirst())).limit(2).toList();
+        }
+        assertEquals(whole, backward);
+    }
+
+    @Test
+    void joinQueries() {
+        // a left join: orders without a customer have a NULL customer id, which gets a fixed NULL place
+        walkJoin(() -> qb.from(Order.class)
+                .leftJoin(Customer.class, (o, c) -> o.getCustomer() == c)
+                .orderBy((o, c) -> asc(o.getPrice()))
+                .select((o, c) -> new CustomerRow(o.getPrice(), o.getId(), c.getId())),
+                r -> new Object[]{r.price(), r.orderId(), r.customerId()});
+        // a left join that repeats an order once per item
+        walkJoin(() -> qb.from(Order.class)
+                .leftJoin(Item.class, (o, i) -> i.getOrder() == o)
+                .orderBy((o, i) -> desc(o.getPrice()))
+                .select((o, i) -> new ItemRow(o.getPrice(), o.getId(), i.getId())),
+                r -> new Object[]{r.price(), r.orderId(), r.itemId()});
+        // the joined id cannot be read from an order row
+        Order any = qb.from(Order.class).orderBy(o -> asc(o.getPrice())).limit(1).toList().getFirst();
+        assertEquals("LQL-4051", code(assertThrows(IllegalArgumentException.class, () -> qb.from(Order.class)
+                .leftJoin(Customer.class, (o, c) -> o.getCustomer() == c).orderBy((o, c) -> asc(o.getPrice()))
+                .after(any).toHql()).getMessage()));
     }
 
     @Test

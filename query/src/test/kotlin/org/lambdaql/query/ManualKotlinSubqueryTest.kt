@@ -79,6 +79,14 @@ class ManualKotlinSubqueryTest {
             q.toHql().hql())
         // @end
         assertEquals(ids(orders.filter { it.status.toInt() == 1 || itemsOf(it).isEmpty() }), ids(q.toList()))
+
+        // @start region="usage-subquery"
+        // orders without items: a subquery written with sub.from(...)
+        val noItems = qb.from(Order::class.java)
+            .where { o, sub -> !sub.from(Item::class.java).where { i -> i.order == o }.exists() }
+            .toList()
+        // @end
+        assertEquals(orders.filter { itemsOf(it).isEmpty() }.map { it.id }.sorted(), ids(noItems))
     }
 
     @Test

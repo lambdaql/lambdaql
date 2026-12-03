@@ -1209,32 +1209,40 @@ public final class HqlRenderer {
             for (SortItem item : sort.items()) {
                 Direction d = sort.reversed() ? direction(item).reversed() : direction(item);
                 out.add(new OrderKey(value(item.key(), null), item.key(), d, sortNonNull(item.key()), peerType(item.key())));
+                // the key already gives every row its own place (S9, A5); keyset paging adds the id unless it is a key,
+                // so the values to give are always "the sort keys, then the id" (D83)
                 if (id != null && item.key() instanceof Expr.Column c && c.root() == mainRoot()
-                        && (c.path().equals(List.of(id)) || uniqueKey(root, c))) {
-                    hasId = true;       // the key already gives every row its own place (S9, A5)
+                        && (c.path().equals(List.of(id)) || (keyset == null && uniqueKey(root, c)))) {
+                    hasId = true;
                 }
             }
             leftJoins = false;
         }
-        if (id != null && !hasId) out.add(idKey(mainRoot(), root, id));
+        if (id != null && !hasId) out.add(idKey(mainRoot(), root, id, true));
         if (id != null && !distinctRows) {
             // a join can repeat the main row, so every joined root adds its id too (D44, D45);
             // distinct rows do not repeat, and a distinct select can only sort by its own columns
             for (int k = 0; k < entityJoins.size(); k++) {
                 String jid = model.idName(entityJoins.get(k).entity()).orElse(null);
                 if (jid == null) continue;
-                OrderKey key = idKey(k + 1, entityJoins.get(k).entity(), jid);
+                // the id of a left-joined root is NULL without a match; keyset paging needs its NULL place fixed (D83)
+                boolean nonNull = !(entityJoins.get(k).left() && keyset != null);
+                OrderKey key = idKey(k + 1, entityJoins.get(k).entity(), jid, nonNull);
                 if (out.stream().noneMatch(o -> o.text().equals(key.text()))) out.add(key);
             }
         }
         return out;
     }
 
-    /** The id of a root as an order key: {@code e0.id asc}. */
-    private OrderKey idKey(int root, Class<?> entity, String id) {
+    /**
+     * The id of a root as an order key: {@code e0.id asc}.
+     *
+     * @param nonNull {@code false} for the id of a left-joined root in keyset paging: it gets {@code nulls first}
+     */
+    private OrderKey idKey(int root, Class<?> entity, String id, boolean nonNull) {
         Class<?> type = model.property(entity, id).map(EntityModel.Property::javaType).orElse(null);
-        Expr.Column c = new Expr.Column(root, List.of(id), List.of(false), type, true, false, null);
-        return new OrderKey(aliasOf(root) + "." + id, c, Direction.ASC, true, type);
+        Expr.Column c = new Expr.Column(root, List.of(id), List.of(false), type, nonNull, false, null);
+        return new OrderKey(aliasOf(root) + "." + id, c, Direction.ASC, nonNull, type);
     }
 
     /**

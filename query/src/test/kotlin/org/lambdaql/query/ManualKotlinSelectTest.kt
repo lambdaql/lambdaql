@@ -501,6 +501,16 @@ class ManualKotlinSelectTest {
             + " select e0.customerId, e0.cnt, e0.total from t e0 where e0.cnt >= 2L", q.toHql().hql())
         // @end
         assertEquals(expectedTotals().filter { it.cnt >= 2 }.sortedBy { it.customerId }, q.toList().sortedBy { it.customerId })
+
+        // @start region="usage-cte"
+        // group by, then a CTE (with) that the outer query reads like a table
+        val totals = qb.from(Order::class.java)
+            .where { it.customer != null }
+            .groupBy { it.customer?.id }
+            .select { CustomerTotal(it.customer?.id, Agg.count(), Agg.sum(it.price)) }
+        val regulars = qb.from(qb.with(totals)).where { r -> r.cnt >= 2 }.toList()
+        // @end
+        assertEquals(q.toList().toSet(), regulars.toSet())
     }
 
     /** Minimal Spring context: the datasource chosen by application-test.yaml and the test entities. */

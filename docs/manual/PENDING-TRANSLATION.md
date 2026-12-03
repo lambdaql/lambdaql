@@ -24,14 +24,19 @@
 이전 대기 항목(D48~D51 등)은 모두 반영되어 지웠습니다. 내용은 git 기록에 있습니다.
 앞으로 한국어 원본이 바뀌면 이 문서에 다시 항목을 적습니다.
 
-## D83 keyset 페이징(2026-12-03, 번역 대기)
+## D83 keyset 페이징, D84 Spring `Slice`와 `Window`, D85 스트림과 `findBy`, D86 읽기 전용·힌트·예열(2026-12-03, 번역 대기)
 
 1. Java·Kotlin 04장 4.8: 새 절 "keyset 페이징(`after`, `before`)"(예제 `keyset-after`, `keyset-before`, `keyset-keys`, `keyset-values`, `keyset-nulls`와 SQL 블록, 오류 목록). Kotlin은 예제 `keyset-after`, `keyset-keys`
-2. 11장: `LQL-4xxx` 범위(`LQL-4052`까지), `LQL-4049`~`LQL-4052` 행, 예외 표의 `IllegalArgumentException`·`IllegalStateException` 행
+2. 11장: `LQL-4xxx` 범위(`LQL-4053`까지), `LQL-4049`~`LQL-4053` 행, 예외 표의 `IllegalArgumentException`·`IllegalStateException` 행
+3. D84: Java·Kotlin 12장 12.1 표의 Spring `Sort`와 `Pageable` 행, 12.4 메서드 표의 `findSlice`·`scroll` 행(Kotlin은 표, Java도 표), 12.5의 새 절 "`Slice`와 스크롤(`Window`)"(예제 `slice`, `scroll`, Kotlin은 `slice-scroll`)
+4. 04장 keyset 절의 값 순서 문장: "정렬 키에 id가 없으면 id를 마지막에, 조인 쿼리는 그 뒤에 조인한 엔티티의 id"
+5. D85: Java·Kotlin 02장 결과 함수 표의 `toStream()` 행과 "일곱 개", 새 절 "`toStream()`"(예제 `to-stream`). 12장 12.1 표, 12.4 메서드 표의 `findScroll`·`findStream`·`findBy` 행, 12.5 Slice 절의 오버로드 문단(Java 예제 `scroll-overloads`), 새 절 "스트림과 `findBy`"(예제 `find-stream`, `find-by`, Java는 `no-condition`)
+6. 11장: `LQL-4054` 행과 범위, 예외 표의 `UnsupportedOperationException` 행, `TranslationException` 예에서 엔티티 비교 삭제
+7. D86: Java·Kotlin 02장 새 절 "읽기 전용과 쿼리 힌트"(예제 `read-only`, `hints`, Java는 `warm-up`, 예열 문단), 12장 12.8의 "시작할 때 예열" 문단, 11장 `LQL-4055` 행과 범위, 예외 표의 `IllegalArgumentException` 행
 
 ## 01장 개요의 사용 예시(2026-12-03, 일본어와 중국어 대기)
 
-01장의 "설계 원칙" 절을 "사용 예시" 절로 바꿨습니다. 조회는 Java와 Kotlin, 조인/수정/삭제/삽입과 Spring Data JPA 연동은 Kotlin으로만 보입니다(예제 `usage-select`, `usage`, `usage-spring`). "왜 lambdaQL인가?" 표의 "분석 실패는 오류" 행도 지웠습니다(네 언어 반영).
+01장의 "설계 원칙" 절을 "사용 예시" 절로 바꿨습니다. 조회는 Java와 Kotlin, 조인/수정/삭제/삽입, 서브쿼리, 그룹화와 CTE, 업서트, keyset 페이징, 프로시저와 DB 함수, Spring Data JPA 연동은 Kotlin으로만 보입니다(예제 `usage-select`, `usage`, `usage-subquery`, `usage-cte`, `usage-upsert`, `usage-keyset`, `usage-procedure`, `usage-function`, `usage-spring`). "왜 lambdaQL인가?" 표의 "분석 실패는 오류" 행도 지웠습니다(네 언어 반영).
 
 영어는 같은 날 반영했습니다(루트 README가 영어 01장에서 생성되기 때문). 일본어와 중국어 01장은 맨 위에 안내를 두었습니다.
 

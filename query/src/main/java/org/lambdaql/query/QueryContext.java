@@ -337,9 +337,23 @@ public final class QueryContext {
      * @return the rows
      */
     List<?> rows(RenderedQuery query, int offset, Integer limit) {
+        return rows(query, offset, limit, null);
+    }
+
+    /**
+     * Runs a rendered query without a result class, with query hints (ROADMAP D86).
+     *
+     * @param query  the HQL and parameters
+     * @param offset rows to skip
+     * @param limit  most rows, or null
+     * @param hints  the hints, or null
+     * @return the rows
+     */
+    List<?> rows(RenderedQuery query, int offset, Integer limit, QueryHints hints) {
         if (limit != null && limit == 0) return List.of();
         return withEntityManager(em -> {
             var q = em.createQuery(query.hql());
+            if (hints != null) hints.apply(q);
             query.parameters().forEach((k, v) -> bindParameter(q, k, v));
             if (offset > 0) q.setFirstResult(offset);
             if (limit != null) q.setMaxResults(limit);
@@ -471,14 +485,87 @@ public final class QueryContext {
      * @return the rows
      */
     <T> List<T> resultList(Class<T> type, RenderedQuery query, int offset, Integer limit) {
+        return resultList(type, query, offset, limit, null);
+    }
+
+    /**
+     * Runs a rendered select query with query hints (ROADMAP D86).
+     *
+     * @param type   the entity class
+     * @param query  the HQL and parameters
+     * @param offset rows to skip (0 = none)
+     * @param limit  most rows to return, or {@code null} for no limit
+     * @param hints  the hints, or null
+     * @param <T>    the entity type
+     * @return the rows
+     */
+    <T> List<T> resultList(Class<T> type, RenderedQuery query, int offset, Integer limit, QueryHints hints) {
         if (limit != null && limit == 0) return List.of();
         return withEntityManager(em -> {
             TypedQuery<T> q = em.createQuery(query.hql(), type);
+            if (hints != null) hints.apply(q);
             query.parameters().forEach((k, v) -> bindParameter(q, k, v));
             if (offset > 0) q.setFirstResult(offset);
             if (limit != null) q.setMaxResults(limit);
             return q.getResultList();
         });
+    }
+
+    /**
+     * Runs a rendered select query and returns the rows as a stream that reads them while it is used (ROADMAP D85).
+     * With a shared entity manager (Spring), the stream belongs to its transaction. Otherwise a new entity manager is
+     * opened and closed when the stream is closed.
+     *
+     * @param type   the entity class, or {@code null} for selected values (one value, or {@code Object[]})
+     * @param query  the HQL and parameters
+     * @param offset rows to skip (0 = none)
+     * @param limit  most rows to return, or {@code null} for no limit
+     * @param hints  the hints, or null
+     * @param <T>    the row type
+     * @return the rows; close the stream after use
+     */
+    @SuppressWarnings("unchecked")
+    <T> java.util.stream.Stream<T> resultStream(Class<T> type, RenderedQuery query, int offset, Integer limit, QueryHints hints) {
+        if (limit != null && limit == 0) return java.util.stream.Stream.empty();
+        boolean own = sharedEntityManager == null;
+        EntityManager em = own ? emf.createEntityManager() : sharedEntityManager;
+        try {
+            jakarta.persistence.Query q = type == null ? em.createQuery(query.hql()) : em.createQuery(query.hql(), type);
+            if (hints != null) hints.apply(q);
+            query.parameters().forEach((k, v) -> bindParameter(q, k, v));
+            if (offset > 0) q.setFirstResult(offset);
+            if (limit != null) q.setMaxResults(limit);
+            java.util.stream.Stream<T> rows = (java.util.stream.Stream<T>) q.getResultStream();
+            return own ? rows.onClose(em::close) : rows;
+        } catch (RuntimeException e) {
+            if (own) em.close();
+            throw e;
+        }
+    }
+
+    /** A condition that is always true: analyzed by {@link #warmUp()}. */
+    private static final SelectQuery.Where<Object> WARM_UP = row -> true;
+
+    /**
+     * Analyzes a lambda on the first entity and lets Hibernate parse the HQL without running it (ROADMAP D86).
+     * A new entity manager is used and closed, also with a shared one, so no query object stays open.
+     * Does nothing when the persistence unit has no entity.
+     */
+    @SuppressWarnings("unchecked")
+    void warmUp() {
+        Class<Object> type = (Class<Object>) emf.getMetamodel().getEntities().stream()
+                .map(jakarta.persistence.metamodel.EntityType::getJavaType)
+                .filter(java.util.Objects::nonNull)
+                .min(java.util.Comparator.comparing(Class::getName))
+                .orElse(null);
+        if (type == null) return;
+        RenderedQuery query = new SelectQuery<>(type, this).where(WARM_UP).toHql();
+        EntityManager em = emf.createEntityManager();
+        try {
+            em.createQuery(query.hql());
+        } finally {
+            em.close();
+        }
     }
 
     /**

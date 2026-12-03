@@ -355,7 +355,7 @@ null 가드(`o.getCustomer() == null || ...`)를 쓰면 고객이 없는 주문�
 <a id="getting-the-result"></a>
 ## 결과 가져오기
 
-쿼리를 실행하는 방법은 `toList()`만이 아닙니다. lambdaQL에는 결과 함수가 여섯 개 있습니다.
+쿼리를 실행하는 방법은 `toList()`만이 아닙니다. lambdaQL에는 결과 함수가 일곱 개 있습니다.
 
 | 함수 | 반환 타입 | 호출할 수 있는 곳 | 하는 일 |
 |---|---|---|---|
@@ -365,6 +365,7 @@ null 가드(`o.getCustomer() == null || ...`)를 쓰면 고객이 없는 주문�
 | `count()` | `long` | `where` 뒤에서만 | 조건에 맞는 행의 수를 반환합니다. |
 | `exists()` | `boolean` | `where` 뒤에서만 | 맞는 행이 있으면 `true`를 반환합니다. 한 행을 읽고, 엔티티는 로드하지 않습니다. |
 | `toSet()` | `SequencedSet<T>` | `where` 뒤, 그리고 `orderBy` / `limit` / `offset` 뒤 | 모든 행(또는 한 페이지)을 행 순서를 유지하는 Set으로 반환합니다. Set의 크기가 행 수보다 작으면 `IllegalStateException`을 던집니다. |
+| `toStream()` | `Stream<T>` | `where` 뒤, 그리고 `orderBy` / `limit` / `offset` 뒤, `select` 뒤 | 모든 행을 읽으면서 하나씩 넘기는 스트림을 반환합니다. 사용한 뒤 닫아야 합니다. |
 
 "`where` 뒤"는 `qb.from(...)`과 `where(...)`로 얻은 쿼리(타입 `SelectQuery`)를 말합니다. 이 매뉴얼에서는 이를 **where 단계**라고 부릅니다. `where` 없이 `qb.from(...)` 바로 뒤에서도 이 함수들을 호출할 수 있습니다.
 
@@ -581,6 +582,75 @@ assertEquals(2, qb.from(Tag.class).toList().size());
 ```
 
 예제 코드: [`ResultQueryTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/ResultQueryTest.java)(`first`, `one`, `count`, `exists`, `to-set`, `to-set-check`).
+
+<a id="tostream"></a>
+### `toStream()`
+
+<!-- region: StreamQueryTest.java#to-stream -->
+```java
+// the rows are read while the stream is used; close it after use (it holds a database cursor)
+try (Stream<Order> rows = qb.from(Order.class)
+        .where(o -> o.isActive())
+        .orderBy(o -> asc(o.getPrice()))
+        .toStream()) {
+    rows.forEach(o -> prices.add(o.getPrice()));
+}
+```
+
+스트림은 행을 모두 메모리에 올리지 않고, 사용하는 동안 데이터베이스 커서에서 읽습니다. 많은 행을 파일로 내보낼 때처럼 목록이 클 때 씁니다.
+
+- 스트림은 데이터베이스 커서를 잡고 있으므로 사용한 뒤 닫아야 합니다.
+- Spring처럼 공유 `EntityManager`를 쓰면 트랜잭션 안에서 사용합니다.
+- 읽은 엔티티는 영속성 컨텍스트에 남습니다. 행이 아주 많으면 중간에 `EntityManager.clear()`로 비웁니다.
+- 한 번에 가져오는 행 수는 JDBC 드라이버가 정합니다. MySQL과 MariaDB는 별도 설정이 없으면 결과 전체를 메모리에 받습니다(미측정).
+- keyset 페이징의 `before`는 행을 거꾸로 읽어야 하므로, 행을 모두 읽은 뒤 스트림으로 넘깁니다.
+
+예제 코드: [`StreamQueryTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/StreamQueryTest.java)(`to-stream`).
+
+<a id="read-only-and-hints"></a>
+### 읽기 전용과 쿼리 힌트
+
+<!-- region: QueryHintsTest.java#read-only -->
+```java
+// entities read only to show them: no snapshot for dirty checking, so changes are not written
+List<Order> rows = qb.from(Order.class)
+        .where(o -> o.isActive())
+        .orderBy(o -> asc(o.getPrice()))
+        .readOnly()
+        .toList();
+```
+
+<!-- region: QueryHintsTest.java#hints -->
+```java
+// the JDBC fetch size for a large read, and any JPA hint: here a time limit in milliseconds
+try (Stream<Order> rows = qb.from(Order.class)
+        .orderBy(o -> asc(o.getPrice()))
+        .fetchSize(500)
+        .hint("jakarta.persistence.query.timeout", 5000)
+        .toStream()) {
+    prices = rows.map(Order::getPrice).toList();
+}
+```
+
+- `readOnly()`는 Hibernate가 읽은 엔티티의 변경 감지용 스냅샷을 만들지 않게 합니다. 큰 목록에서 메모리와 flush 비용이 줄어듭니다.
+  읽기 전용으로 읽은 엔티티는 값을 바꿔도 DB에 반영되지 않습니다. 같은 영속성 컨텍스트에 이미 있던 엔티티는 그대로입니다.
+- `fetchSize(n)`은 JDBC 드라이버가 한 번에 가져오는 행 수입니다. 드라이버마다 동작이 다릅니다. Oracle은 기본 10행이고, PostgreSQL은 트랜잭션 안에서만 나눠 읽고, MySQL은 연결 설정 `useCursorFetch=true`가 있어야 나눠 읽습니다(드라이버 문서 기준, 미측정).
+- `hint(name, value)`는 JPA 쿼리 힌트를 그대로 넘깁니다. 예: `jakarta.persistence.query.timeout`(밀리초), `org.hibernate.comment`.
+- 세 메서드는 쿼리의 어느 단계에서 호출해도 됩니다. `where` 단계에서 호출한 뒤 `orderBy`, `select`, 조인으로 이어 가도 같은 힌트가 적용됩니다.
+- `fetchSize`에 1보다 작은 값을 넘기면 `IllegalArgumentException`입니다(`LQL-4055`).
+- Spring의 `@Transactional(readOnly = true)` 안에서는 Spring이 이미 세션 전체를 읽기 전용으로 만듭니다.
+
+**시작할 때 예열.** 새 JVM의 첫 쿼리는 Hibernate의 HQL 파서를 올리는 비용(약 110ms)과 lambdaQL의 첫 람다 분석 비용(약 26ms)이 더해집니다(실측).
+`warmUp()`은 첫 엔티티로 람다를 분석하고 HQL을 파싱만 해서 이 비용을 앱 시작 시점으로 옮깁니다. 데이터베이스에는 아무것도 보내지 않습니다.
+Spring Boot에서는 lambdaQL이 시작할 때 자동으로 예열합니다([12.8](12-spring-data-jpa.md#128-the-querybuilder-bean) 참고). 스프링 없이 쓸 때 직접 호출합니다.
+
+<!-- region: QueryHintsTest.java#warm-up -->
+```java
+// when the application starts: loads the HQL parser and the lambda analysis, sends nothing to the database
+new QueryBuilder(emf).warmUp();
+```
+
+예제 코드: [`QueryHintsTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/QueryHintsTest.java)(`read-only`, `hints`, `warm-up`).
 
 <a id="things-to-know"></a>
 ## 알아 둘 점

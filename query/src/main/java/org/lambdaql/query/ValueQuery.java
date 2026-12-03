@@ -101,7 +101,7 @@ public class ValueQuery<R> {
 
     /**
      * Keyset paging with the sort key values: returns the values after the place they give (ROADMAP D83). Give one
-     * value per sort key in key order, and the id last when lambdaQL adds it (S9; not for grouped or distinct values).
+     * value per sort key in key order, then the id when the sort keys do not contain it (S9; not for grouped or distinct values). A join adds the id of each joined entity after it (D44).
      *
      * <p>Example (from the test <a href="https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/KeysetPagingTest.java">KeysetPagingTest</a>):
      * {@snippet class="org.lambdaql.query.KeysetPagingTest" region="keyset-values"}
@@ -173,8 +173,27 @@ public class ValueQuery<R> {
      */
     @SuppressWarnings("unchecked")
     public List<R> toList() {
-        List<R> rows = (List<R>) projector.build(context.rows(toHql(), offset, limit));
+        List<R> rows = (List<R>) projector.build(context.rows(toHql(), offset, limit, hints));
         return backwards() ? OrderedSelectQuery.reversed(rows) : rows;
+    }
+
+    /**
+     * Runs the query and returns the values as a stream that reads them from the database while it is used, instead of
+     * loading every row first (ROADMAP D85). Close the stream after use (try-with-resources): it holds a database
+     * cursor. With a shared entity manager (Spring), use it inside a transaction. Selected entities stay in the
+     * persistence context until it is cleared.
+     * With {@code beforeKeys} the values are read first, because they come from the database backwards.
+     *
+     * <p>Example (from the test <a href="https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/StreamQueryTest.java">StreamQueryTest</a>):
+     * {@snippet class="org.lambdaql.query.StreamQueryTest" region="to-stream"}
+     *
+     * @return the values in order; close it after use
+     * @throws IllegalStateException if a NULL goes into a primitive constructor argument (rule J4)
+     */
+    @SuppressWarnings("unchecked")
+    public java.util.stream.Stream<R> toStream() {
+        if (backwards()) return toList().stream();
+        return context.resultStream(null, toHql(), offset, limit, hints).map(row -> (R) projector.build(row));
     }
 
     /**
@@ -185,7 +204,7 @@ public class ValueQuery<R> {
      */
     @SuppressWarnings("unchecked")
     public SequencedSet<R> toSet() {
-        List<R> rows = (List<R>) projector.build(context.rows(render(true), offset, limit));
+        List<R> rows = (List<R>) projector.build(context.rows(render(true), offset, limit, hints));
         return new LinkedHashSet<>(backwards() ? OrderedSelectQuery.reversed(rows) : rows);
     }
 
@@ -203,10 +222,10 @@ public class ValueQuery<R> {
             if (limit != null || offset > 0) return toList().stream().findFirst();
             RenderedQuery q = renderer().withKeyset(new HqlRenderer.Keyset(true, keyset.row(), keyset.keys(), true))
                     .values(root, wheres, select, groupBy, havings, sorts, distinct, true);
-            return ((List<R>) projector.build(context.rows(q, 0, 1))).stream().findFirst();
+            return ((List<R>) projector.build(context.rows(q, 0, 1, hints))).stream().findFirst();
         }
         RenderedQuery q = renderer().withKeyset(keyset).values(root, wheres, select, groupBy, havings, sorts, distinct, true);
-        return ((List<R>) projector.build(context.rows(q, offset, 1))).stream().findFirst();
+        return ((List<R>) projector.build(context.rows(q, offset, 1, hints))).stream().findFirst();
     }
 
     /**
@@ -217,7 +236,7 @@ public class ValueQuery<R> {
      */
     @SuppressWarnings("unchecked")
     public Optional<R> one() {
-        List<R> rows = (List<R>) projector.build(context.rows(toHql(), offset, 2));
+        List<R> rows = (List<R>) projector.build(context.rows(toHql(), offset, 2, hints));
         if (rows.size() > 1) throw new NonUniqueResultException(LqlMessage.MORE_THAN_ONE_ROW.format(toHql().hql()));
         return rows.stream().findFirst();
     }
@@ -276,5 +295,71 @@ public class ValueQuery<R> {
 
     QueryContext context() {
         return context;
+    }
+
+    // ------------------------------------------------------------------ query hints (ROADMAP D86)
+
+    private QueryHints hints = new QueryHints();
+
+    /** Shares the hints of the step before. Not public API. */
+    ValueQuery<R> withHints(QueryHints hints) {
+        this.hints = hints;
+        return this;
+    }
+
+    /** The hints of this query. Not public API. */
+    QueryHints hints() {
+        return hints;
+    }
+
+    /**
+     * Reads the entities as read-only (ROADMAP D86). Hibernate keeps no snapshot of them for dirty checking, so a large
+     * read uses less memory and the flush has less to check. Changes made to these entities are not written to the
+     * database. Entities that are already in the persistence context stay as they are. This sends the JPA hint
+     * {@code org.hibernate.readOnly}; a provider that does not know it ignores it. The hint applies to the whole
+     * query, also when it is given before {@code orderBy} or {@code select}.
+     *
+     * <p>Example (from the test <a href="https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/QueryHintsTest.java">QueryHintsTest</a>):
+     * {@snippet class="org.lambdaql.query.QueryHintsTest" region="read-only"}
+     *
+     * @return this query
+     */
+    public ValueQuery<R> readOnly() {
+        hints.readOnly();
+        return this;
+    }
+
+    /**
+     * Sets how many rows the JDBC driver reads at a time (ROADMAP D86), for large results and {@code toStream()}.
+     * This sends the hint {@code org.hibernate.fetchSize}. What the driver does with it depends on the database: for
+     * example PostgreSQL reads in parts only inside a transaction, and MySQL only with {@code useCursorFetch=true}.
+     *
+     * <p>Example (from the test <a href="https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/QueryHintsTest.java">QueryHintsTest</a>):
+     * {@snippet class="org.lambdaql.query.QueryHintsTest" region="hints"}
+     *
+     * @param rows the rows to read at a time (1 or more)
+     * @return this query
+     * @throws IllegalArgumentException if {@code rows} is less than 1 ({@code LQL-4055})
+     */
+    public ValueQuery<R> fetchSize(int rows) {
+        hints.fetchSize(rows);
+        return this;
+    }
+
+    /**
+     * Sets a JPA query hint (ROADMAP D86), for example {@code jakarta.persistence.query.timeout} (milliseconds) or
+     * {@code org.hibernate.comment}. The hint is given to {@code Query.setHint} when the query runs.
+     *
+     * <p>Example (from the test <a href="https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/QueryHintsTest.java">QueryHintsTest</a>):
+     * {@snippet class="org.lambdaql.query.QueryHintsTest" region="hints"}
+     *
+     * @param name  the hint name
+     * @param value the hint value
+     * @return this query
+     * @throws NullPointerException if {@code name} is null
+     */
+    public ValueQuery<R> hint(String name, Object value) {
+        hints.hint(name, value);
+        return this;
     }
 }

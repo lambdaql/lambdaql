@@ -20,7 +20,10 @@ import org.springframework.dao.IncorrectResultSizeDataAccessException
 import org.springframework.dao.InvalidDataAccessApiUsageException
 import org.springframework.data.domain.Page
 import org.springframework.data.domain.PageRequest
+import org.springframework.data.domain.ScrollPosition
+import org.springframework.data.domain.Slice
 import org.springframework.data.domain.Sort
+import org.springframework.data.domain.Window
 import org.springframework.data.jpa.domain.Specification
 import org.springframework.test.context.ActiveProfiles
 import org.springframework.transaction.PlatformTransactionManager
@@ -110,6 +113,48 @@ class ManualKotlinRepositoryTest {
         assertEquals(ids(all.filter { it.isActive }).sortedBy { it }, ids(active).sortedBy { it })
         assertEquals(ids(all.filter { it.isActive }.sortedWith(compareBy<Member> { it.name }.thenBy { it.id })),
             ids(page.content))
+    }
+
+    @Test
+    fun sliceAndScroll() {
+        val byName = Sort.by("name")
+        // @start region="slice-scroll"
+        // a page without the total: no count query, hasNext() tells if more rows follow
+        val slice: Slice<Member> = repository.findSlice({ it.isActive }, PageRequest.of(0, 2, byName))
+
+        // keyset scrolling: each window continues after the last row of the window before
+        val first: Window<Member> = repository.findScroll({ it.isActive }, byName, 2, ScrollPosition.keyset())
+        val next: Window<Member> = repository.findScroll({ it.isActive }, byName, 2, first.positionAt(first.size() - 1))
+        // @end
+        val sorted = all.filter { it.isActive }.sortedWith(compareBy<Member> { it.name }.thenBy { it.id })
+        assertEquals(ids(sorted.take(2)), ids(slice.content))
+        assertEquals(sorted.size > 2, slice.hasNext())
+        assertEquals(ids(sorted.take(2)), ids(first.content))
+        assertEquals(ids(sorted.drop(2).take(2)), ids(next.content))
+    }
+
+    @Test
+    fun streamAndFluent() {
+        val byName = Sort.by("name")
+        val names = mutableListOf<String>()
+        TransactionTemplate(txManager).executeWithoutResult {
+            // @start region="find-stream"
+            // inside a transaction; use closes the stream
+            repository.findStream({ it.isActive }, byName).use { rows -> rows.forEach { names += it.name } }
+            // @end
+        }
+        // @start region="find-by"
+        // the same form as JpaSpecificationExecutor.findBy
+        val top2: List<Member> = repository.findBy({ it.isActive }) { q -> q.sortBy(byName).limit(2).all() }
+        val count: Long = repository.findBy({ it.isActive }) { q -> q.count() }
+        // every row: the methods without the condition
+        val firstOfAll: Optional<Member> = repository.findBy { q -> q.sortBy(byName).first() }
+        // @end
+        val sorted = all.filter { it.isActive }.sortedWith(compareBy<Member> { it.name }.thenBy { it.id })
+        assertEquals(sorted.map { it.name }, names)
+        assertEquals(ids(sorted.take(2)), ids(top2))
+        assertEquals(sorted.size.toLong(), count)
+        assertEquals(all.minWith(compareBy<Member> { it.name }.thenBy { it.id }).id, firstOfAll.get().id)
     }
 
     @Test

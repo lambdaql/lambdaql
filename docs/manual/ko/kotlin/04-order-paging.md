@@ -461,7 +461,7 @@ limit ?
 - `limit`과 `offset`은 그 자리부터 적용됩니다. `before`는 SQL에서 순서를 뒤집어 읽고, 결과는 원래 쿼리 순서로 돌려줍니다.
 
 **값으로 자리 지정.** 요청 파라미터처럼 행 대신 값을 받을 때와 `select` 결과에는 `afterKeys`와 `beforeKeys`를 씁니다.
-정렬 키마다 값을 하나씩 순서대로 넘기고, lambdaQL이 id를 추가했다면 id를 마지막에 넘깁니다.
+정렬 키마다 값을 하나씩 순서대로 넘깁니다. 정렬 키에 id가 없으면 id를 마지막에 넘깁니다. 조인 쿼리는 그 뒤에 조인한 엔티티의 id를 조인 순서대로 넘깁니다.
 
 <!-- region: KotlinKeysetPagingTest.kt#keyset-keys -->
 ```kotlin

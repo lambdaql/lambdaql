@@ -118,6 +118,14 @@ class SubqueryTest {
                 q.toHql().hql());
         // @end
         assertEquals(java(o -> o.getStatus() == 1 || !hasItem(o, i -> true)), idsOf(q.toList()));
+
+        // @start region="usage-subquery"
+        // orders without items: a subquery written with sub.from(...)
+        List<Order> noItems = qb.from(Order.class)
+                .where((o, sub) -> !sub.from(Item.class).where(i -> i.getOrder() == o).exists())
+                .toList();
+        // @end
+        assertEquals(java(o -> !hasItem(o, i -> true)), idsOf(noItems));
     }
 
     @Test

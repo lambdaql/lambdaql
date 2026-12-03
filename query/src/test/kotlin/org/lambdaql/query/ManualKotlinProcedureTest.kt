@@ -222,6 +222,12 @@ class ManualKotlinProcedureTest {
         assertEquals(sum, stat.total!!, 1e-9)
         assertEquals(ofKim().size, stat.cnt)
         assertEquals(ofKim().map { Line(it.id, it.price) }, recent)
+
+        // @start region="usage-procedure"
+        // a stored procedure declared as a method of an interface with @SqlProcedure
+        val calculated: Double? = qb.call(OrderProcs::class.java) { it.calc(customerId, rate) }.execute()
+        // @end
+        assertEquals(total, calculated)
     }
 
     @Test

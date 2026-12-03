@@ -41,7 +41,8 @@ final class Projector {
         return out;
     }
 
-    private Object build(Object row) {
+    /** Builds the value of one row (the row itself when nothing is constructed). */
+    Object build(Object row) {
         if (constructor == null) return row;
         Object[] values = row instanceof Object[] a ? a : new Object[]{row};
         Object[] args = new Object[values.length];

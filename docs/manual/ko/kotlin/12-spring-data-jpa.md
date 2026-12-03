@@ -16,7 +16,7 @@ Spring Data JPA에서는 리포지토리 인터페이스를 작성합니다. lam
 | 구성 요소 | 기능 | 절 |
 |---|---|---|
 | `LambdaQlExecutor<T>` | 모든 리포지토리에서 람다 표현식 조건으로 `findAll`, `findSet`, `findFirst`, `findOne`, `count`, `exists`, `query()` 실행 | [12.3](#123-repository-setup), [12.4](#124-executor-methods) |
-| Spring `Sort`와 `Pageable` | `findAll(where, sort)`, `findSet(where, sort)`, Spring `Page`를 반환하는 `findAll(where, pageable)` | [12.5](#125-spring-sort-and-pageable) |
+| Spring `Sort`와 `Pageable` | `findAll(where, sort)`, `findSet(where, sort)`, Spring `Page`를 반환하는 `findAll(where, pageable)`, `Slice`를 반환하는 `findSlice(where, pageable)`, `Window`를 반환하는 `findScroll(where, sort, limit, position)`, `Stream`을 반환하는 `findStream`, Spring `FluentQuery` 형태의 `findBy(where, q -> ...)` | [12.5](#125-spring-sort-and-pageable) |
 | 수정, 삭제, 삽입, 업서트 | `deleteAll { ... }`, `updateOne({ ... }) { ... }` 같은 단축 메서드가 호출 한 번으로 문장을 실행. `updateQuery()`, `deleteQuery()`, `insertQuery()`, `upsertQuery()`가 리포지토리 엔티티에 대해 [7. 수정, 삽입, 삭제](07-dml.md)의 문장을 시작. 모두 호출자의 트랜잭션 필요 | [12.4](#124-executor-methods), [12.6](#126-transactions-and-exceptions) |
 | `QueryBuilder` 빈 | 서비스에서 사용할 `QueryBuilder` 빈을 Spring Boot가 생성 | [12.8](#128-the-querybuilder-bean) |
 
@@ -161,6 +161,10 @@ interface KtMemberRepository : JpaRepository<Member, Long>, LambdaQlExecutor<Mem
 | `findAll(Where<T>, SortSpec<T>)` | `List<T>` | 조건에 맞는 모든 행을 정렬하여 반환 |
 | `findAll(Where<T>, Sort)` | `List<T>` | Spring `Sort`로 정렬([12.5](#125-spring-sort-and-pageable) 참고). `Sort.unsorted()`는 정렬 없음 |
 | `findAll(Where<T>, Pageable)` | `Page<T>` | 한 페이지. count 쿼리는 필요할 때만 실행. `Pageable.unpaged()`는 모든 행 |
+| `findSlice(Where<T>, Pageable)` | `Slice<T>` | 전체 개수 없는 한 페이지. count 쿼리 없음 |
+| `findScroll(Where<T>, Sort, int, ScrollPosition)` | `Window<T>` | offset 또는 keyset 스크롤. `Sort`와 `int`(창 크기)를 뺀 오버로드도 있음([12.5](#slice-and-scroll) 참고) |
+| `findStream(Where<T>)`, `findStream(Where<T>, Sort)` | `Stream<T>` | 사용하는 동안 행을 읽는 스트림. 트랜잭션 안에서 사용하고 사용한 뒤 닫음([아래](#stream-and-findby) 참고) |
+| `findBy(Where<T>, Function)` | 함수의 결과 | Spring `FetchableFluentQuery`로 실행(`JpaSpecificationExecutor.findBy`와 같은 형태, [아래](#stream-and-findby) 참고) |
 | `findSet(Where<T>)` | `SequencedSet<T>` | 조건에 맞는 모든 행을 Set으로 반환. 순서는 정해지지 않음(`findAll(Where<T>)`과 같음). `distinct` 없음. Set의 크기가 행 수보다 작으면 `IllegalStateException`([`toSet()`](02-getting-started.md#toset) 참고) |
 | `findSet(Where<T>, SortSpec<T>)` | `SequencedSet<T>` | 조건에 맞는 모든 행을 정렬 순서대로 Set으로 반환 |
 | `findSet(Where<T>, Sort)` | `SequencedSet<T>` | 위와 같음. Spring `Sort`로 정렬([12.5](#125-spring-sort-and-pageable) 참고) |
@@ -354,6 +358,69 @@ assertEquals("PropertyReferenceException", unknown.javaClass.simpleName)
 val page: Page<Member> = repository.findAll({ it.isActive }, PageRequest.of(1, 2, Sort.by("name")))
 ```
 
+<a id="slice-and-scroll"></a>
+### `Slice`와 스크롤(`Window`)
+
+<!-- region: ManualKotlinRepositoryTest.kt#slice-scroll -->
+```kotlin
+// a page without the total: no count query, hasNext() tells if more rows follow
+val slice: Slice<Member> = repository.findSlice({ it.isActive }, PageRequest.of(0, 2, byName))
+
+// keyset scrolling: each window continues after the last row of the window before
+val first: Window<Member> = repository.findScroll({ it.isActive }, byName, 2, ScrollPosition.keyset())
+val next: Window<Member> = repository.findScroll({ it.isActive }, byName, 2, first.positionAt(first.size() - 1))
+```
+
+`findSlice(where, pageable)`는 전체 개수 없는 페이지(`Slice`)를 반환합니다.
+
+- 페이지 크기보다 한 행 더 읽어 다음 페이지가 있는지(`hasNext()`) 확인하므로 count 쿼리를 실행하지 않습니다.
+- 정렬과 동순위 id는 `findAll(where, pageable)`과 같습니다.
+
+`findScroll(where, sort, limit, position)`은 Spring의 `Window`를 반환합니다.
+
+- `ScrollPosition.keyset()`으로 시작하면 keyset 페이징([4.8](04-order-paging.md#keyset-paging))입니다. `window.positionAt(i)`의 키는 정렬 속성과 id의 값이고, 다음 호출은 그 행 다음부터 읽습니다.
+- `ScrollPosition.backward(keys)`는 그 행 앞의 행을 읽습니다. 창의 행은 정렬 순서를 유지합니다.
+- `ScrollPosition.offset()`으로 시작하면 offset으로 읽습니다.
+- `limit`보다 한 행 더 읽어 그 방향에 행이 더 있는지(`window.hasNext()`) 확인합니다.
+- 정렬이 없으면 keyset 스크롤은 id로 정렬합니다.
+- 위치의 키에 정렬 속성 값이 없으면 `IllegalArgumentException`입니다(`LQL-4053`). 리포지토리를 거치면 Spring이 `InvalidDataAccessApiUsageException`으로 바꿉니다.
+
+`Sort`와 창 크기는 뺄 수 있습니다(`findScroll(where, position)`, `findScroll(where, limit, position)`, `findScroll(where, sort, position)`). 정렬이 없으면 keyset 스크롤은 id 순서이고, 창 크기가 없으면 위치부터 모든 행을 한 창에 담습니다.
+
+예제 코드: [`ManualKotlinRepositoryTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/spring-data-jpa/src/test/kotlin/org/lambdaql/spring/ManualKotlinRepositoryTest.kt)(`slice-scroll`).
+
+<a id="stream-and-findby"></a>
+### 스트림과 `findBy`
+
+<!-- region: ManualKotlinRepositoryTest.kt#find-stream -->
+```kotlin
+// inside a transaction; use closes the stream
+repository.findStream({ it.isActive }, byName).use { rows -> rows.forEach { names += it.name } }
+```
+
+<!-- region: ManualKotlinRepositoryTest.kt#find-by -->
+```kotlin
+// the same form as JpaSpecificationExecutor.findBy
+val top2: List<Member> = repository.findBy({ it.isActive }) { q -> q.sortBy(byName).limit(2).all() }
+val count: Long = repository.findBy({ it.isActive }) { q -> q.count() }
+// every row: the methods without the condition
+val firstOfAll: Optional<Member> = repository.findBy { q -> q.sortBy(byName).first() }
+```
+
+`findStream`은 행을 모두 메모리에 올리지 않고, 사용하는 동안 데이터베이스 커서에서 읽습니다([`toStream()`](02-getting-started.md#tostream) 참고). Spring Data JPA의 `Stream` 메서드와 같이 트랜잭션 안에서 사용하고, 사용한 뒤 닫습니다.
+
+`findBy(where, q -> ...)`는 `JpaSpecificationExecutor.findBy`와 같은 형태입니다. `q`는 Spring의 `FluentQuery.FetchableFluentQuery<T>`입니다.
+
+- `sortBy(Sort)`와 `limit(int)`를 지정한 뒤 `all()`, `first()`, `firstValue()`, `one()`, `oneValue()`, `page(Pageable)`, `slice(Pageable)`, `scroll(ScrollPosition)`, `stream()`, `count()`, `exists()` 중 하나로 실행합니다.
+- `sortBy`는 Spring Data와 같이 정렬을 뒤에 덧붙입니다. `page`와 `slice`는 이 정렬 다음에 `Pageable`의 정렬을 적용합니다.
+- `one()`과 `oneValue()`는 2행 이상이면 `IncorrectResultSizeDataAccessException`입니다.
+- `as(Class)`와 `project(...)`는 지원하지 않습니다(`UnsupportedOperationException`, `LQL-4054`). 값 선택은 `query().where(...).select(...)`를 씁니다.
+
+**조건 없는 형태.** `findSlice(Pageable)`, `findScroll(...)` 4종, `findStream()`, `findStream(Sort)`, `findBy(q -> ...)`는 조건 없이 모든 행에 실행합니다.
+목록, 페이지, 개수는 Spring Data의 `findAll()`, `findAll(Pageable)`, `count()`를 그대로 씁니다. 조건 없는 존재 확인, 첫 행, Set은 `query().exists()`, `query().orderBy(...).first()`, `query().toSet()`으로 씁니다.
+
+예제 코드: [`ManualKotlinRepositoryTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/spring-data-jpa/src/test/kotlin/org/lambdaql/spring/ManualKotlinRepositoryTest.kt)(`find-stream`, `find-by`).
+
 **요청 파라미터로 받는 정렬.** Spring MVC는 `?page=1&size=20&sort=name,desc` 같은 요청 파라미터로 `Pageable`을 만들 수 있습니다.
 정렬 정책도 `@Sortable` 필드도 없으면 영속 속성은 모두 받으므로 사용자가 어느 컬럼으로든 정렬할 수 있습니다. 이때 lambdaQL은 엔티티와 이름마다 한 번 `LQL-5003`을 `INFO` 레벨로 기록합니다.
 일부 이름만 허용하려면 아래의 정렬 정책을 사용하십시오.
@@ -541,6 +608,10 @@ Spring Boot 없이 사용하거나 `EntityManagerFactory` 빈이 둘 이상이�
 Spring 애플리케이션에서는 `QueryBuilder(entityManagerFactory)`를 사용하지 마십시오. 이 빌더는 쿼리마다 자체 `EntityManager`를 열며, 이 `EntityManager`는 Spring 트랜잭션에 참여하지 않습니다.
 
 **`@DataJpaTest` 테스트.** `@DataJpaTest` 슬라이스 테스트는 일부 자동 구성만 로드합니다. 리포지토리 메서드는 동작하지만 `QueryBuilder` 빈은 생성되지 않습니다.
+
+**시작할 때 예열.** lambdaQL 자동 설정은 모든 싱글턴 빈을 만든 뒤, 웹 서버가 요청을 받기 전에 HQL 파서와 람다 분석기를 예열합니다([결과 가져오기의 예열](02-getting-started.md#read-only-and-hints) 참고).
+첫 요청에서 약 110ms와 26ms(실측, 새 JVM 기준)가 빠지는 대신 앱 시작이 그만큼 늘어납니다. 데이터베이스에는 아무것도 보내지 않고, 실패해도 경고 로그만 남기고 시작을 계속합니다.
+끄려면 `lambdaql.warm-up.enabled=false`를 설정합니다.
 
 예제 코드: [`ManualKotlinRepositories.kt`](https://github.com/lambdaql/lambdaql/blob/main/spring-data-jpa/src/test/kotlin/org/lambdaql/spring/ManualKotlinRepositories.kt)(`service`).
 

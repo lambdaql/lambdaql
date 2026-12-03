@@ -405,6 +405,13 @@ class DmlQueryTest {
         assertEquals(1, inserted);
         assertEquals(mysqlFamily() ? 2 : 1, updated);
         assertEquals(2.0, find(Archive.class, 100L).getPrice());
+
+        // @start region="usage-upsert"
+        // upsert: insert the row, or update the row with the same @Id
+        int saved = qb.upsert(Archive.class).values(a -> { a.setId(200L); a.setPrice(3.0); }).execute();
+        // @end
+        assertEquals(1, saved);
+        assertEquals(3.0, find(Archive.class, 200L).getPrice());
     }
 
     @Test

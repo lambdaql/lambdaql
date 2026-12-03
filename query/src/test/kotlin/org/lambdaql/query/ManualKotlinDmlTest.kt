@@ -753,6 +753,13 @@ class ManualKotlinDmlTest {
         assertEquals(1, inserted)
         assertEquals(if (mysqlFamily()) 2 else 1, updated)
         assertEquals(2.0, find(Archive::class.java, 100L)!!.price)
+
+        // @start region="usage-upsert"
+        // upsert: insert the row, or update the row with the same @Id
+        val saved = qb.upsert(Archive::class.java).values { it.id = 200L; it.price = 3.0 }.execute()
+        // @end
+        assertEquals(1, saved)
+        assertEquals(3.0, find(Archive::class.java, 200L)!!.price)
     }
 
     @Test

@@ -14,6 +14,10 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.dao.IncorrectResultSizeDataAccessException;
 import org.springframework.data.domain.Page;
+import java.util.ArrayList;
+import org.springframework.data.domain.ScrollPosition;
+import org.springframework.data.domain.Window;
+import org.springframework.data.domain.Slice;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
@@ -24,6 +28,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -132,6 +137,186 @@ class ExecutorTest {
                 () -> repository.findAll(m -> m.isActive(), Sort.by(Sort.Order.asc("name").ignoreCase())));
         assertEquals(all.stream().filter(Member::isActive).count(),
                 repository.findAll(m -> m.isActive(), Sort.unsorted()).size());
+    }
+
+    @Test
+    void usage() {
+        // @start region="usage-spring"
+        // interface MemberRepository extends JpaRepository<Member, Long>, LambdaQlExecutor<Member>
+        List<Member> active = repository.findAll(m -> m.isActive());
+        Page<Member> page = repository.findAll(m -> m.isActive(), PageRequest.of(0, 20, Sort.by("name")));
+        // @end
+        assertEquals(all.stream().filter(Member::isActive).map(Member::getId).sorted().toList(),
+                ids(active).stream().sorted().toList());
+        assertEquals(all.stream().filter(Member::isActive).sorted(Comparator.comparing(Member::getName).thenComparing(BY_ID))
+                .map(Member::getId).toList(), ids(page.getContent()));
+    }
+
+    @Test
+    void slice() {
+        // @start region="slice"
+        // a page without the total: one more row is read to know if there is a next slice, no count query
+        Slice<Member> slice = repository.findSlice(m -> m.isActive(), PageRequest.of(0, 2, Sort.by("name")));
+        boolean more = slice.hasNext();
+        // @end
+        List<Member> byName = all.stream().filter(Member::isActive)
+                .sorted(Comparator.comparing(Member::getName).thenComparing(BY_ID)).toList();
+        assertEquals(ids(byName.subList(0, 2)), ids(slice.getContent()));
+        assertTrue(more);
+        Slice<Member> last = repository.findSlice(m -> m.isActive(), PageRequest.of(1, 2, Sort.by("name")));
+        assertEquals(ids(byName.subList(2, 4)), ids(last.getContent()));
+        assertEquals(byName.size() > 4, last.hasNext());
+        assertEquals(byName.size(), repository.findSlice(m -> m.isActive(), Pageable.unpaged()).getContent().size());
+    }
+
+    @Test
+    void scroll() {
+        Sort byGrade = Sort.by(Sort.Order.desc("grade"), Sort.Order.asc("name"));
+        // @start region="scroll"
+        // keyset scrolling: each window continues after the last row of the window before
+        Window<Member> first = repository.findScroll(m -> m.isActive(), byGrade, 2, ScrollPosition.keyset());
+        Window<Member> next = repository.findScroll(m -> m.isActive(), byGrade, 2,
+                first.positionAt(first.size() - 1));
+
+        // offset scrolling: the same windows with an offset
+        Window<Member> byOffset = repository.findScroll(m -> m.isActive(), byGrade, 2, ScrollPosition.offset());
+        // @end
+        List<Member> whole = repository.findAll(m -> m.isActive(), byGrade);
+        assertEquals(ids(whole.subList(0, 2)), ids(first.getContent()));
+        assertEquals(ids(whole.subList(2, 4)), ids(next.getContent()));
+        assertEquals(ids(whole.subList(0, 2)), ids(byOffset.getContent()));
+
+        // keyset and offset scrolling read every row once, forwards
+        for (ScrollPosition start : List.of(ScrollPosition.keyset(), ScrollPosition.offset())) {
+            List<Long> read = new ArrayList<>();
+            Window<Member> w = repository.findScroll(m -> m.isActive(), byGrade, 2, start);
+            while (true) {
+                read.addAll(ids(w.getContent()));
+                if (!w.hasNext()) break;
+                w = repository.findScroll(m -> m.isActive(), byGrade, 2, w.positionAt(w.size() - 1));
+            }
+            assertEquals(ids(whole), read, start.toString());
+        }
+
+        // backwards from the last row: the windows keep the sort order
+        Member lastRow = whole.getLast();
+        java.util.Map<String, Object> keys = new java.util.LinkedHashMap<>();
+        keys.put("grade", lastRow.getGrade());
+        keys.put("name", lastRow.getName());
+        keys.put("id", lastRow.getId());
+        List<Long> back = new ArrayList<>(List.of(lastRow.getId()));
+        Window<Member> w = repository.findScroll(m -> m.isActive(), byGrade, 2, ScrollPosition.backward(keys));
+        while (true) {
+            back.addAll(0, ids(w.getContent()));
+            if (!w.hasNext()) break;
+            w = repository.findScroll(m -> m.isActive(), byGrade, 2, w.positionAt(0));
+        }
+        assertEquals(ids(whole), back);
+
+        // a position without a value for a sort property (Spring translates the IllegalArgumentException)
+        RuntimeException missing = assertThrows(org.springframework.dao.InvalidDataAccessApiUsageException.class, () -> repository.findScroll(
+                m -> m.isActive(), byGrade, 2, ScrollPosition.forward(java.util.Map.of("grade", 3))));
+        assertTrue(missing.getMessage().contains("LQL-4053"), missing.getMessage());
+    }
+
+    @Test
+    void streamAndFluent() {
+        Sort byName = Sort.by("name");
+        List<Member> sorted = all.stream().filter(Member::isActive)
+                .sorted(Comparator.comparing(Member::getName).thenComparing(BY_ID)).toList();
+        List<String> names = new ArrayList<>();
+        new TransactionTemplate(txManager).executeWithoutResult(status -> {
+            // @start region="find-stream"
+            // inside a transaction; the rows are read while the stream is used, and try-with-resources closes it
+            try (Stream<Member> rows = repository.findStream(m -> m.isActive(), Sort.by("name"))) {
+                rows.forEach(m -> names.add(m.getName()));
+            }
+            // @end
+        });
+        assertEquals(sorted.stream().map(Member::getName).toList(), names);
+
+        // @start region="find-by"
+        // the same form as JpaSpecificationExecutor.findBy: sortBy and limit, then the result
+        List<Member> top2 = repository.findBy(m -> m.isActive(), q -> q.sortBy(byName).limit(2).all());
+        Optional<Member> first = repository.findBy(m -> m.isActive(), q -> q.sortBy(byName).first());
+        Page<Member> page = repository.findBy(m -> m.isActive(), q -> q.page(PageRequest.of(0, 2, byName)));
+        Window<Member> window = repository.findBy(m -> m.isActive(), q -> q.sortBy(byName).limit(2)
+                .scroll(ScrollPosition.keyset()));
+        long count = repository.findBy(m -> m.isActive(), q -> q.count());
+        // @end
+        assertEquals(ids(sorted.subList(0, 2)), ids(top2));
+        assertEquals(sorted.getFirst().getId(), first.orElseThrow().getId());
+        assertEquals(ids(sorted.subList(0, 2)), ids(page.getContent()));
+        assertEquals(sorted.size(), page.getTotalElements());
+        assertEquals(ids(sorted.subList(0, 2)), ids(window.getContent()));
+        assertEquals(sorted.size(), count);
+        assertEquals(ids(sorted.subList(0, 2)), ids(repository.findBy(m -> m.isActive(),
+                q -> q.sortBy(byName).slice(PageRequest.of(0, 2))).getContent()));
+        boolean anyActive = repository.findBy(m -> m.isActive(), q -> q.exists());
+        assertTrue(anyActive);
+        assertEquals("Kim", repository.findBy(m -> m.getName().equals("Kim"), q -> q.oneValue()).getName());
+        assertThrows(IncorrectResultSizeDataAccessException.class, () -> repository.findBy(m -> m.isActive(), q -> q.one()));
+        Member nobody = repository.findBy(m -> m.getName().equals("Nobody"), q -> q.firstValue());
+        assertEquals(null, nobody);
+        // as and project are not supported
+        RuntimeException as = assertThrows(RuntimeException.class,
+                () -> repository.findBy(m -> m.isActive(), q -> q.as(String.class).all()));
+        assertTrue(as.getMessage().contains("LQL-4054"), as.getMessage());
+        new TransactionTemplate(txManager).executeWithoutResult(status -> {
+            try (Stream<Member> rows = repository.findBy(m -> m.isActive(), q -> q.sortBy(byName).limit(3).stream())) {
+                assertEquals(ids(sorted.subList(0, 3)), ids(rows.toList()));
+            }
+        });
+    }
+
+    @Test
+    void scrollOverloads() {
+        Sort byName = Sort.by("name");
+        List<Member> active = all.stream().filter(Member::isActive).toList();
+        List<Member> activeByName = active.stream().sorted(Comparator.comparing(Member::getName).thenComparing(BY_ID)).toList();
+        // @start region="scroll-overloads"
+        // the sort and the limit can be left out: without a sort a keyset scroll goes by the id,
+        // without a limit the window has every row from the position
+        Window<Member> byId = repository.findScroll(m -> m.isActive(), 2, ScrollPosition.keyset());
+        Window<Member> rest = repository.findScroll(m -> m.isActive(), byId.positionAt(byId.size() - 1));
+        Window<Member> sorted = repository.findScroll(m -> m.isActive(), byName, ScrollPosition.keyset());
+        // @end
+        List<Member> activeById = active.stream().sorted(BY_ID).toList();
+        assertEquals(ids(activeById.subList(0, 2)), ids(byId.getContent()));
+        assertTrue(byId.hasNext());
+        assertEquals(ids(activeById.subList(2, activeById.size())), ids(rest.getContent()));
+        assertFalse(rest.hasNext());
+        assertEquals(ids(activeByName), ids(sorted.getContent()));
+    }
+
+    @Test
+    void noCondition() {
+        Sort byName = Sort.by("name");
+        List<Member> everyoneByName = all.stream().sorted(Comparator.comparing(Member::getName).thenComparing(BY_ID)).toList();
+        // @start region="no-condition"
+        // every row: the same methods without the condition
+        Slice<Member> slice = repository.findSlice(PageRequest.of(0, 2, byName));
+        Window<Member> window = repository.findScroll(byName, 2, ScrollPosition.keyset());
+        Optional<Member> first = repository.findBy(q -> q.sortBy(byName).first());
+        // @end
+        assertEquals(ids(everyoneByName.subList(0, 2)), ids(slice.getContent()));
+        assertEquals(ids(everyoneByName.subList(0, 2)), ids(window.getContent()));
+        assertEquals(everyoneByName.getFirst().getId(), first.orElseThrow().getId());
+        assertEquals(all.size(), repository.findScroll(ScrollPosition.offset()).size());
+        assertEquals(ids(all.stream().sorted(BY_ID).toList().subList(0, 3)),
+                ids(repository.findScroll(3, ScrollPosition.keyset()).getContent()));
+        assertEquals(ids(everyoneByName), ids(repository.findScroll(byName, ScrollPosition.keyset()).getContent()));
+        assertEquals(all.size(), (long) repository.findBy(q -> q.count()));
+        boolean any = repository.findBy(q -> q.exists());
+        assertTrue(any);
+        new TransactionTemplate(txManager).executeWithoutResult(status -> {
+            try (Stream<Member> rows = repository.findStream()) {
+                assertEquals(all.size(), rows.count());
+            }
+            try (Stream<Member> rows = repository.findStream(byName)) {
+                assertEquals(ids(everyoneByName), ids(rows.toList()));
+            }
+        });
     }
 
     @Test

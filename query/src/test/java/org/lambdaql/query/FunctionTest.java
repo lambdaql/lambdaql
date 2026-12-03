@@ -189,6 +189,12 @@ class FunctionTest {
         assertEquals("select e0 from Order e0 where function('SQ_FN_DISCOUNT' as Double, e0.price) > 100.0", q.toHql().hql());
         // @end
         assertEquals(java(o -> o.getPrice() * 0.9 > 100), idsOf(q.toList()));
+
+        // @start region="usage-function"
+        // a database function declared with @SqlFunction, used in a condition
+        List<Order> discounted = qb.from(Order.class).where(o -> OrderFns.discount(o.getPrice()) > 100).toList();
+        // @end
+        assertEquals(idsOf(q.toList()), idsOf(discounted));
     }
 
     @Test

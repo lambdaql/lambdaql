@@ -17,6 +17,7 @@ import org.lambdaql.query.QueryBuilder;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnSingleCandidate;
 import org.springframework.context.annotation.Bean;
 import org.springframework.orm.jpa.SharedEntityManagerCreator;
@@ -53,6 +54,29 @@ public class LambdaQlAutoConfiguration {
      * Creates the auto-configuration (Spring Boot does this).
      */
     public LambdaQlAutoConfiguration() {
+    }
+
+    /**
+     * Loads the HQL parser and the lambda analysis when the application starts (ROADMAP D86), so the first request does
+     * not pay for them (about 110 ms and 26 ms, measured on a new JVM). It runs after every singleton is made, before
+     * the web server takes requests, and sends nothing to the database. Turn it off with
+     * {@code lambdaql.warm-up.enabled=false}. A failure is logged and does not stop the application.
+     *
+     * <p>Example: with Spring Boot nothing needs to be done; without Spring, call {@link QueryBuilder#warmUp()}.
+     *
+     * @param entityManagerFactory the entity manager factory
+     * @return the start-up step
+     */
+    @Bean
+    @ConditionalOnProperty(prefix = "lambdaql.warm-up", name = "enabled", havingValue = "true", matchIfMissing = true)
+    public SmartInitializingSingleton lambdaQlWarmUp(EntityManagerFactory entityManagerFactory) {
+        return () -> {
+            try {
+                new QueryBuilder(entityManagerFactory).warmUp();
+            } catch (RuntimeException e) {
+                org.slf4j.LoggerFactory.getLogger(LambdaQlAutoConfiguration.class).warn("lambdaQL warm-up failed", e);
+            }
+        };
     }
 
     /**
