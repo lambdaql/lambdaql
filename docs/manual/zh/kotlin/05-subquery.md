@@ -158,7 +158,7 @@ lambdaQL 读取内部 Lambda 表达式捕获值的方式：
 | 内部 Lambda 表达式捕获的内容 | 转换结果 |
 |---|---|
 | 外部实体（`o`） | 对外部别名的引用（`e0.id`） |
-| 其他值（局部 `val`、属性等） | 与 [3.11](03-where.md#311-captured-values) 相同的绑定参数 |
+| 其他值（局部 `val`、属性等） | 与 [3.4.2](03-where.md#342-captured-values) 相同的绑定参数 |
 
 <!-- region: ManualKotlinSubqueryTest.kt#correlated-param -->
 ```kotlin
@@ -171,7 +171,7 @@ assertEquals("select e0 from Order e0 where exists (select 1 from Item s1 where 
 assertEquals(mapOf("p1" to 10), q.toHql().parameters())
 ```
 
-**关联条件中的 `==`。** `i.order?.id == o.id` 比较两个 `Long?` 值。两个实体值按 SQL 语义比较（见 [3.6](03-where.md#36-null-rules)），因此 lambdaQL 写成简单的 `=`（`!=` 写成 `<>`）。
+**关联条件中的 `==`。** `i.order?.id == o.id` 比较两个 `Long?` 值。两个实体值按 SQL 语义比较（见 [3.12](03-where.md#312-null-rules)），因此 lambdaQL 写成简单的 `=`（`!=` 写成 `<>`）。
 数据库可以使用索引。
 
 示例代码：[`ManualKotlinSubqueryTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinSubqueryTest.kt)（`correlated-param`）。

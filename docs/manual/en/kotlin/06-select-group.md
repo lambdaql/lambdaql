@@ -127,7 +127,25 @@ val afterPath = assertThrows(LambdaQLException::class.java) {
 assertEquals("LQL-2022", afterPath.code())
 ```
 
-Example code: [`ManualKotlinSelectTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinSelectTest.kt) (`value`, `value-path`, `value-elvis`).
+<a id="values-chosen-by-a-condition"></a>
+### Values chosen by a condition (`case when`)
+
+An `if` or a `when { }` without a subject that picks a value from entity values becomes `case when … end` ([3.11](03-where.md#311-values-chosen-by-a-condition)).
+
+<!-- region: KotlinCaseWhenTest.kt#case-when-select -->
+```kotlin
+val q = qb.from(Order::class.java).select {
+    when {
+        it.price > 200.0 -> "big"
+        it.price > 100.0 -> "medium"
+        else -> "small"
+    }
+}
+assertEquals("select case when e0.price > 200.0 then 'big' when e0.price > 100.0 then 'medium' else 'small' end from Order e0",
+    q.toHql().hql())
+```
+
+Example code: [`ManualKotlinSelectTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinSelectTest.kt) (`value`, `value-path`, `value-elvis`), [`KotlinCaseWhenTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinCaseWhenTest.kt) (`case-when-select`).
 
 ---
 
@@ -334,7 +352,22 @@ assertEquals("LQL-3035", e.code())
 
 The error happens when you call `select`. For the other rule checks, see [6.11](#611-rules-j1-to-j8).
 
-Example code: [`ManualKotlinSelectTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinSelectTest.kt) (`group-one`, `group-many`, `group-key-error`).
+<a id="keys-chosen-by-a-condition"></a>
+### Keys chosen by a condition (`case when`)
+
+A value chosen by a condition can be a group key too. Use the same expression in `select` as well, and each group's value is in the result.
+
+<!-- region: KotlinCaseWhenTest.kt#case-group -->
+```kotlin
+// orders per price band: the when is the group key and the selected value
+val q = qb.from(Order::class.java)
+    .groupBy { if (it.price > 100.0) "big" else "small" }
+    .select { if (it.price > 100.0) "big" else "small" }
+assertEquals("select case when e0.price > 100.0 then 'big' else 'small' end from Order e0"
+    + " group by case when e0.price > 100.0 then 'big' else 'small' end", q.toHql().hql())
+```
+
+Example code: [`ManualKotlinSelectTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinSelectTest.kt) (`group-one`, `group-many`, `group-key-error`), [`KotlinCaseWhenTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinCaseWhenTest.kt) (`case-group`).
 
 ---
 
@@ -442,7 +475,7 @@ Example code: [`ManualKotlinSelectTest.kt`](https://github.com/lambdaql/lambdaql
 <a id="68-explicit-joins"></a>
 ## 6.8 Explicit joins
 
-An association path (`it.customer?.name`) joins a to-one association automatically (see [3.10](03-where.md#310-association-paths)).
+An association path (`it.customer?.name`) joins a to-one association automatically (see [3.13](03-where.md#313-association-paths)).
 To join another entity with a condition that you choose, or with no condition, use `join`, `leftJoin` or `crossJoin`.
 
 | Function | HQL | Rows |
@@ -834,7 +867,7 @@ Example code: [`ManualKotlinSelectTest.kt`](https://github.com/lambdaql/lambdaql
 
 | # | Rule | Status |
 |---|---|---|
-| J1 | A `select` lambda returns **one value expression** or **one constructor call**. Each argument of the constructor is a value expression (the rules of [3. Conditions (`where`)](03-where.md)). An entity itself can also be a value ([Select entities](#select-entities)). An `if` or `when` that picks a value becomes `case when` ([3.5.1](03-where.md#351-values-chosen-by-a-condition)). An association path used only in `select` becomes a `left join` alias, so no rows are lost. A required association (`optional = false`) is an inner join (A4). If the same path is used in `where`, `select` uses the join of `where` (R24). | Implemented |
+| J1 | A `select` lambda returns **one value expression** or **one constructor call**. Each argument of the constructor is a value expression (the rules of [3. Conditions (`where`)](03-where.md)). An entity itself can also be a value ([Select entities](#select-entities)). An `if` or `when` that picks a value becomes `case when` ([3.11](03-where.md#311-values-chosen-by-a-condition)). An association path used only in `select` becomes a `left join` alias, so no rows are lost. A required association (`optional = false`) is an inner join (A4). If the same path is used in `where`, `select` uses the join of `where` (R24). | Implemented |
 | J2 | For a constructor, lambdaQL selects only the columns and calls the constructor itself. It does not write `select new`. `Pair`/`Triple` are made in the same way. | Implemented |
 | J3 | If there are aggregates, every non-aggregate value in `select` and `having` (and the values of `insert ... select`) must be a `groupBy` key. If not, an error happens at analysis time. | Implemented. The error is `TranslationException` (`LQL-3035`, see [11](../11-errors-and-languages.md)) |
 | J4 | `sum`/`avg`/`min`/`max` give NULL when there are no rows or all values are NULL. `count` gives 0. Write constructor parameters as nullable. If NULL comes to a non-null parameter, `IllegalStateException` is thrown. | Implemented |

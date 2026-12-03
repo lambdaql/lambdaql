@@ -156,7 +156,7 @@ persistence unit ごとに `SargablePolicy.register(emf, SargableMode.STRICT)` �
 | `!Boolean.TRUE.equals(o.getActive())` | `e0.active <> :p1` | NULL: 選ばれない（SQL の意味） |
 | `!o.getActive()`（nullable な `Boolean`） | `e0.active = false` | NULL: 選ばれない（NULL は false ではない） |
 | `x == null`、`x != null` | `is null`、`is not null` | 2 値 |
-| `o.getCnt() >= 2.5`（整数のカラム、小数の値） | 書いた値のまま比較: 定数はリテラル（`e0.cnt >= 2.5`）、キャプチャ値と IN リストも小数のリテラル（`e0.cnt >= 2.5BD`、`in (2.5BD, 3.0BD)`） | インデックスのレンジスキャンを維持（MariaDB で実測）。以前のように値を切り捨てて誤った行を返すことはない |
+| `o.getCnt() >= 2.5`（整数のカラム、小数の値） | 定数はリテラル（`e0.cnt >= 2.5`）。キャプチャ値は結果が変わらない方向に切り上げ・切り捨てた整数をバインド（`e0.cnt >= :p1`、値 3）。`=` は `1=0`、`<>` は `is not null`、IN リストの小数の要素は除く | データベースがその値と比較した結果と同じ行。値が変わっても SQL 文は同じ |
 | 値オブジェクト（`@Embedded`）全体: `o.getAddress().equals(addr)`、`Objects.equals(o.getAddress(), addr)`、`!o.getAddress().equals(addr)` | カラムごとに展開: `e0.address.city = :p1 and e0.address.zip = :p2`、否定は `<> ... or ...`。`== null` はすべてのカラムが `is null`（and）、`!= null` は `is not null`（or） | カラムごとに SQL の意味: NULL のカラムは `=` にも `<>` にも一致しない。キャプチャしたオブジェクトが `null` なら一致する行なし（`WARN` レベルの `LQL-4045`） |
 | NULL になれないカラム（id、プリミティブ型、`nullable = false`、パスに関連の段階がない）の `o.getId() == null` | `1=0`。比較と一緒に書くとチェックを取り除く: `o.getId() != null && o.getId() == id` は `e0.id = :p1` | カラムに NULL がない。関連を通るパス（`o.getCustomer().getId()`）はチェックを維持 |
 | `!`、`&&`、`\|\|` | `NOT`、`AND`、`OR` | SQL の 3 値論理 |
@@ -208,8 +208,8 @@ persistence unit ごとに `SargablePolicy.register(emf, SargableMode.STRICT)` �
 その他のルール:
 
 - `x.compareTo(y) > 0`、`isBefore`、`isAfter`、`isEqual` は `x > y` などになります。
-- エンティティの値に対する `String` のメソッドは HQL の標準関数になります: `toLowerCase()` は `lower(x)`、`substring(a, b)` は `substring(x, a + 1, b - a)`、`+` は `concat(...)`（[3.8.1](03-where.md#381-string-functions)）。
-- ラムダ式に直接書いた定数（コンパイル時の `static final` 定数を含む）はリテラルです: `o.getPrice() > 100` は `e0.price > 100.0`、`"O'Brien"` は `'O''Brien'`。キャプチャ値と計算した値（`new BigDecimal("1.5")`）はバインドパラメーターです。例外: 整数のカラムと比べる小数のキャプチャ値は、小数のリテラル（`2.5BD`）です。
+- エンティティの値に対する `String` のメソッドは HQL の標準関数になります: `toLowerCase()` は `lower(x)`、`substring(a, b)` は `substring(x, a + 1, b - a)`、`+` は `concat(...)`（[3.7.1](03-where.md#371-string-functions)）。
+- ラムダ式に直接書いた定数（コンパイル時の `static final` 定数を含む）はリテラルです: `o.getPrice() > 100` は `e0.price > 100.0`、`"O'Brien"` は `'O''Brien'`。キャプチャ値と計算した値（`new BigDecimal("1.5")`）はバインドパラメーターです。整数のカラムと比較する小数のキャプチャ値は、結果が変わらない方向に切り上げ・切り捨てた整数でバインドします。
 - javac はときどき `!` の位置を動かします（ド・モルガン、二重否定）。それでも結果は変わりません。
   lambdaQL は各条件をちょうど 1 回ずつ残し、論理を「単純化」しません。
 - Java では常に真になる条件（`x > 5 || !(x > 5)`）を書いても、単純化しません。
@@ -235,7 +235,7 @@ persistence unit ごとに `SargablePolicy.register(emf, SargableMode.STRICT)` �
 | G6 | `NaN`: H2 は NaN を最大の値としてソートし `NaN = NaN` が true、MariaDB は保存できない、Oracle は `BINARY_DOUBLE` にだけ保存できる | キャプチャした NaN や Infinity はエラー。保存された NaN は DB に従う |
 | G7 | `float` カラムと `double` の値の比較: DB ごとに結果が違う | float/double について **Java とビット単位まで同じ結果は約束しない**。lambdaQL は `CAST` を追加しない。カラムのマッピングを自分で選んでください（例: Oracle の `binary_float` / `binary_double`） |
 | G9 | `x > 5 \|\| !(x > 5)` は NULL の行を除く | 単純化せず、書いたとおりにレンダリング |
-| G10 | SQL は評価の順序を約束しない: `qty != 0 && total / qty > 2` でもゼロ除算になりうる | 書いたとおりにレンダリング。ガードに頼らず、割り算なしで比較してください（[3.12](03-where.md#312-errors-that-depend-on-order-of-evaluation)） |
+| G10 | SQL は評価の順序を約束しない: `qty != 0 && total / qty > 2` でもゼロ除算になりうる | 書いたとおりにレンダリング。ガードに頼らず、割り算なしで比較してください（[3.14](03-where.md#314-errors-that-depend-on-order-of-evaluation)） |
 | G11 | 文字列: MariaDB の `_ci` は大文字小文字と末尾の空白を無視、Oracle は `''` を NULL として保存、Oracle の `NLS_SORT` は JVM のロケールに従う | ドキュメントに記載: 文字列の比較とソートは DB に従う。Oracle では `NLS_SORT=BINARY` を設定してください（セッションの初期化か `-Duser.language=en`）。Oracle では `"".equals(x)` と `isEmpty()` の動作が違う |
 | G12 | オブジェクトに対する Java の `==` は同一性（128 以上の `Long`、`new String` は false） | lambdaQL は `==` を値の等価性と定義 |
 | G13 | 0/1 以外の値を入れたレガシーの boolean カラム（MariaDB の `TINYINT(1)`、Oracle の `NUMBER(1)`）は違う読まれ方をする | Hibernate が作った DDL（`bit(1)`、Oracle 23 の `boolean`）は問題ない。レガシーのスキーマには注意してください |
@@ -351,7 +351,7 @@ lambdaQL は、この一覧の形に対してほとんどの場合、はっき�
 
 | サポートしない | 代わりの書き方 |
 |---|---|
-| boolean の三項演算子 `c ? x : y` | `&&` / `\|\|`。値を選ぶ三項演算子はサポート: キャプチャ値と定数だけならバインドパラメーター、エンティティの値を使うなら `case when`（[3.5.1](03-where.md#351-values-chosen-by-a-condition)） |
+| boolean の三項演算子 `c ? x : y` | `&&` / `\|\|`。値を選ぶ三項演算子はサポート: キャプチャ値と定数だけならバインドパラメーター、エンティティの値を使うなら `case when`（[3.11](03-where.md#311-values-chosen-by-a-condition)） |
 | （サポート: `c ? x : false`、`c ? true : x`、`c ? false : true`） | それぞれ `AND`、`OR`、`NOT` を意味する |
 | 短絡評価をしない `&`、`\|`、`^` | `&&`、`\|\|` |
 | エンティティ `==` エンティティ（`o.getCustomer() == c`） | `o.getCustomer().getId() == c.getId()`（`LQL-3011`） |
@@ -369,7 +369,7 @@ lambdaQL は、この一覧の形に対してほとんどの場合、はっき�
 
 | サポートしない | 代わりの書き方 |
 |---|---|
-| 同じ意味の SQL 関数がない Java の `String` のメソッド（`strip`、`matches`、`charAt` など、`LQL-3008`）。サポートするメソッドは [3.8.1](03-where.md#381-string-functions) | – |
+| 同じ意味の SQL 関数がない Java の `String` のメソッド（`strip`、`matches`、`charAt` など、`LQL-3008`）。サポートするメソッドは [3.7.1](03-where.md#371-string-functions) | – |
 | 日付の関数（`YEAR(col) == 2024`） | 範囲: `o.getUpdateAt() >= from && o.getUpdateAt() < to` |
 | ジェネリックな戻り値の型（`<X> X nvl(X, X)`）、エンティティ、コレクション、`void` を返す `@SqlFunction` | 次のどれか: `Double`、`Integer`、`Long`、`BigDecimal`、`String`、`LocalDate`、`LocalDateTime`、`Boolean` |
 | Hibernate の組み込み関数（`COALESCE`、`ROUND`、`SYSDATE`、...）と同じ名前の `@SqlFunction` | 接頭辞かスキーマ名（`PUBLIC.SQ_FN`）を使う |

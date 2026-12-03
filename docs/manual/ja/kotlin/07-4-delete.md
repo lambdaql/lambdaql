@@ -202,7 +202,7 @@ assertThrows(NonUniqueResultException::class.java) {
 ```
 
 2 つ目の文は、価格が 100 より大きい注文が 2 つ以上あるので、何も削除しません。
-id は NULL になれないので、`it.id == id` は単純な `e0.id = :p1` になります（[3.6.2](03-where.md#362--compares-values) を参照）。
+id は NULL になれないので、`it.id == id` は単純な `e0.id = :p1` になります（[3.12.2](03-where.md#3122--compares-values) を参照）。
 
 - `executeOne()` を `orderBy` や `limit` と一緒に使うとエラー（`IllegalStateException`）です。
 - `limit` と `executeOne()` は、まだ複合キーのエンティティをサポートしていません。

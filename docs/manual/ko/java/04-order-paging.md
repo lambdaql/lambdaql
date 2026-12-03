@@ -417,7 +417,7 @@ assertEquals("select e0 from Order e0 order by e0.kind asc nulls first",
 ```
 
 별칭은 `where`와 함께 사용합니다. `where`가 같은 경로를 이미 조인했다면 정렬은 그 조인을 사용합니다.
-아래 조건은 고객이 있는 주문에서만 참이므로 이 조인은 inner join이고, 고객 없는 주문은 이미 빠져 있습니다([3.10](03-where.md#310-association-paths) 참고).
+아래 조건은 고객이 있는 주문에서만 참이므로 이 조인은 inner join이고, 고객 없는 주문은 이미 빠져 있습니다([3.13](03-where.md#313-association-paths) 참고).
 
 <!-- region: SortQueryTest.java#sort-path-where -->
 ```java
@@ -474,11 +474,19 @@ assertEquals("LQL-3031", constant.code());
 
 lambdaQL은 `orderBy`를 호출할 때 이를 확인하고 `LambdaQLException`을 던집니다(예: 조건으로 고른 정렬 함수는 `LQL-2023`, 엔티티를 쓰지 않는 키는 `LQL-3031`).
 모든 키는 엔티티를 사용해야 합니다. 상수나 캡처한 값만으로 된 키는 거부됩니다.
-키 값 안의 삼항 연산자(`asc(o.isActive() ? 0 : 1)`)는 `case when`이 됩니다([3.5.1](03-where.md#351-values-chosen-by-a-condition) 참고).
+키 값 안의 삼항 연산자(`asc(o.isActive() ? 0 : 1)`)는 `case when`이 됩니다([3.11](03-where.md#311-values-chosen-by-a-condition) 참고).
+
+<!-- region: CaseWhenTest.java#case-sort -->
+```java
+// active orders first, then by price
+OrderedSelectQuery<Order> q = qb.from(Order.class).orderBy(o -> asc(o.isActive() ? 0 : 1).asc(o.getPrice())).limit(10);
+assertEquals("select e0 from Order e0 order by case when e0.active = true then 0 else 1 end asc, e0.price asc, e0.id asc",
+        q.toHql().hql());
+```
 
 실행 시점에 방향을 바꿔야 한다면 변수로 전달하십시오: `sort(key, dir)`. 키 자체를 바꿔야 한다면 일반 Java 코드의 두 분기에서 쿼리를 따로 만드십시오.
 
-예제 코드: [`ManualJavaSortTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/ManualJavaSortTest.java)(`sort-body`).
+예제 코드: [`ManualJavaSortTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/ManualJavaSortTest.java)(`sort-body`), [`CaseWhenTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/CaseWhenTest.java)(`case-sort`).
 
 <a id="47-order-of-calls"></a>
 ## 4.7 호출 순서

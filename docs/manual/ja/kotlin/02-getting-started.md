@@ -344,7 +344,7 @@ val q = qb.from(Order::class.java).where { it.customer?.name == name }
 assertEquals("select e0 from Order e0 join e0.customer j1 where j1.name = :p1", q.toHql().hql())
 ```
 
-`name` は non-null の `String` なので、lambdaQL は単純な `=` を使います（[3.6](03-where.md#36-null-rules) を参照）。
+`name` は non-null の `String` なので、lambdaQL は単純な `=` を使います（[3.12](03-where.md#312-null-rules) を参照）。
 
 **データベースごとの SQL**
 
@@ -364,7 +364,7 @@ where c1_0.name=?
 - `it.customer!!.name == name`: 顧客のある注文だけが結果に出るので、内部結合の `join` です。
 
 顧客のない注文だけを探すには、`it.customer == null` のように関連そのものを比較してください。結合なしの `e0.customer is null` になります。
-詳しいルールは [3.10](03-where.md#310-association-paths) を参照してください。
+詳しいルールは [3.13](03-where.md#313-association-paths) を参照してください。
 
 コード例: [`ManualKotlinStartTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinStartTest.kt)（`first-query`、`captured`、`many-where`、`step-where`、`join-path`）。
 

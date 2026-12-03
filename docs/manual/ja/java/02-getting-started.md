@@ -348,7 +348,7 @@ where c1_0.name=?
 
 顧客のない注文を探すには、関連を比較してください。`o.getCustomer() == null` は `e0.customer is null` になります（結合なし）。
 null ガード（`o.getCustomer() == null || ...`）を書くと、顧客のない注文も条件に合うので `left join` になり、そのような注文も結果に残ります。
-[3.10](03-where.md#310-association-paths) を参照してください。
+[3.13](03-where.md#313-association-paths) を参照してください。
 
 コード例: [`ManualJavaStartTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/ManualJavaStartTest.java)（`first-query`、`captured`、`many-where`、`step-by-step`）、[`SelectQueryTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/SelectQueryTest.java)（`inner-join`）。
 

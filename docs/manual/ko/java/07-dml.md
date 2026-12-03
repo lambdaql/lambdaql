@@ -212,10 +212,28 @@ assertEquals("update Order e0 set e0.price = coalesce((select sum(s1.price) from
 | `Objects.requireNonNullElse(a, b)` | `coalesce(a, b)` |
 | `o.setCnt(o.getCnt() + 1)` | 지원. javac가 값을 언박싱하고 박싱하지만 lambdaQL은 이를 무시함 |
 | `o.setStatus((short) 1)` | `short`나 `byte` 필드에 javac가 요구하는 캐스트. 상수는 리터럴로 유지됨 |
-| `o.setActive(!o.isActive())`(토글), 값을 고르는 삼항 연산자 | `case when`([3.5.1](03-where.md#351-values-chosen-by-a-condition)) |
-| `o.setDescription(o.getDescription() + "_x")` | `concat(e0.description, '_x')`([3.8.1](03-where.md#381-string-functions)) |
+| `o.setActive(!o.isActive())`(토글), 값을 고르는 삼항 연산자 | `case when`([3.11](03-where.md#311-values-chosen-by-a-condition)) |
+| `o.setDescription(o.getDescription() + "_x")` | `concat(e0.description, '_x')`([3.7.1](03-where.md#371-string-functions)) |
 | 값으로 쓴 `LocalDateTime.now()` | 애플리케이션에서 계산해 바인딩 |
 | `UpdateSet<Order> u = qb.update(...).set(...)`(또는 `var`) | update를 단계별로 구성([PATCH](07-2-update.md#many-set-calls-patch) 참고) |
+
+값을 고르는 삼항 연산자와 토글은 `case when … end`가 됩니다.
+
+<!-- region: CaseWhenTest.java#case-set -->
+```java
+// 10 % off the orders above 100
+ExecutableUpdate<Order> u = qb.update(Order.class).set(o -> o.setPrice(o.getPrice() > 100 ? o.getPrice() * 0.9 : o.getPrice())).all();
+assertEquals("update Order e0 set e0.price = case when e0.price > 100.0 then (e0.price * 0.9) else e0.price end", u.toHql().hql());
+```
+
+<!-- region: CaseWhenTest.java#case-toggle -->
+```java
+// a toggle is a value chosen by a condition too
+ExecutableUpdate<Order> u = qb.update(Order.class).set(o -> o.setActive(!o.isActive())).all();
+assertEquals("update Order e0 set e0.active = case when e0.active = false then true else false end", u.toHql().hql());
+```
+
+예제 코드: [`CaseWhenTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/CaseWhenTest.java)(`case-set`, `case-toggle`).
 
 ---
 
@@ -408,7 +426,7 @@ lambdaQL은 `@Version` 필드에 할당하면 거부합니다(`LQL-3068`). U11�
 
 | # | 규칙 |
 |---|---|
-| U1 | 할당 람다 표현식에는 대상, 대상의 임베디드 경로, 연관의 `@Id`에 대한 **setter 호출과 `Dml.value(column, value)`만** 들어갑니다(`LQL-3037`). 대입 여부를 고르는 `if`(`LQL-2009`), 반복문, 지역 변수, 그 밖의 메서드 호출은 오류입니다. 값을 고르는 삼항 연산자는 지원합니다. 캡처 값과 상수만 쓰면(`flag ? 9 : 8`) 값으로 계산하고, 엔티티 값을 쓰면 `case when`이 됩니다([3.5.1](03-where.md#351-values-chosen-by-a-condition)). 할당이 없는 람다 표현식도 오류입니다. |
+| U1 | 할당 람다 표현식에는 대상, 대상의 임베디드 경로, 연관의 `@Id`에 대한 **setter 호출과 `Dml.value(column, value)`만** 들어갑니다(`LQL-3037`). 대입 여부를 고르는 `if`(`LQL-2009`), 반복문, 지역 변수, 그 밖의 메서드 호출은 오류입니다. 값을 고르는 삼항 연산자는 지원합니다. 캡처 값과 상수만 쓰면(`flag ? 9 : 8`) 값으로 계산하고, 엔티티 값을 쓰면 `case when`이 됩니다([3.11](03-where.md#311-values-chosen-by-a-condition)). 할당이 없는 람다 표현식도 오류입니다. |
 | U2 | 오른쪽은 `where`의 값 규칙([3. 조건(`where`)](03-where.md))을 따릅니다. 캡처 값은 바인드 파라미터이고, 람다 표현식에 적은 상수는 리터럴입니다. `Objects.requireNonNullElse(a, b)`는 `coalesce(a, b)`가 됩니다. |
 | U3 | 오른쪽은 **이전** 값을 읽습니다. 같은 문장에서 컬럼에 할당한 뒤 그 컬럼을 읽으면 오류입니다. |
 | U4 | 같은 물리 컬럼에 두 번 할당하면 오류입니다. 여러 `set()` 호출에 걸친 경우도 마찬가지입니다. |

@@ -417,7 +417,7 @@ assertEquals("select e0 from Order e0 order by e0.kind asc nulls first",
 ```
 
 别名与 `where` 共用。如果 `where` 已经 join 了同一路径，排序就使用该 join。
-下面的条件只在有客户的订单上为真，所以这个 join 是 inner join，没有客户的订单已经被排除（见 [3.10](03-where.md#310-association-paths)）。
+下面的条件只在有客户的订单上为真，所以这个 join 是 inner join，没有客户的订单已经被排除（见 [3.13](03-where.md#313-association-paths)）。
 
 <!-- region: SortQueryTest.java#sort-path-where -->
 ```java
@@ -474,11 +474,19 @@ assertEquals("LQL-3031", constant.code());
 
 lambdaQL 在调用 `orderBy` 时检查这一点，并抛出 `LambdaQLException`（例如，按条件选择的排序函数为 `LQL-2023`，不使用实体的排序键为 `LQL-3031`）。
 所有排序键都必须使用实体。只由常量或捕获值构成的排序键会被拒绝。
-排序键值中的三元运算符（`asc(o.isActive() ? 0 : 1)`）会变成 `case when`（见 [3.5.1](03-where.md#351-values-chosen-by-a-condition)）。
+排序键值中的三元运算符（`asc(o.isActive() ? 0 : 1)`）会变成 `case when`（见 [3.11](03-where.md#311-values-chosen-by-a-condition)）。
+
+<!-- region: CaseWhenTest.java#case-sort -->
+```java
+// active orders first, then by price
+OrderedSelectQuery<Order> q = qb.from(Order.class).orderBy(o -> asc(o.isActive() ? 0 : 1).asc(o.getPrice())).limit(10);
+assertEquals("select e0 from Order e0 order by case when e0.active = true then 0 else 1 end asc, e0.price asc, e0.id asc",
+        q.toHql().hql());
+```
 
 如果需要在运行时改变方向，请用变量传入：`sort(key, dir)`。如果需要改变排序键本身，请在普通 Java 代码的两个分支中分别构建查询。
 
-示例代码：[`ManualJavaSortTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/ManualJavaSortTest.java)（`sort-body`）。
+示例代码：[`ManualJavaSortTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/ManualJavaSortTest.java)（`sort-body`）、[`CaseWhenTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/CaseWhenTest.java)（`case-sort`）。
 
 <a id="47-order-of-calls"></a>
 ## 4.7 调用顺序

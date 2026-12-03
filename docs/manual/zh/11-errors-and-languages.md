@@ -408,7 +408,7 @@ lambdaQL 目前记录的警告：
 
 | 错误码 | 发生条件 |
 |---|---|
-| `LQL-4045` | `=`、`<>`（`==`、`!=`、`equals`、`Objects.equals`）的捕获值为 `null`，因此没有匹配的行时（SQL 语义）。只有执行时才能知道。以 `WARN` 级别记录。像大小比较那样经过拆箱为自身基本类型（`min.doubleValue()`）时为 `DEBUG` 级别。要查找 NULL，请写 `x == null`（见 3.6：[Java](java/03-where.md#36-null-rules) \| [Kotlin](kotlin/03-where.md#36-null-rules)） |
+| `LQL-4045` | `=`、`<>`（`==`、`!=`、`equals`、`Objects.equals`）的捕获值为 `null`，因此没有匹配的行时（SQL 语义）。只有执行时才能知道。以 `WARN` 级别记录。像大小比较那样经过拆箱为自身基本类型（`min.doubleValue()`）时为 `DEBUG` 级别。要查找 NULL，请写 `x == null`（见 3.6：[Java](java/03-where.md#312-null-rules) \| [Kotlin](kotlin/03-where.md#312-null-rules)） |
 | `LQL-5001` | 条件中数据库函数包裹列时（`OrderFns.discount(o.getPrice()) > 10`、作用于列的 Boolean 函数、`IN` 或 `IS NULL` 中的函数、由 `String` 方法生成的 `lower(e0.description)` 等标准函数）。无法使用普通索引。每个 `where` Lambda 表达式以 `WARN` 级别记录一次。在 Oracle 或 PostgreSQL 中存在相同表达式的基于函数（表达式）的索引时不记录（见 [8.9](java/08-procedures-functions.md#89-warning-functions-on-columns-and-indexes-sargable)） |
 | `LQL-5002` | 子查询有 `orderBy` 但没有 `limit`，lambdaQL 移除排序时（排序不影响结果） |
 | `LQL-5003` | 外部排序（Spring `Sort`、`SortSpec.ofPath`）使用了排序规则中没有的名称，且模式为 `SortMode.INFO`（默认值，以 `INFO` 级别记录）或 `SortMode.WARN`（以 `WARN` 级别记录）时。排序会执行。每个实体和名称记录一次（见 [4.10 排序策略](java/04-order-paging.md#sort-policy)） |
@@ -417,7 +417,7 @@ lambdaQL 目前记录的警告：
 | `LQL-5006` | 只有 Oracle 重载查询（`all_arguments`）失败时。不检查重载直接调用。以 `INFO` 级别记录 |
 | `LQL-5007` | 值一侧的数据库函数在 MariaDB、MySQL 中为 `NOT DETERMINISTIC`，在 PostgreSQL 中为 `VOLATILE`，并把该值与列比较时（`o.getPrice() > OrderFns.nondet(base)`）。函数逐行计算，比较列的索引无法使用（已通过三种数据库的执行计划确认）。以 `WARN` 级别记录 |
 | `LQL-5008` | 无法读取 SARGable 检查用的索引或函数元数据时（例如没有权限）。以 `INFO` 级别记录。`LQL-5001` 照常记录，`LQL-5007` 不检查 |
-| `LQL-5009` | 条件以 SQL 语义比较实体值，在 Java、Kotlin 中会匹配的 NULL 行可能被排除时：实体值之间的 `==`/`equals`、与值的 `!=`、可为 NULL 的 `Boolean` 的 `!`、子查询 `NOT IN`。每个条件语句以 `DEBUG` 级别记录一次（见 3.6.3：[Java](java/03-where.md#363-write-your-null-checks-yourself) \| [Kotlin](kotlin/03-where.md#363-write-your-null-checks-yourself)） |
+| `LQL-5009` | 条件以 SQL 语义比较实体值，在 Java、Kotlin 中会匹配的 NULL 行可能被排除时：实体值之间的 `==`/`equals`、与值的 `!=`、可为 NULL 的 `Boolean` 的 `!`、子查询 `NOT IN`。每个条件语句以 `DEBUG` 级别记录一次（见 3.6.3：[Java](java/03-where.md#3123-write-your-null-checks-yourself) \| [Kotlin](kotlin/03-where.md#3123-write-your-null-checks-yourself)） |
 | `LQL-5010` | 在 `order by`、`distinct`、`group by` 中使用 `@Lob` 列时。H2 和 MariaDB 会执行，但 Oracle 拒绝（ORA-22848、ORA-22849）。`=` 比较在三种数据库中都可用。lambdaQL 不改写查询。每个列和用途以 `DEBUG` 级别记录一次（见 [4.5](java/04-order-paging.md#45-what-a-sort-key-can-be)） |
 | `LQL-5011` | 按 `@Enumerated(EnumType.STRING)` 枚举列排序时。数据库按名称排序，Java、Kotlin 按声明顺序排序，因此顺序可能不同。lambdaQL 不改写查询。每个列以 `DEBUG` 级别记录一次。`ORDINAL` 不记录（见 [4.5](java/04-order-paging.md#45-what-a-sort-key-can-be)） |
 | `LQL-5012` | 只由一个列和值构成的算术运算（`+ - * /`）位于条件的列一侧时（`o.getCnt() * 2 > n`）。可以移到值一侧。以 `WARN` 级别记录。在 `SargableMode.STRICT` 下为 `LQL-3066` 错误（见 [8.9](java/08-procedures-functions.md#89-warning-functions-on-columns-and-indexes-sargable)） |

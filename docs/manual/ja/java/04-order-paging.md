@@ -417,7 +417,7 @@ assertEquals("select e0 from Order e0 order by e0.kind asc nulls first",
 ```
 
 エイリアスは `where` と一緒に使います。`where` が同じパスをすでに結合していれば、ソートはその結合を使います。
-下の条件は顧客のある注文でのみ真になるので、この結合は inner join で、顧客のない注文はすでに除かれています（[3.10](03-where.md#310-association-paths) を参照）。
+下の条件は顧客のある注文でのみ真になるので、この結合は inner join で、顧客のない注文はすでに除かれています（[3.13](03-where.md#313-association-paths) を参照）。
 
 <!-- region: SortQueryTest.java#sort-path-where -->
 ```java
@@ -474,11 +474,19 @@ assertEquals("LQL-3031", constant.code());
 
 lambdaQL は `orderBy` を呼び出したときにこれを確認し、`LambdaQLException` を投げます（例: 条件で選んだソート関数は `LQL-2023`、エンティティを使わないキーは `LQL-3031`）。
 すべてのキーはエンティティを使わなければなりません。定数やキャプチャした値だけのキーは拒否されます。
-キーの値の中の三項演算子（`asc(o.isActive() ? 0 : 1)`）は `case when` になります（[3.5.1](03-where.md#351-values-chosen-by-a-condition) を参照）。
+キーの値の中の三項演算子（`asc(o.isActive() ? 0 : 1)`）は `case when` になります（[3.11](03-where.md#311-values-chosen-by-a-condition) を参照）。
+
+<!-- region: CaseWhenTest.java#case-sort -->
+```java
+// active orders first, then by price
+OrderedSelectQuery<Order> q = qb.from(Order.class).orderBy(o -> asc(o.isActive() ? 0 : 1).asc(o.getPrice())).limit(10);
+assertEquals("select e0 from Order e0 order by case when e0.active = true then 0 else 1 end asc, e0.price asc, e0.id asc",
+        q.toHql().hql());
+```
 
 実行時に方向を変える必要があるなら、変数で渡してください: `sort(key, dir)`。キー自体を変える必要があるなら、通常の Java コードの 2 つの分岐でクエリを別々に作ってください。
 
-コード例: [`ManualJavaSortTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/ManualJavaSortTest.java)（`sort-body`）。
+コード例: [`ManualJavaSortTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/ManualJavaSortTest.java)（`sort-body`）、[`CaseWhenTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/CaseWhenTest.java)（`case-sort`）。
 
 <a id="47-order-of-calls"></a>
 ## 4.7 呼び出しの順序

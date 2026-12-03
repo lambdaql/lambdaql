@@ -70,7 +70,7 @@ lambdaQL **忽略**装箱和拆箱调用（`valueOf`、`intValue`、`doubleValue
 |---|---|---|
 | `o.getCnt() == 1`，cnt 为 NULL | NullPointerException | SQL 含义：UNKNOWN，不返回该行 |
 | `o.getTotal() > 100`，total 为 NULL | NullPointerException | 不返回该行 |
-| `!c.getVip()`（`Boolean`，示例实体 `Coded`），vip 为 NULL | NullPointerException | 不返回该行（见 [3.6.3](03-where.md#363-write-your-null-checks-yourself)） |
+| `!c.getVip()`（`Boolean`，示例实体 `Coded`），vip 为 NULL | NullPointerException | 不返回该行（见 [3.12.3](03-where.md#3123-write-your-null-checks-yourself)） |
 | `o.getPrice() > p`，捕获的 `Double p` 为 `null` | NullPointerException | 向 `e0.price > :p1` 绑定 NULL，没有匹配的行（`DEBUG` 级别 `LQL-4045`） |
 | `i.getQty() == q`，`qty` 是 `int`，捕获的 `Integer q` 为 `null` | NullPointerException | 向 `i.qty = :p1` 绑定 NULL，没有匹配的行（`DEBUG` 级别 `LQL-4045`） |
 | `o.getStatus() > p.intValue()`，捕获的 `Double p` 为 `null` | NullPointerException | 查询执行时**抛出异常**（`LQL-4012`） |
@@ -97,7 +97,7 @@ assertEquals("select e0 from Order e0 where e0.cnt is null or e0.cnt <> 1", notO
 
 在 Java 中，两个**对象**之间的 `==` 检查同一性（是否为内存中的同一个对象）。
 在 lambdaQL 中，两个对象之间的 `==` 是**值比较**。
-实体值和捕获值都遵循 SQL 含义（见 [3.6](03-where.md#36-null-rules)）。
+实体值和捕获值都遵循 SQL 含义（见 [3.12](03-where.md#312-null-rules)）。
 装箱缓存（-128 到 127 的 `Integer` 和 `Long`）以及 `new String(...)` 都不影响结果。
 
 javac 生成的比较取决于两侧的 **Java 类型**。
@@ -113,7 +113,7 @@ javac 生成的比较取决于两侧的 **Java 类型**。
 | 枚举 | 枚举 | 对象比较 | `x = :p1` |
 | `Boolean` 列 | `Boolean.TRUE` | 对象比较 | `e0.active = :p1` |
 | `Boolean` 列 | `true` | 拆箱 | `e0.active = true` |
-| 值对象（`@Embedded`） | 同类型的捕获值对象 | `equals` / 对象比较 | `e0.address.city = :p1 and e0.address.zip = :p2`（见 [3.10](03-where.md#310-association-paths)） |
+| 值对象（`@Embedded`） | 同类型的捕获值对象 | `equals` / 对象比较 | `e0.address.city = :p1 and e0.address.zip = :p2`（见 [3.13](03-where.md#313-association-paths)） |
 | 任意 | `null` | null 检查 | `x is null` |
 | 实体 | 实体（`o.getCustomer() == c`） | 对象比较 | –（请改为比较 id） |
 
@@ -147,7 +147,7 @@ assertEquals("select e0 from Order e0 where e0.cnt is null", nullCnt.toHql().hql
 要保留这样的行，请写 `o.getCnt() == null || o.getCnt() != wanted`。
 
 两个实体值（`o.getDescription() == o.getCustName()`）生成 `=` 和 `<>`。任一侧为 NULL 时都不匹配，NULL 与 NULL 也一样。
-结果可能与 Java 不同时，lambdaQL 以 `DEBUG` 级别记录 `LQL-5009`（见 [3.6.3](03-where.md#363-write-your-null-checks-yourself)）。
+结果可能与 Java 不同时，lambdaQL 以 `DEBUG` 级别记录 `LQL-5009`（见 [3.12.3](03-where.md#3123-write-your-null-checks-yourself)）。
 
 示例代码：[`ManualJavaWhereTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/ManualJavaWhereTest.java)（`boxed-equals`）。
 
@@ -170,7 +170,7 @@ assertEquals("select e0 from Order e0 where e0.cnt is null", nullCnt.toHql().hql
 - `==`、`equals`、`Objects.equals` 对 NULL 的处理相同。列为 NULL 或 `p` 为 `null` 时没有匹配的行。需要 NULL 行时，请直接写 `o.getDescription() == null`。
 - 比较遵循**数据库排序规则（collation）**，而不是 Java。MariaDB 的 `_ci` 排序规则忽略大小写和尾部空格。Oracle 把 `''` 存储为 NULL。
 - 直接写在 Lambda 中的字符串常量成为 HQL 字面量，单引号会被转义（`'O''Brien'`）。捕获的字符串始终是绑定参数（见 [3.3](03-where.md#33-basic-form)）。
-- 列上的 `startsWith`、`endsWith`、`contains` 变为 `like`（[3.8](03-where.md#38-strings)）。`trim`、`toUpperCase`、`substring` 等方法变为 SQL 函数（[3.8.1](03-where.md#381-string-functions)）。
+- 列上的 `startsWith`、`endsWith`、`contains` 变为 `like`（[3.7](03-where.md#37-strings)）。`trim`、`toUpperCase`、`substring` 等方法变为 SQL 函数（[3.7.1](03-where.md#371-string-functions)）。
 - Lambda 中的字符串 `+` 变为 `concat(...)`。只拼接捕获值时，在 Java 中构建字符串后绑定。像下面这样在 Lambda 之外构建，结果也相同。
 
 <!-- region: ManualJavaNotesTest.java#string-outside -->
@@ -221,8 +221,8 @@ lambdaQL 知道这一点。
 - 支持 `long`、`int`、`short`、`byte`、`char`、`float`、`double` 值的比较。
 - 常量会被转换为列的类型。例如，对 `short` 列而言，`int` 常量 `10` 会变成 `short` 值。
 - 单独的 `boolean` getter 就是条件：`o.isActive()` 变成 `e0.active = true`。
-- 布尔列与条件的比较 `o.isActive() == (o.getStatus() > s)` 中，条件一侧变成 `case when`。需要索引时，请拆成 `&&` 和 `||` 来写（见 [3.7](03-where.md#37-boolean-columns)）。
-- 基本类型属性（`boolean active`、`int qty`）与 `@Id` 或 `nullable = false` 列一样，被视为“不可能为 NULL”。因此 lambdaQL 可以省略对这些属性的 null 检查，`o.getId() == null` 变成 `1=0`（[3.6.2](03-where.md#362--on-objects-compares-values)）。
+- 布尔列与条件的比较 `o.isActive() == (o.getStatus() > s)` 中，条件一侧变成 `case when`。需要索引时，请拆成 `&&` 和 `||` 来写（见 [3.8](03-where.md#38-boolean-columns)）。
+- 基本类型属性（`boolean active`、`int qty`）与 `@Id` 或 `nullable = false` 列一样，被视为“不可能为 NULL”。因此 lambdaQL 可以省略对这些属性的 null 检查，`o.getId() == null` 变成 `1=0`（[3.12.2](03-where.md#3122--on-objects-compares-values)）。
 
 <a id="97-float-double-and-bigdecimal"></a>
 ## 9.7 float、double、BigDecimal
@@ -234,7 +234,7 @@ lambdaQL 知道这一点。
 | 捕获的 `NaN`、`Infinity` | 查询执行时**抛出异常** |
 | 存储在数据库中的 `NaN` | 遵循数据库（H2 把它当作最大值排序，MariaDB 无法存储） |
 | `BigDecimal` 的相等比较 | Java 的 `equals` 会比较标度（`1.0` 不等于 `1.00`）。lambdaQL 比较的是**值** |
-| 整数 `/` | 各数据库结果不同（MariaDB 中 `5/2 = 2.5`）。最终规则尚未确定。请避免使用 |
+| 整数 `/` | 列侧结果取决于数据库（MariaDB 中 `5/2 = 2.5`）。lambdaQL 原样写出。请避免使用 |
 
 <a id="98-lambdas-in-instance-methods-capture-this"></a>
 ## 9.8 实例方法中的 Lambda 会捕获 this
@@ -341,7 +341,7 @@ lambdaQL 的静态辅助类 `By`（排序函数）、`Agg`（聚合）、`Dml`�
 | Q 类、`Order_.price` | getter：`o.getPrice()` |
 | `count()`、`sum(...)` 等 | `Agg.count()`、`Agg.sum(...)`（[6](06-select-group.md)） |
 | `coalesce(a, b)` | `set` 值中的 `Objects.requireNonNullElse(a, b)` |
-| `like(...)`、`lower(...)`、`upper(...)` | `startsWith`、`toLowerCase()`、`toUpperCase()` 等 `String` 方法（[3.8.1](03-where.md#381-string-functions)） |
+| `like(...)`、`lower(...)`、`upper(...)` | `startsWith`、`toLowerCase()`、`toUpperCase()` 等 `String` 方法（[3.7.1](03-where.md#371-string-functions)） |
 | `currentTimestamp()` | `LocalDateTime.now()`。在应用程序中计算并绑定 |
 | 作用于实体值的自定义静态工具方法 | **拒绝**。带有 `@SqlFunction` 的数据库函数除外（[8](08-procedures-functions.md)） |
 
@@ -369,7 +369,7 @@ assertEquals("LQL-3008", assertThrows(LambdaQLException.class,
 | 带局部变量的块 Lambda `o -> { ...; return ...; }` | 在 `where`、`orderBy`、`select` 中拒绝 |
 | 只包含 setter 调用的块 Lambda | 在 `set`、`values`、`insert ... select` 中允许（[7](07-dml.md)） |
 | `if`、`for`、`while`、`switch`（语句或表达式）、`try` | 拒绝 |
-| 三元运算符 `c ? x : y` | 只允许 `c ? x : false`、`c ? true : x`、`c ? false : true`（[3.5](03-where.md#35-and-or-not)） |
+| 三元运算符 `c ? x : y` | 只允许 `c ? x : false`、`c ? true : x`、`c ? false : true`（[3.10](03-where.md#310-and-or-not)） |
 | 布尔值上的 `&`、`\|`、`^` | 拒绝。请使用 `&&`、`\|\|` |
 | Stream、嵌套 Lambda（`sub` 子查询除外） | 拒绝 |
 | Lambda 中的 `List.of(...)`、`Arrays.asList(...)` | 作为 `contains` 的接收对象时在 Java 中创建并绑定（`in (:p1)`）。在 `groupBy` 中是键列表 |

@@ -348,7 +348,7 @@ where c1_0.name=?
 
 要查找没有客户的订单，请比较关联本身。`o.getCustomer() == null` 生成 `e0.customer is null`（没有连接）。
 使用 null 守卫（`o.getCustomer() == null || ...`）时，没有客户的订单也满足条件，因此成为 `left join`，这些订单也会保留在结果中。
-请参阅 [3.10](03-where.md#310-association-paths)。
+请参阅 [3.13](03-where.md#313-association-paths)。
 
 示例代码：[`ManualJavaStartTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/ManualJavaStartTest.java)（`first-query`、`captured`、`many-where`、`step-by-step`）、[`SelectQueryTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/SelectQueryTest.java)（`inner-join`）。
 

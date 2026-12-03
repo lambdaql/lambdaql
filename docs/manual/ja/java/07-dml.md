@@ -212,10 +212,28 @@ assertEquals("update Order e0 set e0.price = coalesce((select sum(s1.price) from
 | `Objects.requireNonNullElse(a, b)` | `coalesce(a, b)` |
 | `o.setCnt(o.getCnt() + 1)` | サポートします。javac は値をアンボクシングしてボクシングしますが、lambdaQL はそれを無視します |
 | `o.setStatus((short) 1)` | `short` や `byte` のフィールドに javac が要求するキャストです。定数はリテラルのままです |
-| `o.setActive(!o.isActive())`（トグル）、値を選ぶ三項演算子 | `case when`（[3.5.1](03-where.md#351-values-chosen-by-a-condition)） |
-| `o.setDescription(o.getDescription() + "_x")` | `concat(e0.description, '_x')`（[3.8.1](03-where.md#381-string-functions)） |
+| `o.setActive(!o.isActive())`（トグル）、値を選ぶ三項演算子 | `case when`（[3.11](03-where.md#311-values-chosen-by-a-condition)） |
+| `o.setDescription(o.getDescription() + "_x")` | `concat(e0.description, '_x')`（[3.7.1](03-where.md#371-string-functions)） |
 | 値としての `LocalDateTime.now()` | アプリケーションで計算してバインドします |
 | `UpdateSet<Order> u = qb.update(...).set(...)`（または `var`） | update を段階的に組み立てます（[PATCH](07-2-update.md#many-set-calls-patch) を参照） |
+
+値を選ぶ三項演算子とトグルは `case when … end` になります。
+
+<!-- region: CaseWhenTest.java#case-set -->
+```java
+// 10 % off the orders above 100
+ExecutableUpdate<Order> u = qb.update(Order.class).set(o -> o.setPrice(o.getPrice() > 100 ? o.getPrice() * 0.9 : o.getPrice())).all();
+assertEquals("update Order e0 set e0.price = case when e0.price > 100.0 then (e0.price * 0.9) else e0.price end", u.toHql().hql());
+```
+
+<!-- region: CaseWhenTest.java#case-toggle -->
+```java
+// a toggle is a value chosen by a condition too
+ExecutableUpdate<Order> u = qb.update(Order.class).set(o -> o.setActive(!o.isActive())).all();
+assertEquals("update Order e0 set e0.active = case when e0.active = false then true else false end", u.toHql().hql());
+```
+
+コード例: [`CaseWhenTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/CaseWhenTest.java)（`case-set`、`case-toggle`）。
 
 ---
 
@@ -408,7 +426,7 @@ lambdaQL は `@Version` フィールドへの代入を拒否します（`LQL-306
 
 | # | ルール |
 |---|---|
-| U1 | 代入のラムダ式には、対象、対象の埋め込みパス、関連の `@Id` に対する **setter 呼び出しと `Dml.value(column, value)` だけ** を書きます（`LQL-3037`）。代入するかどうかを選ぶ `if`（`LQL-2009`）、ループ、ローカル変数、その他のメソッド呼び出しはエラーです。値を選ぶ三項演算子はサポートします。キャプチャ値と定数だけを使う場合（`flag ? 9 : 8`）は値として計算し、エンティティの値を使う場合は `case when` になります（[3.5.1](03-where.md#351-values-chosen-by-a-condition)）。代入のないラムダ式もエラーです。 |
+| U1 | 代入のラムダ式には、対象、対象の埋め込みパス、関連の `@Id` に対する **setter 呼び出しと `Dml.value(column, value)` だけ** を書きます（`LQL-3037`）。代入するかどうかを選ぶ `if`（`LQL-2009`）、ループ、ローカル変数、その他のメソッド呼び出しはエラーです。値を選ぶ三項演算子はサポートします。キャプチャ値と定数だけを使う場合（`flag ? 9 : 8`）は値として計算し、エンティティの値を使う場合は `case when` になります（[3.11](03-where.md#311-values-chosen-by-a-condition)）。代入のないラムダ式もエラーです。 |
 | U2 | 右辺は `where` の値のルール（[3. 条件（`where`）](03-where.md)）に従います。キャプチャ値はバインドパラメーター、ラムダ式に書いた定数はリテラルです。`Objects.requireNonNullElse(a, b)` は `coalesce(a, b)` になります。 |
 | U3 | 右辺は **古い** 値を読みます。同じ文の中で、カラムに代入したあとにそのカラムを読むとエラーです。 |
 | U4 | 同じ物理カラムに 2 回代入するとエラーです。複数の `set()` 呼び出しにまたがる場合も同じです。 |

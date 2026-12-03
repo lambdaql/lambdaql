@@ -159,7 +159,7 @@ Example code: [`ManualKotlinNotesTest.kt`](https://github.com/lambdaql/lambdaql/
 | `it.description == it.custName` (two entity values) | `e0.description = e0.custName` | Either side is NULL: not returned. Also NULL and NULL (SQL meaning) |
 | `it.description.equals(text)` (`String?`) | Same as `==` | Same as `==` |
 | `x == null`, `x != null` | `is null`, `is not null` | Two-valued |
-| `it.cnt >= 2.5` (integer column, decimal value) | The value is compared as written: a constant is a literal (`e0.cnt >= 2.5`), and captured values and IN lists are also decimal literals (`e0.cnt >= 2.5BD`, `in (2.5BD, 3.0BD)`) | The index range scan is kept (measured on MariaDB). The value is not cut as before, so no wrong rows are returned |
+| `it.cnt >= 2.5` (integer column, decimal value) | Constants are literals (`e0.cnt >= 2.5`). A captured value is bound as a whole number rounded in the direction that keeps the result (`e0.cnt >= :p1`, value 3). `=` is `1=0`, `<>` is `is not null`, decimal elements of an IN list are left out | The same rows as the database gives for the value. The SQL text stays the same when the value changes |
 | A whole value object (`@Embedded`): `it.address == addr`, `it.address != addr` | Expanded per column: `e0.address.city = :p1 and e0.address.zip = :p2`, and the negation is `<> ... or ...`. `== null` is `is null` on all columns (and), `!= null` is `is not null` (or) | SQL meaning per column: a NULL column matches neither `=` nor `<>`. If the captured object is `null`, no row matches (`LQL-4045` at `WARN` level) |
 | `it.id == id` (`it.id` is `Long?`, `id` is a captured `Long`), `it.id == null`: a column that can never be NULL (id, primitive, `nullable = false`, no association step in the path) | `e0.id = :p1` instead of `not (e0.id is null or e0.id <> :p1)`. `it.id == null` is `1=0` | The column has no NULL. A path through an association (`it.customer?.id`) keeps the check |
 | `!`, `&&`, `\|\|` | `NOT`, `AND`, `OR` | SQL three-valued logic |
@@ -225,7 +225,7 @@ The Java-only rules R4 (`equals` on entity values) and R5 (Java null-safe helper
 Other rules:
 
 - `x.compareTo(y) > 0` becomes `x > y`. `isBefore`, `isAfter` and `isEqual` also become `<`, `>`, `=`.
-- Constants written directly in the lambda (including `const val`) are literals: `it.price > 100.0` is `e0.price > 100.0`, and `"O'Brien"` is `'O''Brien'`. Captured values and computed values (`BigDecimal("1.5")`) are bind parameters. Exception: a captured decimal value compared with an integer column is a decimal literal (`2.5BD`).
+- Constants written directly in the lambda (including `const val`) are literals: `it.price > 100.0` is `e0.price > 100.0`, and `"O'Brien"` is `'O''Brien'`. Captured values and computed values (`BigDecimal("1.5")`) are bind parameters. A decimal captured value compared with an integer column is bound as a whole number rounded in the direction that keeps the result.
 - The compiler sometimes moves `!` (De Morgan, double negation). The result still does not change.
   lambdaQL keeps each condition exactly once and does not "simplify" the logic you wrote.
 - If you write a condition that is always true in Kotlin (`x > 5 || !(x > 5)`), it is not simplified.
@@ -366,7 +366,7 @@ lambdaQL throws a clear error for every form in this list.
 
 | Not supported | Write instead |
 |---|---|
-| Boolean `if (c) x else y`, `takeIf` (`LQL-2021`), `when (subject)` with a subject (`LQL-2010`) | `&&` / `\|\|`. An `if`/`when` that picks a value is supported: a bind parameter if it uses only captured values and constants, `case when` if it uses entity values ([3.5.1](03-where.md#351-values-chosen-by-a-condition)) |
+| Boolean `if (c) x else y`, `takeIf` (`LQL-2021`), `when (subject)` with a subject (`LQL-2010`) | `&&` / `\|\|`. An `if`/`when` that picks a value is supported: a bind parameter if it uses only captured values and constants, `case when` if it uses entity values ([3.11](03-where.md#311-values-chosen-by-a-condition)) |
 | (Supported: `if (c) x else false`, `if (c) true else x`, `when { a -> true; ...; else -> false }`) | They mean `AND` and `OR` |
 | Boolean infix functions `and`, `or`, `xor` | `&&`, `\|\|` |
 | entity `==` entity (`it.customer == c`) (`LQL-3011`) | `it.customer?.id == c.id` |
@@ -385,7 +385,7 @@ lambdaQL throws a clear error for every form in this list.
 
 | Not supported | Write instead |
 |---|---|
-| String functions that have no SQL function of the same meaning (`padStart`, `split`, `LQL-3008`). For the supported functions, see [3.8.1](03-where.md#381-string-functions) | Compare directly |
+| String functions that have no SQL function of the same meaning (`padStart`, `split`, `LQL-3008`). For the supported functions, see [3.7.1](03-where.md#371-string-functions) | Compare directly |
 | `coerceAtLeast`, `toLocalDate` and other stdlib functions on columns | Compare directly, or use a DB function (`@SqlFunction`) |
 | Date functions (`YEAR(col) == 2024`) | A range: `it.updateAt!! >= from && it.updateAt!! < to` |
 | A `@SqlFunction` that returns a generic type (`fun <X> nvl(a: X, b: X): X`), an entity, a collection or `Unit` | One of: `Double`, `Integer` (`Int`), `Long`, `BigDecimal`, `String`, `LocalDate`, `LocalDateTime`, `Boolean` |

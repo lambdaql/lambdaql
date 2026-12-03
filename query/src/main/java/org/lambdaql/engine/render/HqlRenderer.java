@@ -1369,6 +1369,8 @@ public final class HqlRenderer {
         if (isHostLike(a) && isHostLike(b)) {
             return javaCompare(op, eval(a), eval(b), nullSafe) ? "1=1" : "1=0";
         }
+        String whole = wholeNumberCompare(op, a, b);
+        if (whole != null) return whole;
         if (nullSafe) {
             if (isHostLike(b)) return nullSafeWithValue(op, a, b);
             if (isHostLike(a)) return nullSafeWithValue(op, b, a);
@@ -1385,6 +1387,66 @@ public final class HqlRenderer {
         String text = value(a, peerType(b)) + " " + op.symbol() + " " + value(b, peerType(a));
         if ((op == CmpOp.EQ || op == CmpOp.NE) && !isHostLike(a) && !isHostLike(b) && (!nonNull(a) || !nonNull(b))) sqlMeaning(text);
         return text;
+    }
+
+    /**
+     * An integer column compared with a captured value that is not a whole number of the column type (2.5, 1e20):
+     * the value is rounded in the direction that keeps the result of the comparison, and bound as a parameter of the
+     * column type (ROADMAP D80). The rows are the same as the database gives for the value itself, and the HQL is the
+     * same for every value, so the query plan caches are reused.
+     * <ul>
+     *   <li>{@code col > 2.5} and {@code col <= 2.5}: rounded down ({@code col > :p1} with 2)</li>
+     *   <li>{@code col >= 2.5} and {@code col < 2.5}: rounded up ({@code col >= :p1} with 3)</li>
+     *   <li>{@code col = 2.5}: no row ({@code 1=0}); {@code col <> 2.5}: every row with a value ({@code col is not null})</li>
+     *   <li>a rounded value out of the column range: the comparison is already decided ({@code 1=0} or {@code is not null})</li>
+     * </ul>
+     * A constant written in the lambda is not handled here: it never changes, so it stays a literal ({@code col >= 2.5}).
+     *
+     * <p>Example: {@code o.getCnt() >= half} with {@code half = 2.5} gives {@code e0.cnt >= :p1} and {@code p1 = 3}.
+     *
+     * @param op the operator, for {@code a op b}
+     * @param a  one side
+     * @param b  the other side
+     * @return the condition, or {@code null} if this is not such a comparison
+     */
+    private String wholeNumberCompare(CmpOp op, Expr a, Expr b) {
+        Expr.Column col;
+        Expr host;
+        if (a instanceof Expr.Column c && b instanceof Expr.Host) {
+            col = c;
+            host = b;
+        } else if (b instanceof Expr.Column c && a instanceof Expr.Host) {
+            col = c;
+            host = a;
+            op = op.flip();                                   // written as "col op value" from here
+        } else {
+            return null;
+        }
+        Class<?> type = col.javaType();
+        if (!HostEvaluator.integral(type) || !(eval(host) instanceof Number n) || HostEvaluator.exactWhole(n, type) != null) return null;
+        java.math.BigDecimal d = HostEvaluator.decimal(n);
+        if (d == null) return null;                           // NaN and the infinities are rejected by the bind path
+        String x = value(col, null);
+        java.math.BigDecimal bound = switch (op) {
+            case GT, LE -> d.setScale(0, java.math.RoundingMode.FLOOR);
+            case GE, LT -> d.setScale(0, java.math.RoundingMode.CEILING);
+            default -> null;
+        };
+        boolean always = false, never = false;
+        if (bound == null) {
+            // = never matches a whole number; <> matches every value (a NULL column still does not match: SQL meaning)
+            if (op == CmpOp.EQ) never = true; else always = true;
+        } else {
+            java.math.BigDecimal[] range = HostEvaluator.range(type);
+            boolean below = range != null && bound.compareTo(range[0]) < 0, above = range != null && bound.compareTo(range[1]) > 0;
+            boolean greater = op == CmpOp.GT || op == CmpOp.GE;
+            if (below) { if (greater) always = true; else never = true; }
+            if (above) { if (greater) never = true; else always = true; }
+        }
+        if (never) return "1=0";
+        if (always) return x + " is not null";
+        Object param = type == java.math.BigInteger.class ? bound.toBigIntegerExact() : HostEvaluator.convert(bound, type);
+        return x + " " + op.symbol() + " " + bindRaw(param);
     }
 
     private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(HqlRenderer.class);
@@ -1489,8 +1551,16 @@ public final class HqlRenderer {
         String x = value(value, null);
         List<Object> list = new ArrayList<>();
         Class<?> peer = peerType(value);
-        // an element with no exact whole-number form (2.5) for a whole-number column: the whole list is bound as
-        // decimals, so the database compares 2.5 itself (Hibernate would cut it to 2; D48 B8)
+        // an integer column and elements that are not whole numbers of its type (2.5, 1e20): those can never match,
+        // so they are left out and the rest is bound as one list (ROADMAP D80; the database gives the same rows)
+        if (value instanceof Expr.Column && HostEvaluator.integral(peer)
+                && c.stream().anyMatch(o -> o instanceof Number n && HostEvaluator.exactWhole(n, peer) == null)) {
+            List<Object> kept = new ArrayList<>();
+            for (Object o : c) if (!(o instanceof Number n) || HostEvaluator.exactWhole(n, peer) != null) kept.add(HostEvaluator.convert(o, peer));
+            if (kept.isEmpty()) return positive ? "1=0" : x + " is not null";    // NOT IN: a NULL value still does not match
+            if (!positive && !nonNull(value)) sqlMeaning(x + " not in (...)");
+            return x + (positive ? " in (" : " not in (") + bindRaw(kept) + ")";
+        }
         boolean exact = HostEvaluator.integral(peer)
                 && c.stream().anyMatch(o -> o instanceof Number n && HostEvaluator.exactWhole(n, peer) == null);
         if (exact) {
@@ -1633,9 +1703,9 @@ public final class HqlRenderer {
 
     private String bind(Object v, Class<?> type) {
         Object x = HostEvaluator.convert(v, type);
-        // 2.5 or 1e20 for a whole-number column: written as a decimal literal, so the database compares the value
-        // itself. Hibernate types the parameter as the column type and would refuse or cut it (D48 B8; Hibernate 7
-        // also refuses a parameter bound with an explicit BigDecimal type). Only a number is written, never text.
+        // 2.5 or 1e20 for a whole-number type that is not a plain column comparison (a comparison with a column is
+        // rounded and bound by wholeNumberCompare, D80): written as a decimal literal, so the database compares the
+        // value itself. Hibernate types the parameter as the column type and would refuse or cut it (D48 B8).
         if (HostEvaluator.integral(type) && x instanceof Number n && !type.isInstance(x)) return decimalLiteral(n);
         return bindRaw(x);
     }

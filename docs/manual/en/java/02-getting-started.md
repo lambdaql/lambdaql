@@ -348,7 +348,7 @@ where c1_0.name=?
 
 To find orders without a customer, compare the association. `o.getCustomer() == null` becomes `e0.customer is null` (no join).
 If you use a null guard (`o.getCustomer() == null || ...`), orders without a customer also match the condition. So it becomes a `left join`, and those orders stay in the result.
-See [3.10](03-where.md#310-association-paths).
+See [3.13](03-where.md#313-association-paths).
 
 Example code: [`ManualJavaStartTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/ManualJavaStartTest.java) (`first-query`, `captured`, `many-where`, `step-by-step`), [`SelectQueryTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/SelectQueryTest.java) (`inner-join`).
 

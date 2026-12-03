@@ -12,10 +12,10 @@
 
 **lambdaQL 람다 표현식은 코드가 아니라 쿼리 표현식입니다.** lambdaQL은 람다 표현식을 호출하지 않고 바이트 opcode를 분석합니다.
 그래서 엔티티를 다루는 부분에는 Kotlin의 실행 규칙(`===`의 객체 동일성, 컴파일러가 추가하는 null 검사)이 적용되지 않습니다.
-캡처 값만으로 된 식은 Kotlin에서 먼저 계산합니다([3.11](#311-captured-values) 참고).
+캡처 값만으로 된 식은 Kotlin에서 먼저 계산합니다([3.4.2](#342-captured-values) 참고).
 lambdaQL은 자체 규칙을 사용합니다. 이 장에서 그 규칙을 설명합니다.
 
-lambdaQL은 람다 표현식을 쿼리로 분석하지 못하면 코드가 붙은 예외를 던집니다([3.13](#313-what-is-rejected) 참고).
+lambdaQL은 람다 표현식을 쿼리로 분석하지 못하면 코드가 붙은 예외를 던집니다([3.15](#315-what-is-rejected) 참고).
 
 <a id="32-example-entities"></a>
 ## 3.2 예제 엔티티
@@ -54,14 +54,6 @@ from orders o1_0
 where o1_0.status=1 and o1_0.price>100.0
 ```
 
-<!-- region: KotlinSelectTest.kt#captured -->
-```kotlin
-val min = 100.0
-val q = qb.from(Order::class.java).where { it.price > min && it.status.toInt() == 1 }
-assertEquals("select e0 from Order e0 where e0.price > :p1 and e0.status = 1", q.toHql().hql())
-```
-
-`min`은 캡처한 지역 `val`이므로 바인드 파라미터가 됩니다. `price`는 기본형 `double`이므로 `!!`가 필요 없습니다.
 같은 쿼리를 Java로 쓴 예제는 [이 페이지의 Java 버전](../java/03-where.md)에 있습니다.
 
 `where()`는 여러 번 호출할 수 있습니다. 조건들은 `AND`로 결합됩니다.
@@ -84,21 +76,7 @@ from orders o1_0
 where o1_0.status=1 and o1_0.active=true
 ```
 
-**HQL 안의 값.** 값이 어디에서 왔는지에 따라 규칙이 정해집니다.
-
-| 값 | HQL에서 | 예 |
-|---|---|---|
-| 람다 표현식에 직접 쓴 상수: 숫자(소수 포함), 문자열, `true`/`false`, `null`, enum 상수, `const val` | **리터럴** | `it.price > 100.0` → `e0.price > 100.0` |
-| 캡처 값: 지역 `val`이나 `var`, 속성, 함수 파라미터 | **바인드 파라미터** | `it.price > minPrice` → `e0.price > :p1` |
-| 계산한 값: `BigDecimal("1.5")`, `form.text.trim()`, `LocalDateTime.of(...)` | **바인드 파라미터** | `:p1` |
-
-- 상수는 호출할 때마다 같습니다. 그래서 SQL 문장이 바뀌지 않고, 데이터베이스는 쿼리 계획을 세울 때 값을 볼 수 있습니다.
-- 문자열 상수 안의 작은따옴표는 escape됩니다: `"O'Brien"`은 `'O''Brien'`이 됩니다. 이 문자열은 사용자 입력이 아니라 클래스에 컴파일된 상수이므로 SQL 주입 위험이 없습니다.
-- 캡처 값은 사용자에게서 올 수 있으므로 바인드 파라미터입니다. 호출마다 값만 바뀝니다.
-- 예외는 하나입니다. 정수 컬럼과 비교하는 소수 캡처 값은 소수 리터럴(`2.5BD`)로 씁니다([3.4](#34-comparisons)의 "정수 컬럼과 소수 값"). 숫자로 바꾼 값만 쓰므로 SQL 주입 위험은 없습니다.
-- enum 상수는 전체 클래스 이름으로 씁니다. 예: `e0.kind = org.lambdaql.query.Order$Kind.RUSH`.
-
-**`!!`는 컴파일러를 위한 것입니다.** Kotlin 엔티티의 속성이 `Double?`처럼 nullable이면 Kotlin은 `it.price > 100.0`을 컴파일하지 않으므로 `it.price!! > 100.0`이라고 씁니다. lambdaQL은 `!!`를 무시합니다. 값이 NULL인 행은 반환되지 않습니다.
+**`!!`는 컴파일러를 위한 것입니다.** Kotlin 엔티티의 속성이 `Double?`처럼 nullable이면 Kotlin은 `it.price > 100.0`을 컴파일하지 않으므로 `it.price!! > 100.0`이라고 씁니다. lambdaQL은 `!!`를 무시합니다.
 
 <!-- region: ManualKotlinWhereTest.kt#bang -->
 ```kotlin
@@ -107,15 +85,95 @@ val q = qb.from(Order::class.java).where { it.cnt!! > 1 }
 assertEquals("select e0 from Order e0 where e0.cnt > 1", q.toHql().hql())
 ```
 
-예제 코드: [`ManualKotlinStartTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinStartTest.kt)(`first-query`), [`KotlinSelectTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinSelectTest.kt)(`captured`), [`ManualKotlinWhereTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinWhereTest.kt)(`many-where`, `bang`).
+참고) 예시에서 `cnt` 컬럼 값이 NULL인 행은 반환되지 않습니다.
 
-<a id="34-comparisons"></a>
-## 3.4 비교
+예제 코드: [`ManualKotlinStartTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinStartTest.kt)(`first-query`), [`ManualKotlinWhereTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinWhereTest.kt)(`many-where`, `bang`).
+
+<a id="34-literals-and-captured-values"></a>
+## 3.4 리터럴과 캡처 값
+
+람다 표현식 안의 값은 어디에서 왔는지에 따라 HQL에 다르게 들어갑니다.
+람다 표현식에 직접 쓴 상수는 **리터럴**이 되고, 람다 표현식 밖의 값과 엔티티 값 없이 계산한 값은 **바인드 파라미터**가 됩니다.
+
+| 값 | HQL에서 | 예 |
+|---|---|---|
+| 람다 표현식에 직접 쓴 상수: 숫자(소수 포함), 문자열, `true`/`false`, `null`, enum 상수, `const val` | **리터럴** | `it.price > 100.0` → `e0.price > 100.0` |
+| 캡처 값: 지역 `val`이나 `var`, 속성, 함수 파라미터 | **바인드 파라미터** | `it.price > minPrice` → `e0.price > :p1` |
+| 계산한 값(엔티티 값을 쓰지 않는 식): `BigDecimal("1.5")`, `form.text.trim()`, `LocalDateTime.of(...)` | **바인드 파라미터** | `:p1` |
+
+<a id="341-literals"></a>
+### 3.4.1 리터럴
+
+<!-- region: ManualKotlinWhereTest.kt#literal -->
+```kotlin
+// constants written in the lambda: literals in the HQL, no parameter
+val q = qb.from(Order::class.java).where { it.status.toInt() == 1 && it.description == "O'Brien" }
+assertEquals("select e0 from Order e0 where e0.status = 1 and e0.description = 'O''Brien'", q.toHql().hql())
+assertEquals(emptyMap<String, Any>(), q.toHql().parameters())
+```
+
+- 상수는 호출할 때마다 같습니다. 그래서 SQL 문장이 바뀌지 않고, 데이터베이스는 쿼리 계획을 세울 때 값을 볼 수 있습니다.
+- 문자열 안의 작은따옴표는 이스케이프됩니다(`'O''Brien'`). 사용자 입력이 아니라 클래스에 컴파일된 상수이므로 SQL 주입 위험이 없습니다.
+- `const val`도 리터럴입니다. 컴파일러가 람다 표현식 안에 값을 복사하기 때문입니다.
+- enum 상수는 전체 클래스 이름으로 씁니다(`e0.kind = org.lambdaql.query.Order$Kind.RUSH`). SQL에는 매핑에 맞는 저장 값이 들어갑니다(`@Enumerated(STRING)`이면 `'RUSH'`).
+
+예제 코드: [`ManualKotlinWhereTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinWhereTest.kt)(`literal`).
+
+<a id="342-captured-values"></a>
+### 3.4.2 캡처 값
+
+<!-- region: KotlinSelectTest.kt#captured -->
+```kotlin
+val min = 100.0
+val q = qb.from(Order::class.java).where { it.price > min && it.status.toInt() == 1 }
+assertEquals("select e0 from Order e0 where e0.price > :p1 and e0.status = 1", q.toHql().hql())
+```
+
+- 람다 표현식 밖의 값은 사용자에게서 올 수 있으므로 SQL에 직접 쓰지 않고 바인드 파라미터로 보냅니다. 호출마다 값만 바뀌고 SQL 문장은 같습니다.
+- 람다 표현식은 한 번 분석되고 결과는 캐시됩니다. 캡처 값은 쿼리가 실행될 때마다 새로 읽습니다.
+- 정수 컬럼과 비교하는 소수 캡처 값은 결과가 바뀌지 않는 쪽으로 정수로 올리거나 내려 바인딩합니다([3.6](#36-numbers)의 "정수 컬럼과 소수 값").
+
+지역 값 말고도 클래스의 속성, 캡처한 객체의 속성, 엔티티를 쓰지 않는 함수 호출을 쓸 수 있습니다.
+
+<!-- region: ManualKotlinWhereTest.kt#captured-kinds -->
+```kotlin
+val since = LocalDateTime.of(2026, 1, 1, 0, 0)
+val local = qb.from(Order::class.java).where { it.updateAt > since }                     // a local val
+assertEquals("select e0 from Order e0 where e0.updateAt > :p1", local.toHql().hql())
+
+val property = qb.from(Order::class.java).where { it.status == defaultStatus }           // a property of this class
+assertEquals("select e0 from Order e0 where e0.status = :p1", property.toHql().hql())
+
+val objectProperty = qb.from(Order::class.java).where { it.price > filter.minPrice!! }   // a property of a captured object
+assertEquals("select e0 from Order e0 where e0.price > :p1", objectProperty.toHql().hql())
+
+val call = qb.from(Order::class.java).where { it.updateAt > LocalDateTime.of(2026, 1, 1, 0, 0) }   // a call without the entity
+assertEquals("select e0 from Order e0 where e0.updateAt > :p1", call.toHql().hql())
+```
+
+`defaultStatus`는 쿼리를 만드는 클래스의 속성(`Short`)이고, `filter`는 캡처한 `PriceFilter` 객체입니다.
+
+| 캡처한 것 | lambdaQL의 사용 방법 |
+|---|---|
+| `val`(`Long?`, `String`, ...도 마찬가지) | 바인드 파라미터 |
+| `var` | 바인드 파라미터. 값은 **쿼리가 실행될 때마다** 읽음 |
+| 바깥 클래스의 속성(`private`도 마찬가지) | 쿼리가 실행될 때마다 읽음 |
+| `companion object`의 `val`, 최상위 `val`, `object`의 `val` | 바인드 파라미터 |
+| `const val` | HQL에 리터럴로 씀 |
+| 람다 표현식 안에서 캡처 변수에 쓰기(`n++`) | **거부됨** |
+
+- 엔티티를 사용하지 않는 부분은 쿼리가 실행될 때마다 애플리케이션에서 계산하고, 그 결과를 바인딩합니다. 엔티티 부분만 SQL이 됩니다.
+- 캡처 값이 `null`일 때의 동작은 [3.12.4](#3124-captured-null-values)에 있습니다.
+
+예제 코드: [`KotlinSelectTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinSelectTest.kt)(`captured`), [`ManualKotlinWhereTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinWhereTest.kt)(`captured-kinds`).
+
+<a id="35-comparisons"></a>
+## 3.5 비교
 
 | Kotlin | HQL | 참고 |
 |---|---|---|
 | `it.status == 1` | `e0.status = 1` | |
-| `it.status != 1` | `e0.status <> 1` | NULL 행은 반환되지 않음([3.6](#36-null-rules) 참고) |
+| `it.status != 1` | `e0.status <> 1` | NULL 행은 반환되지 않음([3.12](#312-null-rules) 참고) |
 | `it.price!! > p` | `e0.price > :p1` | `<`, `<=`, `>=`도 마찬가지 |
 | `it.updateAt!! > since` | `e0.updateAt > :p1` | Kotlin에서 날짜는 `<`, `>`로 비교 |
 | `it.updateAt!!.isAfter(since)` | `e0.updateAt > :p1` | `isBefore`는 `<`, `isEqual`은 `=` |
@@ -134,415 +192,52 @@ val same = qb.from(Order::class.java).where { it.updateAt!!.isEqual(since) }
 assertEquals("select e0 from Order e0 where e0.updateAt = :p1", same.toHql().hql())
 ```
 
-nullable 컬럼과의 비교는 **SQL 의미**를 따릅니다.
-컬럼이 NULL인 행은 반환되지 않습니다.
+nullable 컬럼과의 비교는 **SQL 의미**를 따릅니다.  
+예시에서 `price`, `updateAt`, `description` 컬럼 값이 NULL인 행은 반환되지 않습니다.
+
+예제 코드: [`KotlinTimeCompareTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinTimeCompareTest.kt)(`is-after`).
+
+<a id="36-numbers"></a>
+## 3.6 숫자
 
 **산술.** `+`, `-`, `*`, `/`, 단항 `-`를 지원합니다. `%`는 `mod`로 씁니다.
-`/`도 쓸 수 있지만, 컬럼이 들어간 정수 `/`는 피하십시오. SQL에서 계산하므로 데이터베이스마다 결과가 다릅니다(MariaDB는 `5/2 = 2.5`, Kotlin은 `2`). 컬럼 쪽 `/`의 결과를 맞추는 규칙은 아직 정해지지 않았습니다.
-캡처 값끼리의 계산(아래의 `n / 2.0`)은 쿼리 전에 하므로 이 차이가 없습니다.
+`/`도 쓸 수 있지만, 컬럼이 들어간 정수 `/`는 피하십시오.   
+SQL에서 계산하므로 컬럼 쪽 `/`의 결과는 데이터베이스를 따릅니다(MariaDB는 `5/2 = 2.5`, Kotlin은 `2`). lambdaQL은 결과를 맞추지 않고 `/`를 그대로 씁니다.
+캡처 값끼리의 계산(아래의 `n / 2.0`)은 쿼리 전에 Kotlin 코드에서 하므로 결과 차이가 없습니다.
 
 아래 예의 `cnt`는 `Order`의 정수 컬럼(`Integer cnt`)입니다.
 
 **컬럼에 대한 산술과 인덱스**. `it.cnt * 2 > n`처럼 컬럼에 산술을 걸면 인덱스를 쓸 수 없습니다. lambdaQL은 `LQL-5012`를 `WARN` 수준으로 기록하고, `SargableMode.STRICT`에서는 분석이 실패합니다(`LQL-3066`).
-값 쪽으로 옮길 때는 `it.cnt > n / 2.0`처럼 소수로 나누십시오. 정수 나눗셈 `n / 2`는 다른 행을 냅니다. 음수를 곱했다면 비교 방향을 바꾸십시오. 자세한 내용은 [10.2](10-rules-and-limits.md#db-functions-on-a-column)를 참고하십시오.
+값 쪽으로 옮길 때는 `it.cnt > n / 2.0`처럼 소수로 나누십시오.   
+정수 나눗셈 `n / 2`는 소수 부분을 버리므로 `>=`, `=`, `<`와 음수 `n`에서 다른 행을 냅니다. 자세한 내용은 [10.2](10-rules-and-limits.md#db-functions-on-a-column)를 참고하십시오.
 
 **정수 컬럼과 소수 값**. 정수 컬럼을 소수 값과 비교하면 lambdaQL은 값을 적은 그대로 비교합니다. 반올림이나 값 제외는 하지 않습니다.
 
-- 람다 표현식에 적은 상수는 리터럴로 남습니다. `it.cnt >= 2.5`는 `e0.cnt >= 2.5`가 됩니다.
-- 캡처 값도 소수 리터럴로 씁니다. `e0.cnt >= 2.5BD`가 되고 바인드 파라미터는 없습니다. `BD`는 HQL의 `BigDecimal` 리터럴 접미사입니다.
-- 그런 요소가 있는 IN 목록은 모든 요소를 소수 리터럴로 씁니다(`e0.cnt in (2.5BD, 3.0BD)`).
-
-캡처 값을 바인드 파라미터로 보내는 원칙의 예외입니다. Hibernate 7은 정수 컬럼과 비교하는 파라미터에 소수를 바인딩하면 `BigDecimal` 타입을 지정해도 거부합니다(`QueryArgumentException`, 실측).
-
-이전에는 값을 컬럼 타입으로 잘라 `2.5`가 `2`가 되었고, 잘못된 행을 반환했습니다. Hibernate 6.6은 정수 컬럼 타입으로 바인딩한 소수를 거부하고(`CoercionException`), IN 목록의 요소는 조용히 자릅니다(세 DB에서 실측).
-정수 비교로 바꾸는 방식(`>= 3`)은 채택하지 않았습니다. 실행되는 SQL이 람다 표현식과 달라지고, 엔티티 매핑(`Integer`)과 DB 컬럼 타입(예: 소수가 있는 `DECIMAL`)이 다르면 잘못된 행을 냅니다.
-
-결과는 H2, MariaDB 10.11, Oracle 23.26에서 올바릅니다(실측). 세 DB 모두 SQL은 `cnt>=2.5`, `cnt in (2.5,3.0)`처럼 컬럼을 그대로 두고 소수와 비교합니다.
-MariaDB의 `EXPLAIN`은 인덱스 범위 스캔(`type=range`)을 보여 줍니다. Oracle은 컬럼에 변환이 붙지 않아 인덱스를 쓸 수 있는 형태입니다. 인덱스 힌트를 주면 `INDEX RANGE SCAN`이고, 3000행 테이블에서 힌트가 없으면 정수 리터럴(`cnt >= 99`)과 같게 전체 스캔을 고릅니다(모두 실측).
-
 <!-- region: ManualKotlinWhereTest.kt#whole-number -->
 ```kotlin
-// cnt is an integer column: a decimal value is compared as it is, not cut to 2
+// cnt is an integer column: the rows are the same as the database gives for 2.5
 val literal = qb.from(Order::class.java).where { it.cnt >= 2.5 }
 assertEquals("select e0 from Order e0 where e0.cnt >= 2.5", literal.toHql().hql())
 
 val v = 2.5
 val captured = qb.from(Order::class.java).where { it.cnt >= v }
-assertEquals("select e0 from Order e0 where e0.cnt >= 2.5BD", captured.toHql().hql())
+assertEquals("select e0 from Order e0 where e0.cnt >= :p1", captured.toHql().hql())
+assertEquals(mapOf("p1" to 3), captured.toHql().parameters())          // cnt >= 2.5 is cnt >= 3
 ```
+
+- 람다 표현식에 적은 상수는 리터럴로 남습니다(`e0.cnt >= 2.5`).
+- 캡처 값은 바인드 파라미터로 보내되, 결과가 바뀌지 않는 쪽으로 정수로 올리거나 내립니다. `>=`와 `<`는 올림, `>`와 `<=`는 내림입니다. `cnt >= 2.5`는 `cnt >= :p1`(값 3)이 됩니다.
+- `=`는 맞는 행이 없고(`1=0`), `<>`는 값이 있는 모든 행입니다(`cnt is not null`). 컬럼 타입의 범위를 벗어난 값(`1e20`)도 결과가 정해진 조건이 됩니다.
+- IN 목록에서 정수가 아닌 요소는 맞을 수 없으므로 뺍니다.
+- 결과 행은 데이터베이스가 그 값과 직접 비교한 결과와 같습니다. 값이 바뀌어도 SQL 문장은 같으므로 쿼리 계획 캐시를 그대로 씁니다.
 
 **부동소수점:** `Float`/`Double` 컬럼에 대해 lambdaQL은 Kotlin과 비트 단위까지 같은 결과를 약속하지 않습니다.
 캡처한 `NaN`이나 `Infinity` 값은 쿼리가 실행될 때 거부됩니다.
 
-예제 코드: [`ManualKotlinWhereTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinWhereTest.kt)(`whole-number`), [`KotlinTimeCompareTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinTimeCompareTest.kt)(`is-after`).
+예제 코드: [`ManualKotlinWhereTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinWhereTest.kt)(`whole-number`).
 
-<a id="35-and-or-not"></a>
-## 3.5 AND, OR, NOT
-
-| Kotlin | HQL |
-|---|---|
-| `a && b` | `a and b` |
-| `a \|\| b` | `a or b` |
-| `!a` | `not (a)` |
-| 괄호 | 필요한 만큼 유지 |
-
-<!-- region: ManualKotlinWhereTest.kt#and-or-not -->
-```kotlin
-val both = qb.from(Order::class.java).where { (it.status.toInt() == 1 || it.isActive) && it.price > minPrice }
-assertEquals("select e0 from Order e0 where (e0.status = 1 or e0.active = true) and e0.price > :p1", both.toHql().hql())
-
-// the compiler moves the ! inside (De Morgan): the rows are the same
-val not = qb.from(Order::class.java).where { !(it.status.toInt() == 1 && it.price > minPrice) }
-assertEquals("select e0 from Order e0 where e0.status <> 1 or e0.price <= :p1", not.toHql().hql())
-```
-
-규칙:
-
-- 결과는 **SQL 3값 논리**(TRUE / FALSE / UNKNOWN)를 따릅니다. lambdaQL은 이 방식이 H2, MariaDB, Oracle에서 같은 행을 반환하는지 확인했습니다.
-- 컴파일러는 가끔 `!`의 위치를 옮깁니다(드 모르간, `!(x > y)`를 `x <= y`로). 그래도 결과는 바뀌지 않습니다.
-- lambdaQL은 **조건을 단순화하지 않습니다**. `it.price!! > p || it.price!! <= p`라고 쓰면 쓴 그대로 보냅니다. `price`가 NULL인 행은 반환되지 않습니다. 이는 정상적인 SQL 동작입니다.
-- `&&`와 `||`를 사용하십시오. 중위 함수 `and`, `or`, `xor`는 거부됩니다(단락 평가를 하지 않음).
-
-**`true`/`false`를 내는 `if`와 `when`.** 다음의 짧은 형태만 허용합니다. 각각 `AND`, `OR`와 같습니다.
-
-| Kotlin | 같은 의미 |
-|---|---|
-| `if (c) x else false` | `c && x` |
-| `if (c) true else x` | `c \|\| x` |
-| `when { a -> true; b -> true; else -> false }` | `a \|\| b` |
-
-<!-- region: ManualKotlinWhereTest.kt#if-when -->
-```kotlin
-val ifAnd = qb.from(Order::class.java).where { if (it.isActive) it.price > 100.0 else false }
-assertEquals("select e0 from Order e0 where e0.active = true and e0.price > 100.0", ifAnd.toHql().hql())
-
-val ifOr = qb.from(Order::class.java).where { if (it.isActive) true else it.price > 100.0 }
-assertEquals("select e0 from Order e0 where e0.active = true or e0.price > 100.0", ifOr.toHql().hql())
-
-val whenOr = qb.from(Order::class.java).where { when { it.status.toInt() == 3 -> true; it.price > 200.0 -> true; else -> false } }
-assertEquals("select e0 from Order e0 where e0.status = 3 or e0.price > 200.0", whenOr.toHql().hql())
-```
-
-캡처 값과 상수만으로 값을 고르는 `if`(`it.status.toInt() == (if (flag) 1 else 2)`)는 쿼리를 실행할 때 Kotlin에서 계산해 바인드 파라미터로 넘깁니다.
-엔티티 값으로 값을 고르는 `if`와 `when`은 SQL `case when … end`가 됩니다([3.5.1](#351-values-chosen-by-a-condition) 참고).
-그 밖의 boolean `if (c) x else y`는 거부됩니다.
-
-<!-- region: ManualKotlinWhereTest.kt#value-before -->
-```kotlin
-// an if of captured values and constants: computed in Kotlin, bound as :p1
-val q = qb.from(Order::class.java).where { it.status.toInt() == (if (flag) 1 else 2) }
-assertEquals("select e0 from Order e0 where e0.status = :p1", q.toHql().hql())
-
-// an if that reads the entity becomes case when
-val c = qb.from(Order::class.java).where { it.status.toInt() == (if (it.isActive) 1 else 2) }
-assertEquals("select e0 from Order e0 where e0.status = case when e0.active = true then 1 else 2 end", c.toHql().hql())
-```
-
-예제 코드: [`ManualKotlinWhereTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinWhereTest.kt)(`and-or-not`, `if-when`, `value-before`).
-
-<a id="351-values-chosen-by-a-condition"></a>
-### 3.5.1 조건으로 고르는 값(`case when`)
-
-엔티티 값으로 값을 고르는 `if (c) x else y`, `if … else if … else`, 대상이 없는 `when { }`은 SQL `case when … end` 식 하나가 됩니다.
-조건에는 `&&`, `||`, `!`를 섞어 쓸 수 있습니다.
-
-`case`는 `where`의 비교 값, `select`의 조회 값, `groupBy` 키, 정렬 키, `update`의 대입 값에 쓸 수 있습니다.
-
-<!-- region: KotlinCaseWhenTest.kt#case-where -->
-```kotlin
-val q = qb.from(Order::class.java).where { it.status.toInt() == if (it.isActive) 1 else 2 }
-assertEquals("select e0 from Order e0 where e0.status = case when e0.active = true then 1 else 2 end", q.toHql().hql())
-```
-
-<!-- region: KotlinCaseWhenTest.kt#case-when-select -->
-```kotlin
-val q = qb.from(Order::class.java).select {
-    when {
-        it.price > 200.0 -> "big"
-        it.price > 100.0 -> "medium"
-        else -> "small"
-    }
-}
-assertEquals("select case when e0.price > 200.0 then 'big' when e0.price > 100.0 then 'medium' else 'small' end from Order e0",
-    q.toHql().hql())
-```
-
-<!-- region: KotlinCaseWhenTest.kt#case-group -->
-```kotlin
-// orders per price band: the when is the group key and the selected value
-val q = qb.from(Order::class.java)
-    .groupBy { if (it.price > 100.0) "big" else "small" }
-    .select { if (it.price > 100.0) "big" else "small" }
-assertEquals("select case when e0.price > 100.0 then 'big' else 'small' end from Order e0"
-    + " group by case when e0.price > 100.0 then 'big' else 'small' end", q.toHql().hql())
-```
-
-<!-- region: KotlinCaseWhenTest.kt#case-sort -->
-```kotlin
-// active orders first, then by price
-val q = qb.from(Order::class.java).orderBy { o -> asc(if (o.isActive) 0 else 1).asc(o.price) }.limit(10)
-assertEquals("select e0 from Order e0 order by case when e0.active = true then 0 else 1 end asc, e0.price asc, e0.id asc",
-    q.toHql().hql())
-```
-
-<!-- region: KotlinCaseWhenTest.kt#case-set -->
-```kotlin
-// 10 % off the orders above 100
-val u = qb.update(Order::class.java).set { it.price = if (it.price > 100.0) it.price * 0.9 else it.price }.all()
-assertEquals("update Order e0 set e0.price = case when e0.price > 100.0 then (e0.price * 0.9) else e0.price end", u.toHql().hql())
-```
-
-규칙:
-
-- `case`는 분기를 위에서부터 차례로 검사합니다. 그래서 두 번째 이후 분기의 조건은 람다 표현식에 쓴 조건 그대로입니다.
-- `where`에서 비교하는 `case`는 행마다 계산되므로, 데이터베이스는 그 안의 컬럼 인덱스를 쓰지 못합니다. lambdaQL은 이때 `WARN` 수준으로 `LQL-5013`을 기록합니다.
-- 정렬 함수 체인 자체를 조건으로 고르는 형태(`if (flag) desc(o.price) else asc(o.id)`)는 거부됩니다(`LQL-2023`). 조건은 키 값 안에 쓰십시오.
-- 대상이 있는 `when (x)`는 [3.15](#315-when-kotlin-only)의 규칙을 따릅니다. `takeIf`는 지원하지 않습니다.
-
-예제 코드: [`KotlinCaseWhenTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinCaseWhenTest.kt)(`case-where`, `case-when-select`, `case-group`, `case-sort`, `case-set`).
-
-<a id="36-null-rules"></a>
-## 3.6 NULL 규칙
-
-가장 중요한 부분입니다. 단순한 원칙 세 가지가 있습니다.
-
-1. **null 검사를 직접 작성한 곳에서는 lambdaQL이 그 검사를 사용합니다.** (`== null`, `!= null`, `?.`, `?:`)
-2. **작성하지 않은 곳에서는 lambdaQL이 SQL 의미를 사용합니다.** 컬럼이 NULL이면 비교는 UNKNOWN이 되고 행은 반환되지 않습니다.
-   엔티티 값 사이의 `==`, `!=`에도 같은 규칙을 적용합니다.
-   결과가 Kotlin과 다를 수 있으면 lambdaQL은 `LQL-5009`를 `DEBUG` 수준으로 기록합니다.
-3. **캡처 값은 먼저 계산하고, 비교는 역시 SQL 의미를 따릅니다.** 캡처 값 `null`은 NULL로 바인딩되므로 `= :p1`과 `<> :p1`은 어떤 행에도 일치하지 않습니다.
-   이 경우 lambdaQL은 실행 시점에 `LQL-4045`를 `WARN` 수준으로 기록합니다. NULL을 찾으려면 `x == null`이라고 쓰십시오(`is null`이 됨).
-   캡처 값에 메서드를 호출하는 식(`text.trim()`, 다른 기본형으로 바꾸는 `min.toInt()` 등)은 먼저 계산하므로 `null`이면 Kotlin처럼 예외(`LQL-4012`)를 던집니다.
-   캡처 값의 `!!`와 자기 기본형으로의 언박싱(`min!!`)은 실행하지 않습니다. `null`이면 NULL을 바인딩하고 `LQL-4045`를 `DEBUG` 수준으로 기록합니다.
-
-Kotlin 컴파일러는 바이트 opcode에 **숨겨진** null 검사를 추가합니다(예: 캡처한 `id: Long`과 비교하는 `it.id == id`). 소스 코드에 있는 null 검사만 의미가 있습니다. [3.6.2](#362--compares-values)를 참고하십시오.
-
-<a id="361-rule-table"></a>
-### 3.6.1 규칙 표
-
-| # | Kotlin 형태 | HQL | NULL 동작 |
-|---|---|---|---|
-| R12 | NULL이 될 수 없는 컬럼과 non-null 값: `it.id == id`(`id: Long`) | `e0.id = :p1` | 컴파일러가 추가한 null 검사를 지움 |
-| R1 | 크기 비교: `it.price > p`, `it.cnt!! > 1` | `e0.price > :p1`, `e0.cnt > 1` | SQL 의미 |
-| R11 | nullable 컬럼과 nullable 캡처 값: `it.cnt == n`(`n: Int?`), `it.description == text`(`String?`), enum `==` | `e0.cnt = :p1` | 값 비교. 컬럼이 NULL이면 행이 반환되지 않음. 캡처 값 `null`: 일치하는 행 없음(`LQL-4045`) |
-| R11 | `it.cnt != c` | `e0.cnt <> :p1` | SQL 의미. 컬럼이 NULL이면 행이 반환되지 **않음**(Kotlin이라면 반환). 캡처 값 `null`: 일치하는 행 없음(`LQL-4045`) |
-| R11 | 엔티티 값 두 개: `it.description == it.custName` | `e0.description = e0.custName` | SQL 의미. 어느 한쪽이 NULL이면 행이 반환되지 않음(NULL과 NULL도 마찬가지) |
-| R3 | `x == null`, `x != null` | `x is null`, `x is not null` | |
-| R17 | `===`, `!==` | `==`, `!=`와 같음 | 객체 동일성이 아니라 값 비교 |
-| R9 | 캡처 값 | 바인드 파라미터 | [3.6.4](#364-captured-null-values) 참고 |
-
-<a id="362--compares-values"></a>
-### 3.6.2 `==`는 값을 비교
-
-Kotlin의 `==`는 원래 값을 비교합니다. lambdaQL에서는 `===`도 **값**을 비교합니다.
-쿼리에는 객체 동일성이 없습니다. 값이 같은 서로 다른 두 `Long` 박스는 같습니다.
-
-<!-- region: ManualKotlinWhereTest.kt#captured-eq -->
-```kotlin
-val n: Int? = 3
-val q = qb.from(Order::class.java).where { it.cnt == n }
-assertEquals("select e0 from Order e0 where e0.cnt = :p1", q.toHql().hql())
-
-// a captured null matches no row: "= NULL" is never true (WARN LQL-4045)
-val none: Int? = null
-assertEquals(0, qb.from(Order::class.java).where { it.cnt == none }.toList().size)
-```
-
-`cnt`가 NULL인 행을 찾으려면 null 검사를 작성하십시오. `it.cnt == null`은 `e0.cnt is null`이 됩니다.
-
-컬럼을 함수로 감싸지 않으므로 데이터베이스는 인덱스를 사용할 수 있습니다([10.2](10-rules-and-limits.md#102-sargable-rule-index-friendly-sql) 참고).
-
-<!-- region: ManualKotlinWhereTest.kt#string-eq -->
-```kotlin
-val eq = qb.from(Order::class.java).where { it.description == text }
-assertEquals("select e0 from Order e0 where e0.description = :p1", eq.toHql().hql())
-
-// a NULL description matches neither = nor <> (SQL meaning)
-val ne = qb.from(Order::class.java).where { it.description != text }
-assertEquals("select e0 from Order e0 where e0.description <> :p1", ne.toHql().hql())
-```
-
-**NULL이 될 수 없는 컬럼: `it.id == id`.** 예제 엔티티의 `id`는 `Long`이고 Kotlin에서는 플랫폼 타입입니다. Kotlin은 `it.id == id`(캡처한 `id: Long`)를 null 검사와 비교로 컴파일합니다.
-
-이 바이트 opcode를 그대로 옮기면 `not (e0.id is null or e0.id <> :p1)`이 됩니다. 결과는 맞지만 데이터베이스가 인덱스를 제대로 사용하기 어렵습니다.
-id는 NULL이 될 수 없으므로 id의 `is null`은 항상 거짓입니다. lambdaQL은 이 검사를 제거하고 `e0.id = :p1`로 씁니다.
-
-기본형 속성과 `nullable = false` 컬럼에도 같은 규칙을 적용합니다. 단, 경로에 **연관 단계가 없을 때만** 적용합니다. 고객이 없는 주문이 있으므로 `it.customer?.id`는 NULL이 될 수 있고, 이 경로의 null 검사는 유지합니다.
-
-<!-- region: ManualKotlinWhereTest.kt#never-null -->
-```kotlin
-// the id can never be NULL: the null check that Kotlin adds is dropped
-val byId = qb.from(Order::class.java).where { it.id == id }
-assertEquals("select e0 from Order e0 where e0.id = :p1", byId.toHql().hql())
-
-val noId = qb.from(Order::class.java).where { it.id == null }
-assertEquals("select e0 from Order e0 where 1=0", noId.toHql().hql())
-
-// a path through an association can be NULL: the check stays
-val noCustomerId = qb.from(Order::class.java).where { it.customer?.id == null }
-assertEquals("select e0 from Order e0 where e0.customer.id is null", noCustomerId.toHql().hql())
-```
-
-> [!WARNING]
-> **Kotlin의 non-null 타입은 증거가 되지 않습니다.** `var code: String` 속성에도 데이터베이스에서 온 NULL이 들어 있을 수 있습니다.
-> Hibernate가 검사 없이 컬럼 값을 필드에 쓰기 때문입니다.
-> lambdaQL은 Kotlin 타입이 아니라 JPA 메타데이터를 봅니다.
-
-<a id="363-write-your-null-checks-yourself"></a>
-### 3.6.3 null 검사는 직접 작성
-
-Kotlin에서 `null != 3`은 `true`입니다. lambdaQL에서는 다릅니다. 아래의 `it.cnt != c`는 `cnt`가 NULL인 행을 반환하지 **않습니다**. null 검사를 작성하지 않았기 때문입니다.
-
-<!-- region: ManualKotlinWhereTest.kt#null-check -->
-```kotlin
-val c: Int? = 3
-// rows with a NULL cnt are left out (SQL meaning); Kotlin would keep them
-val ne = qb.from(Order::class.java).where { it.cnt != c }
-assertEquals("select e0 from Order e0 where e0.cnt <> :p1", ne.toHql().hql())
-
-// to keep the NULL rows, write the null check
-val keep = qb.from(Order::class.java).where { it.cnt == null || it.cnt != c }
-assertEquals("select e0 from Order e0 where e0.cnt is null or e0.cnt <> :p1", keep.toHql().hql())
-```
-
-> [!IMPORTANT]
-> Kotlin 코드를 실행하는 것과는 다릅니다. NULL 행을 유지하려면 `it.cnt == null || it.cnt != c`처럼 null 검사를 직접 작성하십시오.
-
-이런 차이가 생길 수 있으면 lambdaQL은 `LQL-5009`를 `DEBUG` 수준으로 조건마다 한 번 기록합니다.
-
-`String?`에 대한 `it.description.equals(text)`는 `==`와 같습니다.
-
-**엔티티 값에 대한 SQL 의미**. 엔티티 값 두 개의 비교와 NULL이 될 수 있는 `Boolean` 비교도 SQL 의미를 따릅니다.
-
-<!-- region: ManualKotlinWhereTest.kt#sql-meaning -->
-```kotlin
-// two entity values: = as in SQL; a row with a NULL on either side does not match
-val same = qb.from(Order::class.java).where { it.description == it.custName }
-assertEquals("select e0 from Order e0 where e0.description = e0.custName", same.toHql().hql())
-
-// to keep the NULL rows, say so in the lambda
-val keep = qb.from(Order::class.java).where { it.description == null || it.description != text }
-assertEquals("select e0 from Order e0 where e0.description is null or e0.description <> :p1", keep.toHql().hql())
-
-// a NULL Boolean is not false
-val notVip = qb.from(Coded::class.java).where { it.vip == false }
-assertEquals("select e0 from Coded e0 where e0.vip = false", notVip.toHql().hql())
-```
-
-`?.`, `?:`, `!!`에 대한 자세한 내용: [9. Kotlin 노트](09-kotlin-notes.md).
-
-<a id="364-captured-null-values"></a>
-### 3.6.4 null 캡처 값
-
-| 형태 | 캡처 값이 `null`일 때 |
-|---|---|
-| 캡처 값과의 `==`, `!=`: `it.cnt == n`, `it.description != text` | 실행됨: NULL을 바인딩한 `= :p1` / `<> :p1`이므로 일치하는 행이 **없음**. `WARN` 수준 `LQL-4045` |
-| 크기 비교: `it.price!! > min!!`, 모든 `<`, `<=`, `>`, `>=` | 실행됨: `e0.price > :p1`에 NULL 바인딩, 일치하는 행 **없음**. `DEBUG` 수준 `LQL-4045`. `min!!`과 자기 기본형으로의 언박싱은 실행하지 않음 |
-| 캡처 값의 메서드 호출: `text.trim()`, 다른 기본형으로 바꾸는 `min.toInt()` | 쿼리가 실행될 때 **예외**(`LQL-4012`). 먼저 계산하기 때문 |
-| `in`에 사용하는 컬렉션 안의 null 요소 | 쿼리가 실행될 때 **예외** |
-
-이유: 람다 표현식 안의 비교는 SQL 의미를 따릅니다. SQL에서 NULL과의 `=`, `<>`는 참이 되지 않습니다.
-캡처 값이 null인지는 쿼리가 실행될 때만 알 수 있으므로, lambdaQL은 실행할 때 경고를 기록합니다.
-
-캡처 값에 메서드를 호출하는 식은 쿼리 전에 계산하는 값입니다. `text.trim()`, 다른 기본형으로 바꾸는 `min.toInt()`가 이에 해당하며, `null`이면 Kotlin처럼 예외(`LQL-4012`)를 던집니다.
-캡처 값의 `!!`와 자기 기본형으로의 언박싱은 실행하지 않고 박싱 값을 바인딩합니다. `null`이면 일치하는 행이 없고 `LQL-4045`를 `DEBUG` 수준으로 기록합니다.
-NULL 행을 찾으려면 `x == null`이라고 쓰십시오.
-
-**null 가드로 필터 생략.** 같은 캡처 값을 null 검사하면, 값이 null일 때 그 조건이 필터 없이 사라집니다.
-
-<!-- region: ManualKotlinWhereTest.kt#captured-null-guard -->
-```kotlin
-fun byMinPrice(min: Double?) = qb.from(Order::class.java).where { min == null || it.price > min }
-
-val all = byMinPrice(null)
-assertEquals("select e0 from Order e0", all.toHql().hql())               // no filter
-val some = byMinPrice(100.0)
-assertEquals("select e0 from Order e0 where e0.price > :p1", some.toHql().hql())
-```
-
-**데이터베이스별 SQL**
-
-<!-- sql: captured-null-guard -->
-```sql
--- H2, MariaDB, Oracle (same)
-select …
-from orders o1_0
-```
-
-**데이터베이스별 SQL**
-
-<!-- sql: captured-null-guard#2 -->
-```sql
--- H2, MariaDB, Oracle (same)
-select …
-from orders o1_0
-where o1_0.price>?
-```
-
-동작 방식:
-
-- 캡처 값과 상수만 사용하는 부분은 쿼리가 실행될 때 애플리케이션에서 결정합니다. Kotlin처럼 왼쪽에서 오른쪽으로, 단락 평가(short-circuit)로 처리합니다.
-- `min == null`이면 가드가 참이므로 조건 전체가 참입니다. 필터가 없습니다. `min`과의 비교는 HQL에 쓰지 않습니다(Kotlin도 이 비교를 실행하지 않습니다).
-- `min = 100.0`이면 가드가 거짓이므로 `e0.price > :p1`만 남습니다.
-- 람다 표현식은 여전히 한 번만 분석합니다. 값에 따라 달라지는 것은 HQL 텍스트뿐입니다.
-- 이 경우 가드의 위치는 결과에 영향을 주지 않습니다. `min == null`일 때 `it.price > min!! || min == null`도 필터가 없습니다. `min!!`과 언박싱을 실행하지 않기 때문입니다(Kotlin이라면 `NullPointerException`).
-- 캡처 값에 메서드를 호출하는 비교(`it.description == text.trim()`)는 다릅니다. 가드가 뒤에 있으면 `text.trim()`을 먼저 계산하므로 `text == null`일 때 예외(`LQL-4012`)를 던집니다.
-
-<a id="365-converted-attributes-convert"></a>
-### 3.6.5 변환 속성(`@Convert`)
-
-JPA `AttributeConverter`가 붙은 속성은 Kotlin 값으로 비교합니다. Hibernate(7.4, 이전 6.6도)는 이런 속성과 비교하는 리터럴을 변환하고, 바인드 파라미터도 변환합니다(H2, MariaDB, Oracle에서 확인함).
-
-<!-- region: ManualKotlinWhereTest.kt#convert -->
-```kotlin
-// code is stored reversed ("abc" as "cba"): Hibernate converts the literal
-val q = qb.from(Coded::class.java).where { it.code == "abc" }
-assertEquals("select e0 from Coded e0 where e0.code = 'abc'", q.toHql().hql())
-```
-
-예제 코드: [`ManualKotlinWhereTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinWhereTest.kt)(`captured-eq`, `string-eq`, `never-null`, `null-check`, `sql-meaning`, `captured-null-guard`, `convert`).
-
-<a id="37-boolean-columns"></a>
-## 3.7 boolean 컬럼
-
-`Order`의 `active`는 기본형 `boolean`입니다(NULL이 아님, Kotlin 속성 이름 `isActive`).
-`vip`이 나오는 행은 `Coded`의 NULL이 될 수 있는 `Boolean vip` 컬럼입니다.
-
-| Kotlin | HQL | NULL 행 |
-|---|---|---|
-| `it.isActive` | `e0.active = true` | –(NULL이 아님) |
-| `it.vip == true` | `e0.vip = true` | 반환 안 됨 |
-| `it.vip != true` | `e0.vip <> true` | **반환 안 됨**(SQL 의미. Kotlin이라면 반환) |
-| `it.vip == false` | `e0.vip = false` | 반환 안 됨(NULL은 false가 아님) |
-| `it.vip ?: false` | `e0.vip is not null and e0.vip = true` | 반환 안 됨 |
-| `!(it.vip ?: false)` | `e0.vip is null or e0.vip = false` | **반환됨** |
-
-참고:
-
-- lambdaQL은 `is not true`나 `coalesce(flag, false)`를 사용하지 않습니다. Oracle에서 실패합니다(ORA-00932).
-- 더 큰 조건의 부정은 항상 `not (...)`로 씁니다. lambdaQL은 조건을 `(...) = false`나 `(...) is null`로 감싸지 않습니다. Oracle 23이 `WHERE`에서 이를 잘못 평가하기 때문입니다.
-- `it.vip ?: false`는 **조건 안에서는** 괜찮습니다. 값이나 정렬 키로 쓰면 거부됩니다.
-
-<!-- region: ManualKotlinWhereTest.kt#nullable-boolean -->
-```kotlin
-// vip is a Boolean column that can be NULL
-val yes = qb.from(Coded::class.java).where { it.vip == true }
-assertEquals("select e0 from Coded e0 where e0.vip = true", yes.toHql().hql())
-
-val notYes = qb.from(Coded::class.java).where { it.vip != true }
-assertEquals("select e0 from Coded e0 where e0.vip <> true", notYes.toHql().hql())
-
-val elvis = qb.from(Coded::class.java).where { it.vip ?: false }
-assertEquals("select e0 from Coded e0 where e0.vip is not null and e0.vip = true", elvis.toHql().hql())
-
-val notElvis = qb.from(Coded::class.java).where { !(it.vip ?: false) }
-assertEquals("select e0 from Coded e0 where e0.vip is null or e0.vip = false", notElvis.toHql().hql())
-```
-
-예제 코드: [`ManualKotlinWhereTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinWhereTest.kt)(`nullable-boolean`).
-
-<a id="38-strings"></a>
-## 3.8 문자열
+<a id="37-strings"></a>
+## 3.7 문자열
 
 - 문자열에 대한 `==`와 `equals`는 **데이터베이스 콜레이션**을 사용합니다.
   - MariaDB의 `_ci` 콜레이션은 대소문자와 끝의 공백을 무시합니다.
@@ -564,7 +259,7 @@ assertEquals("select e0 from Order e0 where lower(e0.description) like '%all%' e
 - `endsWith`와 `contains`는 패턴 앞이 `%`이므로 컬럼의 일반 인덱스를 쓰지 못합니다.
 - MariaDB와 MySQL은 기본 콜레이션에서 `like`가 대소문자를 구분하지 않습니다. 그래서 Kotlin의 `startsWith`와 결과가 다를 수 있습니다.
 - 검색어로 쓴 캡처 값이 `null`이면 오류입니다(`LQL-4047`).
-- `lowercase()`, `trim()`, 문자열 템플릿 같은 함수는 SQL 함수가 됩니다([3.8.1](#381-string-functions)).
+- `lowercase()`, `trim()`, 문자열 템플릿 같은 함수는 SQL 함수가 됩니다([3.7.1](#371-string-functions)).
 - 같은 의미의 SQL 함수가 없는 함수(`padStart()` 등)는 거부됩니다(`LQL-3008`).
 
 <!-- region: ManualKotlinWhereTest.kt#string-rejected -->
@@ -578,8 +273,8 @@ assertTrue(f.message!!.startsWith("[LQL-3008]"))
 
 예제 코드: [`ManualKotlinWhereTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinWhereTest.kt)(`string-rejected`), [`KotlinLikeTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinLikeTest.kt)(`like`).
 
-<a id="381-string-functions"></a>
-### 3.8.1 문자열 함수
+<a id="371-string-functions"></a>
+### 3.7.1 문자열 함수
 
 엔티티 값에 대한 문자열 함수는 HQL 표준 함수가 됩니다.
 
@@ -701,8 +396,47 @@ Oracle과 PostgreSQL에 같은 식의 함수 기반 인덱스(`lower(description
 
 예제 코드: [`KotlinStringFunctionTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinStringFunctionTest.kt)(`lowercase`, `trim-length`, `empty-blank`, `ignore-case`, `substring-index-replace`, `template`, `template-captured`, `select-sort-set`).
 
-<a id="39-in-with-a-captured-collection"></a>
-## 3.9 캡처한 컬렉션을 사용한 IN
+<a id="38-boolean-columns"></a>
+## 3.8 boolean 컬럼
+
+`Order`의 `active`는 기본형 `boolean`입니다(NULL이 아님, Kotlin 속성 이름 `isActive`).
+`vip`이 나오는 행은 `Coded`의 NULL이 될 수 있는 `Boolean vip` 컬럼입니다.
+
+| Kotlin | HQL | NULL 행 |
+|---|---|---|
+| `it.isActive` | `e0.active = true` | –(NULL이 아님) |
+| `it.vip == true` | `e0.vip = true` | 반환 안 됨 |
+| `it.vip != true` | `e0.vip <> true` | **반환 안 됨**(SQL 의미. Kotlin이라면 반환) |
+| `it.vip == false` | `e0.vip = false` | 반환 안 됨(NULL은 false가 아님) |
+| `it.vip ?: false` | `e0.vip is not null and e0.vip = true` | 반환 안 됨 |
+| `!(it.vip ?: false)` | `e0.vip is null or e0.vip = false` | **반환됨** |
+
+참고:
+
+- lambdaQL은 `is not true`나 `coalesce(flag, false)`를 사용하지 않습니다. Oracle에서 실패합니다(ORA-00932).
+- 더 큰 조건의 부정은 항상 `not (...)`로 씁니다. lambdaQL은 조건을 `(...) = false`나 `(...) is null`로 감싸지 않습니다. Oracle 23이 `WHERE`에서 이를 잘못 평가하기 때문입니다.
+- `it.vip ?: false`는 **조건 안에서는** 괜찮습니다. 값이나 정렬 키로 쓰면 거부됩니다.
+
+<!-- region: ManualKotlinWhereTest.kt#nullable-boolean -->
+```kotlin
+// vip is a Boolean column that can be NULL
+val yes = qb.from(Coded::class.java).where { it.vip == true }
+assertEquals("select e0 from Coded e0 where e0.vip = true", yes.toHql().hql())
+
+val notYes = qb.from(Coded::class.java).where { it.vip != true }
+assertEquals("select e0 from Coded e0 where e0.vip <> true", notYes.toHql().hql())
+
+val elvis = qb.from(Coded::class.java).where { it.vip ?: false }
+assertEquals("select e0 from Coded e0 where e0.vip is not null and e0.vip = true", elvis.toHql().hql())
+
+val notElvis = qb.from(Coded::class.java).where { !(it.vip ?: false) }
+assertEquals("select e0 from Coded e0 where e0.vip is null or e0.vip = false", notElvis.toHql().hql())
+```
+
+예제 코드: [`ManualKotlinWhereTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinWhereTest.kt)(`nullable-boolean`).
+
+<a id="39-collections-in"></a>
+## 3.9 컬렉션(`IN`)
 
 컬렉션을 람다 표현식 **밖에서** 만들고 `in`을 사용하십시오.
 
@@ -774,12 +508,439 @@ val made = qb.from(Order::class.java).where { it.description in arrayOf("a", "c"
 assertEquals("select e0 from Order e0 where e0.description in (:p1)", made.toHql().hql())
 ```
 
-Kotlin에는 범위(`it.status in 1..5`)와 상수를 사용한 `when`도 있습니다. [3.14](#314-ranges-kotlin-only)와 [3.15](#315-when-kotlin-only)를 참고하십시오.
+Kotlin에는 범위(`it.status in 1..5`)와 상수를 사용한 `when`도 있습니다. [3.9.1](#391-ranges)와 [3.11.1](#3111-when)를 참고하십시오.
 
 예제 코드: [`ManualKotlinWhereTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinWhereTest.kt)(`in-ids`), [`KotlinSelectTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinSelectTest.kt)(`in`), [`KotlinInListTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinInListTest.kt)(`in-made-in-lambda`, `in-array`).
 
-<a id="310-association-paths"></a>
-## 3.10 연관 경로
+<a id="391-ranges"></a>
+### 3.9.1 범위(`in a..b`)
+
+Kotlin 컴파일러는 NULL이 될 수 없는 숫자와 문자열 대상의 범위를 비교 두 개로 컴파일합니다. lambdaQL은 그 비교를 그대로 씁니다(`between`이 아님).
+상한이 상수인 `a..b`는 컴파일러가 `< b+1`로 바꿉니다. 예를 들어 `in 1..2`는 `e0.status < 3`이 됩니다.
+
+<!-- region: ManualKotlinWhereTest.kt#ranges -->
+```kotlin
+val closed = qb.from(Order::class.java).where { it.status.toInt() in 1..2 }
+assertEquals("select e0 from Order e0 where 1 <= e0.status and e0.status < 3", closed.toHql().hql())
+
+val outside = qb.from(Order::class.java).where { it.status.toInt() !in 1..2 }
+assertEquals("select e0 from Order e0 where 1 > e0.status or e0.status >= 3", outside.toHql().hql())
+
+val until = qb.from(Order::class.java).where { it.status.toInt() in 1 until 3 }
+assertEquals("select e0 from Order e0 where 1 <= e0.status and e0.status < 3", until.toHql().hql())
+
+val open = qb.from(Order::class.java).where { it.status.toInt() in 1..<3 }
+assertEquals("select e0 from Order e0 where 1 <= e0.status and e0.status < 3", open.toHql().hql())
+
+val captured = qb.from(Order::class.java).where { it.cnt in lo..hi }                  // lo, hi: captured values
+assertEquals("select e0 from Order e0 where :p1 <= e0.cnt and e0.cnt <= :p2", captured.toHql().hql())
+
+val prices = qb.from(Order::class.java).where { it.price in 100.0..200.0 }
+assertEquals("select e0 from Order e0 where 100.0 <= e0.price and e0.price <= 200.0", prices.toHql().hql())
+
+val texts = qb.from(Order::class.java).where { it.description in "a".."m" }
+assertEquals("select e0 from Order e0 where e0.description >= 'a' and e0.description <= 'm'", texts.toHql().hql())
+```
+
+| 범위 형태 | 지원 |
+|---|---|
+| `a..b`, `a until b`, `a..<b`(`Int`, `Double`, `String` 대상) | 예. 비교 두 개 |
+| `!in` | 예. 비교를 뒤집어 `or`로 이음 |
+| 캡처 값 경계(`lo..hi`) | 예. 바인드 파라미터 |
+| 날짜·시간과 그 밖의 `Comparable` 범위(`LocalDate`, `LocalDateTime`, `BigDecimal`), 캡처한 범위(`val period = from..to`) | 예. 비교 두 개 |
+| nullable 대상(`Int?`) | 아니요(`LQL-3008`) |
+| `downTo`, `step` | 예. 값을 펼쳐 `in (:p1)`로 바인딩 |
+
+**NULL일 수 있는 대상.** Java 엔티티의 `Integer` 속성(`cnt`)은 플랫폼 타입이라 컴파일러가 비교 두 개로 컴파일합니다. lambdaQL은 null 가드를 추가하지 **않습니다**.
+`?.`로 얻은 `Int?` 대상은 범위 객체로 컴파일되므로 거부됩니다. 비교 두 개로 쓰십시오.
+
+참고) 예시에서 `cnt` 컬럼 값이 NULL인 행은 반환되지 않습니다.
+
+<!-- region: ManualKotlinWhereTest.kt#range-rejected -->
+```kotlin
+// a range of a nullable subject is a range object: not translated
+val nullable = assertThrows<LambdaQLException> {
+    qb.from(Order::class.java).where { it.customer?.grade in 1..5 }.toHql()
+}
+assertTrue(nullable.message!!.startsWith("[LQL-3008]"))
+
+// write the two comparisons instead
+val q = qb.from(Order::class.java).where { it.customer?.grade != null && it.customer!!.grade!! >= 1 && it.customer!!.grade!! <= 5 }
+assertEquals("select e0 from Order e0 join e0.customer j1 where j1.grade is not null and j1.grade >= 1 and j1.grade <= 5", q.toHql().hql())
+```
+
+**날짜와 시간의 범위.** `LocalDate`, `LocalDateTime` 같은 범위도 비교 두 개가 됩니다. `..<`는 끝을 뺍니다.
+캡처한 범위는 쿼리가 실행될 때 양 끝을 읽어 바인딩합니다.
+
+<!-- region: KotlinTimeCompareTest.kt#range -->
+```kotlin
+// a range of dates: two comparisons; ..< leaves out the end
+val closed = qb.from(Order::class.java).where { it.updateAt in from..to }
+assertEquals("select e0 from Order e0 where :p1 <= e0.updateAt and e0.updateAt <= :p2", closed.toHql().hql())
+
+val halfOpen = qb.from(Order::class.java).where { it.updateAt in from..<to }
+assertEquals("select e0 from Order e0 where :p1 <= e0.updateAt and e0.updateAt < :p2", halfOpen.toHql().hql())
+
+// a captured range: its ends are read when the query runs
+val period = from..to
+val captured = qb.from(Order::class.java).where { it.updateAt in period }
+assertEquals("select e0 from Order e0 where :p1 <= e0.updateAt and e0.updateAt <= :p2", captured.toHql().hql())
+```
+
+시간 범위는 끝을 빼는 `from..<to`를 권합니다. `from..to`로 하루나 한 달을 고르면 끝 시각의 소수 초가 빠질 수 있습니다.
+
+`it.updateAt.isBetween(from, to)` 같은 확장 함수가 필요하면 `inline`으로 직접 만드십시오. `inline` 함수의 본문은 람다 표현식의 일부로 읽힙니다.
+
+<!-- region: KotlinTimeCompareTest.kt#own-extension -->
+```kotlin
+// your own inline extension: its body is read as part of the lambda (the compiler writes two compareTo calls)
+val own = qb.from(Order::class.java).where { it.updateAt.isBetween(from, to) }
+assertEquals("select e0 from Order e0 where e0.updateAt >= :p1 and e0.updateAt <= :p2", own.toHql().hql())
+```
+
+예제 코드: [`ManualKotlinWhereTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinWhereTest.kt)(`ranges`, `range-rejected`), [`KotlinTimeCompareTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinTimeCompareTest.kt)(`range`, `own-extension`).
+
+<a id="310-and-or-not"></a>
+## 3.10 AND, OR, NOT
+
+| Kotlin | HQL |
+|---|---|
+| `a && b` | `a and b` |
+| `a \|\| b` | `a or b` |
+| `!a` | `not (a)` |
+| 괄호 | 필요한 만큼 유지 |
+
+<!-- region: ManualKotlinWhereTest.kt#and-or-not -->
+```kotlin
+val both = qb.from(Order::class.java).where { (it.status.toInt() == 1 || it.isActive) && it.price > minPrice }
+assertEquals("select e0 from Order e0 where (e0.status = 1 or e0.active = true) and e0.price > :p1", both.toHql().hql())
+
+// the compiler moves the ! inside (De Morgan): the rows are the same
+val not = qb.from(Order::class.java).where { !(it.status.toInt() == 1 && it.price > minPrice) }
+assertEquals("select e0 from Order e0 where e0.status <> 1 or e0.price <= :p1", not.toHql().hql())
+```
+
+규칙:
+
+- 결과는 **SQL 3값 논리**(TRUE / FALSE / UNKNOWN)를 따릅니다. lambdaQL은 이 방식이 H2, MariaDB, Oracle에서 같은 행을 반환하는지 확인했습니다.
+- 컴파일러는 가끔 `!`의 위치를 옮깁니다(드 모르간, `!(x > y)`를 `x <= y`로). 그래도 결과는 바뀌지 않습니다.
+- lambdaQL은 **조건을 단순화하지 않습니다**. `it.price!! > p || it.price!! <= p`라고 쓰면 쓴 그대로 보냅니다.
+- `&&`와 `||`를 사용하십시오. 중위 함수 `and`, `or`, `xor`는 거부됩니다(단락 평가를 하지 않음).
+
+참고) 예시에서 `price` 컬럼 값이 NULL인 행은 반환되지 않습니다.
+
+**`true`/`false`를 내는 `if`와 `when`.** 다음의 짧은 형태만 허용합니다. 각각 `AND`, `OR`와 같습니다.
+
+| Kotlin | 같은 의미 |
+|---|---|
+| `if (c) x else false` | `c && x` |
+| `if (c) true else x` | `c \|\| x` |
+| `when { a -> true; b -> true; else -> false }` | `a \|\| b` |
+
+<!-- region: ManualKotlinWhereTest.kt#if-when -->
+```kotlin
+val ifAnd = qb.from(Order::class.java).where { if (it.isActive) it.price > 100.0 else false }
+assertEquals("select e0 from Order e0 where e0.active = true and e0.price > 100.0", ifAnd.toHql().hql())
+
+val ifOr = qb.from(Order::class.java).where { if (it.isActive) true else it.price > 100.0 }
+assertEquals("select e0 from Order e0 where e0.active = true or e0.price > 100.0", ifOr.toHql().hql())
+
+val whenOr = qb.from(Order::class.java).where { when { it.status.toInt() == 3 -> true; it.price > 200.0 -> true; else -> false } }
+assertEquals("select e0 from Order e0 where e0.status = 3 or e0.price > 200.0", whenOr.toHql().hql())
+```
+
+캡처 값과 상수만으로 값을 고르는 `if`(`it.status.toInt() == (if (flag) 1 else 2)`)는 쿼리를 실행할 때 Kotlin에서 계산해 바인드 파라미터로 넘깁니다.
+엔티티 값으로 값을 고르는 `if`와 `when`은 SQL `case when … end`가 됩니다([3.11](#311-values-chosen-by-a-condition) 참고).
+그 밖의 boolean `if (c) x else y`는 거부됩니다.
+
+<!-- region: ManualKotlinWhereTest.kt#value-before -->
+```kotlin
+// an if of captured values and constants: computed in Kotlin, bound as :p1
+val q = qb.from(Order::class.java).where { it.status.toInt() == (if (flag) 1 else 2) }
+assertEquals("select e0 from Order e0 where e0.status = :p1", q.toHql().hql())
+
+// an if that reads the entity becomes case when
+val c = qb.from(Order::class.java).where { it.status.toInt() == (if (it.isActive) 1 else 2) }
+assertEquals("select e0 from Order e0 where e0.status = case when e0.active = true then 1 else 2 end", c.toHql().hql())
+```
+
+예제 코드: [`ManualKotlinWhereTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinWhereTest.kt)(`and-or-not`, `if-when`, `value-before`).
+
+<a id="311-values-chosen-by-a-condition"></a>
+## 3.11 조건으로 고르는 값(`case when`)
+
+엔티티 값으로 값을 고르는 `if (c) x else y`, `if … else if … else`, 대상이 없는 `when { }`은 SQL `case when … end` 식 하나가 됩니다.
+조건에는 `&&`, `||`, `!`를 섞어 쓸 수 있습니다.
+
+`select`의 조회 값([6.2](06-select-group.md#values-chosen-by-a-condition)), `groupBy` 키([6.5](06-select-group.md#keys-chosen-by-a-condition)), 정렬 키([4.5](04-order-paging.md#45-what-a-sort-key-can-be)), `update`의 대입 값([7.7](07-dml.md#77-kotlin-notes-for-dml))에도 같은 형태를 쓸 수 있습니다.
+
+<!-- region: KotlinCaseWhenTest.kt#case-where -->
+```kotlin
+val q = qb.from(Order::class.java).where { it.status.toInt() == if (it.isActive) 1 else 2 }
+assertEquals("select e0 from Order e0 where e0.status = case when e0.active = true then 1 else 2 end", q.toHql().hql())
+```
+
+규칙:
+
+- `case`는 분기를 위에서부터 차례로 검사합니다. 그래서 두 번째 이후 분기의 조건은 람다 표현식에 쓴 조건 그대로입니다.
+- `where`에서 비교하는 `case`는 행마다 계산되므로, 데이터베이스는 그 안의 컬럼 인덱스를 쓰지 못합니다. lambdaQL은 이때 `WARN` 수준으로 `LQL-5013`을 기록합니다.
+- 대상이 있는 `when (x)`는 [3.11.1](#3111-when)의 규칙을 따릅니다. `takeIf`는 지원하지 않습니다.
+
+예제 코드: [`KotlinCaseWhenTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinCaseWhenTest.kt)(`case-where`).
+
+<a id="3111-when"></a>
+### 3.11.1 `when`
+
+`when`은 **조건으로서** 지원합니다. 모든 분기는 `true`나 `false`(또는 조건)로 끝나야 합니다.
+lambdaQL은 이를 비교, `OR`, `AND`로 바꿉니다.
+
+<!-- region: ManualKotlinWhereTest.kt#when -->
+```kotlin
+val twoTexts = qb.from(Order::class.java).where { when (it.description) { "a", "b" -> true; else -> false } }
+assertEquals("select e0 from Order e0 where e0.description = 'a' or e0.description = 'b'", twoTexts.toHql().hql())
+
+val oneValue = qb.from(Order::class.java).where { when (it.status.toInt()) { 1 -> true; else -> false } }
+assertEquals("select e0 from Order e0 where e0.status = 1", oneValue.toHql().hql())
+
+val range = qb.from(Order::class.java).where { when (it.status.toInt()) { in 1..2 -> true; else -> false } }
+assertEquals("select e0 from Order e0 where 1 <= e0.status and e0.status < 3", range.toHql().hql())
+
+val condition = qb.from(Order::class.java).where { when (it.status.toInt()) { 1 -> it.isActive; else -> false } }
+assertEquals("select e0 from Order e0 where e0.status = 1 and e0.active = true", condition.toHql().hql())
+```
+
+참고) 예시에서 `description`, `status` 컬럼 값이 NULL인 행은 반환되지 않습니다. Kotlin 코드를 실행하면 `else`로 갑니다.
+
+컴파일러가 `when`을 `switch`로 컴파일하면 아직 지원하지 않습니다(`LQL-2010`). 상수가 두 개 이상인 `Int` 대상, 상수가 세 개 이상인 `String` 대상이 이에 해당합니다. enum 대상도 지원하지 않습니다.
+이런 조건은 `||`로 이은 비교나 캡처한 컬렉션의 `in`([3.9](#39-collections-in))으로 쓰십시오.
+엔티티 값으로 값을 고르는 대상 없는 `when { }`은 `case when`이 됩니다([3.11](#311-values-chosen-by-a-condition) 참고).
+
+<!-- region: ManualKotlinWhereTest.kt#when-rejected -->
+```kotlin
+// when compiled to a switch is not supported yet (LQL-2010): two or more Int values, three or more strings
+val ints = assertThrows<LambdaQLException> {
+    qb.from(Order::class.java).where { when (it.status.toInt()) { 1, 2 -> true; else -> false } }.toHql()
+}
+assertTrue(ints.message!!.startsWith("[LQL-2010]"))
+
+val texts = assertThrows<LambdaQLException> {
+    qb.from(Order::class.java).where { when (it.description) { "a", "b", "c" -> true; else -> false } }.toHql()
+}
+assertTrue(texts.message!!.startsWith("[LQL-2010]"))
+
+// an enum subject is not supported either
+assertThrows<LambdaQLException> {
+    qb.from(Order::class.java).where { when (it.kind) { Order.Kind.RUSH -> true; else -> false } }.toHql()
+}
+```
+
+대신 `&&`와 `||`로 조건을 작성하십시오.
+
+예제 코드: [`ManualKotlinWhereTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinWhereTest.kt)(`when`, `when-rejected`).
+
+<a id="312-null-rules"></a>
+## 3.12 NULL 규칙
+
+가장 중요한 부분입니다. 단순한 원칙 세 가지가 있습니다.
+
+1. **null 검사를 직접 작성한 곳에서는 lambdaQL이 그 검사를 사용합니다.** (`== null`, `!= null`, `?.`, `?:`)
+2. **작성하지 않은 곳에서는 lambdaQL이 SQL 의미를 사용합니다.** 컬럼이 NULL이면 비교는 UNKNOWN이 되고 행은 반환되지 않습니다.
+   엔티티 값 사이의 `==`, `!=`에도 같은 규칙을 적용합니다.
+   결과가 Kotlin과 다를 수 있으면 lambdaQL은 `LQL-5009`를 `DEBUG` 수준으로 기록합니다.
+3. **캡처 값은 먼저 계산하고, 비교는 역시 SQL 의미를 따릅니다.** 캡처 값 `null`은 NULL로 바인딩되므로 `= :p1`과 `<> :p1`은 어떤 행에도 일치하지 않습니다.
+   이 경우 lambdaQL은 실행 시점에 `LQL-4045`를 `WARN` 수준으로 기록합니다. NULL을 찾으려면 `x == null`이라고 쓰십시오(`is null`이 됨).
+   캡처 값에 메서드를 호출하는 식(`text.trim()`, 다른 기본형으로 바꾸는 `min.toInt()` 등)은 먼저 계산하므로 `null`이면 Kotlin처럼 예외(`LQL-4012`)를 던집니다.
+   캡처 값의 `!!`와 자기 기본형으로의 언박싱(`min!!`)은 실행하지 않습니다. `null`이면 NULL을 바인딩하고 `LQL-4045`를 `DEBUG` 수준으로 기록합니다.
+
+Kotlin 컴파일러는 바이트 opcode에 **숨겨진** null 검사를 추가합니다(예: 캡처한 `id: Long`과 비교하는 `it.id == id`). 소스 코드에 있는 null 검사만 의미가 있습니다. [3.12.2](#3122--compares-values)를 참고하십시오.
+
+<a id="3121-rule-table"></a>
+### 3.12.1 규칙 표
+
+| # | Kotlin 형태 | HQL | NULL 동작 |
+|---|---|---|---|
+| R12 | NULL이 될 수 없는 컬럼과 non-null 값: `it.id == id`(`id: Long`) | `e0.id = :p1` | 컴파일러가 추가한 null 검사를 지움 |
+| R1 | 크기 비교: `it.price > p`, `it.cnt!! > 1` | `e0.price > :p1`, `e0.cnt > 1` | SQL 의미 |
+| R11 | nullable 컬럼과 nullable 캡처 값: `it.cnt == n`(`n: Int?`), `it.description == text`(`String?`), enum `==` | `e0.cnt = :p1` | 값 비교. 컬럼이 NULL이면 행이 반환되지 않음. 캡처 값 `null`: 일치하는 행 없음(`LQL-4045`) |
+| R11 | `it.cnt != c` | `e0.cnt <> :p1` | SQL 의미. 컬럼이 NULL이면 행이 반환되지 **않음**(Kotlin이라면 반환). 캡처 값 `null`: 일치하는 행 없음(`LQL-4045`) |
+| R11 | 엔티티 값 두 개: `it.description == it.custName` | `e0.description = e0.custName` | SQL 의미. 어느 한쪽이 NULL이면 행이 반환되지 않음(NULL과 NULL도 마찬가지) |
+| R3 | `x == null`, `x != null` | `x is null`, `x is not null` | |
+| R17 | `===`, `!==` | `==`, `!=`와 같음 | 객체 동일성이 아니라 값 비교 |
+| R9 | 캡처 값 | 바인드 파라미터 | [3.12.4](#3124-captured-null-values) 참고 |
+
+<a id="3122--compares-values"></a>
+### 3.12.2 `==`는 값을 비교
+
+Kotlin의 `==`는 원래 값을 비교합니다. lambdaQL에서는 `===`도 **값**을 비교합니다.
+쿼리에는 객체 동일성이 없습니다. 값이 같은 서로 다른 두 `Long` 박스는 같습니다.
+
+<!-- region: ManualKotlinWhereTest.kt#captured-eq -->
+```kotlin
+val n: Int? = 3
+val q = qb.from(Order::class.java).where { it.cnt == n }
+assertEquals("select e0 from Order e0 where e0.cnt = :p1", q.toHql().hql())
+
+// a captured null matches no row: "= NULL" is never true (WARN LQL-4045)
+val none: Int? = null
+assertEquals(0, qb.from(Order::class.java).where { it.cnt == none }.toList().size)
+```
+
+`cnt`가 NULL인 행을 찾으려면 null 검사를 작성하십시오. `it.cnt == null`은 `e0.cnt is null`이 됩니다.
+
+컬럼을 함수로 감싸지 않으므로 데이터베이스는 인덱스를 사용할 수 있습니다([10.2](10-rules-and-limits.md#102-sargable-rule-index-friendly-sql) 참고).
+
+<!-- region: ManualKotlinWhereTest.kt#string-eq -->
+```kotlin
+val eq = qb.from(Order::class.java).where { it.description == text }
+assertEquals("select e0 from Order e0 where e0.description = :p1", eq.toHql().hql())
+
+// a NULL description matches neither = nor <> (SQL meaning)
+val ne = qb.from(Order::class.java).where { it.description != text }
+assertEquals("select e0 from Order e0 where e0.description <> :p1", ne.toHql().hql())
+```
+
+**NULL이 될 수 없는 컬럼: `it.id == id`.** 예제 엔티티의 `id`는 `Long`이고 Kotlin에서는 플랫폼 타입입니다. Kotlin은 `it.id == id`(캡처한 `id: Long`)를 null 검사와 비교로 컴파일합니다.
+
+이 바이트 opcode를 그대로 옮기면 `not (e0.id is null or e0.id <> :p1)`이 됩니다. 결과는 맞지만 데이터베이스가 인덱스를 제대로 사용하기 어렵습니다.
+id는 NULL이 될 수 없으므로 id의 `is null`은 항상 거짓입니다. lambdaQL은 이 검사를 제거하고 `e0.id = :p1`로 씁니다.
+
+기본형 속성과 `nullable = false` 컬럼에도 같은 규칙을 적용합니다. 단, 경로에 **연관 단계가 없을 때만** 적용합니다. 고객이 없는 주문이 있으므로 `it.customer?.id`는 NULL이 될 수 있고, 이 경로의 null 검사는 유지합니다.
+
+<!-- region: ManualKotlinWhereTest.kt#never-null -->
+```kotlin
+// the id can never be NULL: the null check that Kotlin adds is dropped
+val byId = qb.from(Order::class.java).where { it.id == id }
+assertEquals("select e0 from Order e0 where e0.id = :p1", byId.toHql().hql())
+
+val noId = qb.from(Order::class.java).where { it.id == null }
+assertEquals("select e0 from Order e0 where 1=0", noId.toHql().hql())
+
+// a path through an association can be NULL: the check stays
+val noCustomerId = qb.from(Order::class.java).where { it.customer?.id == null }
+assertEquals("select e0 from Order e0 where e0.customer.id is null", noCustomerId.toHql().hql())
+```
+
+> [!WARNING]
+> **Kotlin의 non-null 타입은 증거가 되지 않습니다.** `var code: String` 속성에도 데이터베이스에서 온 NULL이 들어 있을 수 있습니다.
+> Hibernate가 검사 없이 컬럼 값을 필드에 쓰기 때문입니다.
+> lambdaQL은 Kotlin 타입이 아니라 JPA 메타데이터를 봅니다.
+
+<a id="3123-write-your-null-checks-yourself"></a>
+### 3.12.3 null 검사는 직접 작성
+
+Kotlin에서 `null != 3`은 `true`입니다. lambdaQL에서는 다릅니다. 아래의 `it.cnt != c`는 `cnt`가 NULL인 행을 반환하지 **않습니다**. null 검사를 작성하지 않았기 때문입니다.
+
+<!-- region: ManualKotlinWhereTest.kt#null-check -->
+```kotlin
+val c: Int? = 3
+// rows with a NULL cnt are left out (SQL meaning); Kotlin would keep them
+val ne = qb.from(Order::class.java).where { it.cnt != c }
+assertEquals("select e0 from Order e0 where e0.cnt <> :p1", ne.toHql().hql())
+
+// to keep the NULL rows, write the null check
+val keep = qb.from(Order::class.java).where { it.cnt == null || it.cnt != c }
+assertEquals("select e0 from Order e0 where e0.cnt is null or e0.cnt <> :p1", keep.toHql().hql())
+```
+
+> [!IMPORTANT]
+> Kotlin 코드를 실행하는 것과는 다릅니다. NULL 행을 유지하려면 `it.cnt == null || it.cnt != c`처럼 null 검사를 직접 작성하십시오.
+
+이런 차이가 생길 수 있으면 lambdaQL은 `LQL-5009`를 `DEBUG` 수준으로 조건마다 한 번 기록합니다.
+
+`String?`에 대한 `it.description.equals(text)`는 `==`와 같습니다.
+
+**엔티티 값에 대한 SQL 의미**. 엔티티 값 두 개의 비교와 NULL이 될 수 있는 `Boolean` 비교도 SQL 의미를 따릅니다.
+
+<!-- region: ManualKotlinWhereTest.kt#sql-meaning -->
+```kotlin
+// two entity values: = as in SQL; a row with a NULL on either side does not match
+val same = qb.from(Order::class.java).where { it.description == it.custName }
+assertEquals("select e0 from Order e0 where e0.description = e0.custName", same.toHql().hql())
+
+// to keep the NULL rows, say so in the lambda
+val keep = qb.from(Order::class.java).where { it.description == null || it.description != text }
+assertEquals("select e0 from Order e0 where e0.description is null or e0.description <> :p1", keep.toHql().hql())
+
+// a NULL Boolean is not false
+val notVip = qb.from(Coded::class.java).where { it.vip == false }
+assertEquals("select e0 from Coded e0 where e0.vip = false", notVip.toHql().hql())
+```
+
+`?.`, `?:`, `!!`에 대한 자세한 내용: [9. Kotlin 노트](09-kotlin-notes.md).
+
+<a id="3124-captured-null-values"></a>
+### 3.12.4 null 캡처 값
+
+| 형태 | 캡처 값이 `null`일 때 |
+|---|---|
+| 캡처 값과의 `==`, `!=`: `it.cnt == n`, `it.description != text` | 실행됨: NULL을 바인딩한 `= :p1` / `<> :p1`이므로 일치하는 행이 **없음**. `WARN` 수준 `LQL-4045` |
+| 크기 비교: `it.price!! > min!!`, 모든 `<`, `<=`, `>`, `>=` | 실행됨: `e0.price > :p1`에 NULL 바인딩, 일치하는 행 **없음**. `DEBUG` 수준 `LQL-4045`. `min!!`과 자기 기본형으로의 언박싱은 실행하지 않음 |
+| 캡처 값의 메서드 호출: `text.trim()`, 다른 기본형으로 바꾸는 `min.toInt()` | 쿼리가 실행될 때 **예외**(`LQL-4012`). 먼저 계산하기 때문 |
+| `in`에 사용하는 컬렉션 안의 null 요소 | 쿼리가 실행될 때 **예외** |
+
+이유: 람다 표현식 안의 비교는 SQL 의미를 따릅니다. SQL에서 NULL과의 `=`, `<>`는 참이 되지 않습니다.
+캡처 값이 null인지는 쿼리가 실행될 때만 알 수 있으므로, lambdaQL은 실행할 때 경고를 기록합니다.
+
+캡처 값에 메서드를 호출하는 식은 쿼리 전에 계산하는 값입니다. `text.trim()`, 다른 기본형으로 바꾸는 `min.toInt()`가 이에 해당하며, `null`이면 Kotlin처럼 예외(`LQL-4012`)를 던집니다.
+캡처 값의 `!!`와 자기 기본형으로의 언박싱은 실행하지 않고 박싱 값을 바인딩합니다. `null`이면 일치하는 행이 없고 `LQL-4045`를 `DEBUG` 수준으로 기록합니다.
+NULL 행을 찾으려면 `x == null`이라고 쓰십시오.
+
+**null 가드로 필터 생략.** 같은 캡처 값을 null 검사하면, 값이 null일 때 그 조건이 필터 없이 사라집니다.
+
+<!-- region: ManualKotlinWhereTest.kt#captured-null-guard -->
+```kotlin
+fun byMinPrice(min: Double?) = qb.from(Order::class.java).where { min == null || it.price > min }
+
+val all = byMinPrice(null)
+assertEquals("select e0 from Order e0", all.toHql().hql())               // no filter
+val some = byMinPrice(100.0)
+assertEquals("select e0 from Order e0 where e0.price > :p1", some.toHql().hql())
+```
+
+**데이터베이스별 SQL**
+
+<!-- sql: captured-null-guard -->
+```sql
+-- H2, MariaDB, Oracle (same)
+select …
+from orders o1_0
+```
+
+**데이터베이스별 SQL**
+
+<!-- sql: captured-null-guard#2 -->
+```sql
+-- H2, MariaDB, Oracle (same)
+select …
+from orders o1_0
+where o1_0.price>?
+```
+
+동작 방식:
+
+- 캡처 값과 상수만 사용하는 부분은 쿼리가 실행될 때 애플리케이션에서 결정합니다. Kotlin처럼 왼쪽에서 오른쪽으로, 단락 평가(short-circuit)로 처리합니다.
+- `min == null`이면 가드가 참이므로 조건 전체가 참입니다. 필터가 없습니다. `min`과의 비교는 HQL에 쓰지 않습니다(Kotlin도 이 비교를 실행하지 않습니다).
+- `min = 100.0`이면 가드가 거짓이므로 `e0.price > :p1`만 남습니다.
+- 람다 표현식은 여전히 한 번만 분석합니다. 값에 따라 달라지는 것은 HQL 텍스트뿐입니다.
+- 이 경우 가드의 위치는 결과에 영향을 주지 않습니다. `min == null`일 때 `it.price > min!! || min == null`도 필터가 없습니다. `min!!`과 언박싱을 실행하지 않기 때문입니다(Kotlin이라면 `NullPointerException`).
+- 캡처 값에 메서드를 호출하는 비교(`it.description == text.trim()`)는 다릅니다. 가드가 뒤에 있으면 `text.trim()`을 먼저 계산하므로 `text == null`일 때 예외(`LQL-4012`)를 던집니다.
+
+<a id="3125-converted-attributes-convert"></a>
+### 3.12.5 변환 속성(`@Convert`)
+
+JPA `AttributeConverter`가 붙은 속성은 Kotlin 값으로 비교합니다. Hibernate(7.4, 이전 6.6도)는 이런 속성과 비교하는 리터럴을 변환하고, 바인드 파라미터도 변환합니다(H2, MariaDB, Oracle에서 확인함).
+
+<!-- region: ManualKotlinWhereTest.kt#convert -->
+```kotlin
+// code is stored reversed ("abc" as "cba"): Hibernate converts the literal
+val q = qb.from(Coded::class.java).where { it.code == "abc" }
+assertEquals("select e0 from Coded e0 where e0.code = 'abc'", q.toHql().hql())
+```
+
+예제 코드: [`ManualKotlinWhereTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinWhereTest.kt)(`captured-eq`, `string-eq`, `never-null`, `null-check`, `sql-meaning`, `captured-null-guard`, `convert`).
+
+<a id="313-association-paths"></a>
+## 3.13 연관 경로
 
 lambdaQL은 `it.customer?.name`을 실행하지 않습니다. 이 경로는 "조인한 고객의 `name` 컬럼"을 가리킬 뿐입니다.
 lambdaQL은 JPA Metamodel로 각 단계를 확인합니다.
@@ -1000,48 +1161,8 @@ where o1_0.customer_id is null
 
 예제 코드: [`KotlinQueryTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinQueryTest.kt)(`embedded-compare`, `safe-call-and`, `safe-call-or`, `safe-call-null`, `not-null-assert`, `safe-and-assert`), [`ManualKotlinStartTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinStartTest.kt)(`join-path`), [`ManualKotlinWhereTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinWhereTest.kt)(`null-guard`, `no-customer`).
 
-<a id="311-captured-values"></a>
-## 3.11 캡처 값
-
-람다 표현식은 밖의 값을 사용할 수 있습니다. 지역 값, 속성, 캡처한 객체의 속성입니다.
-
-<!-- region: ManualKotlinWhereTest.kt#captured-kinds -->
-```kotlin
-val since = LocalDateTime.of(2026, 1, 1, 0, 0)
-val local = qb.from(Order::class.java).where { it.updateAt > since }                     // a local val
-assertEquals("select e0 from Order e0 where e0.updateAt > :p1", local.toHql().hql())
-
-val property = qb.from(Order::class.java).where { it.status == defaultStatus }           // a property of this class
-assertEquals("select e0 from Order e0 where e0.status = :p1", property.toHql().hql())
-
-val objectProperty = qb.from(Order::class.java).where { it.price > filter.minPrice!! }   // a property of a captured object
-assertEquals("select e0 from Order e0 where e0.price > :p1", objectProperty.toHql().hql())
-
-val call = qb.from(Order::class.java).where { it.updateAt > LocalDateTime.of(2026, 1, 1, 0, 0) }   // a call without the entity
-assertEquals("select e0 from Order e0 where e0.updateAt > :p1", call.toHql().hql())
-```
-
-`defaultStatus`는 쿼리를 만드는 클래스의 속성(`Short`)이고, `filter`는 캡처한 `PriceFilter` 객체입니다.
-
-| 캡처한 것 | lambdaQL의 사용 방법 |
-|---|---|
-| `val`(`Long?`, `String`, ...도 마찬가지) | 바인드 파라미터 |
-| `var` | 바인드 파라미터. 값은 **쿼리가 실행될 때마다** 읽음 |
-| 바깥 클래스의 속성(`private`도 마찬가지) | 쿼리가 실행될 때마다 읽음 |
-| `companion object`의 `val`, 최상위 `val`, `object`의 `val` | 바인드 파라미터 |
-| `const val` | HQL에 리터럴로 씀 |
-| 람다 표현식 안에서 캡처 변수에 쓰기(`n++`) | **거부됨** |
-
-규칙:
-
-- 엔티티를 사용하지 않는 부분은 **쿼리가 실행될 때마다** 애플리케이션에서 계산합니다. 그 결과가 바인드 파라미터가 됩니다.
-- 람다 표현식은 한 번 분석되고 결과는 캐시됩니다. 새 캡처 값은 호출할 때마다 읽습니다.
-- 엔티티 부분만 SQL이 됩니다.
-
-예제 코드: [`ManualKotlinWhereTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinWhereTest.kt)(`captured-kinds`).
-
-<a id="312-errors-that-depend-on-order-of-evaluation"></a>
-## 3.12 평가 순서에 따라 달라지는 오류
+<a id="314-errors-that-depend-on-order-of-evaluation"></a>
+## 3.14 평가 순서에 따라 달라지는 오류
 
 SQL은 `AND`/`OR`를 왼쪽에서 오른쪽으로 평가한다고 약속하지 않습니다. 그래서 다음과 같은 "가드"는 SQL에서 안전하지 않습니다.
 lambdaQL은 이 가드를 거부하지 않고 쓴 그대로 HQL에 씁니다. 데이터베이스가 `e0.qty <> 0`보다 나눗셈을 먼저 계산하면 0으로 나누기 오류가 날 수 있습니다.
@@ -1061,8 +1182,8 @@ assertEquals("select e0 from Item e0 where e0.qty > 0 and e0.price > (2.0 * e0.q
 
 예제 코드: [`ManualKotlinWhereTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinWhereTest.kt)(`division-guard`).
 
-<a id="313-what-is-rejected"></a>
-## 3.13 거부되는 것
+<a id="315-what-is-rejected"></a>
+## 3.15 거부되는 것
 
 lambdaQL은 분석에 실패하면 코드 `[LQL-xxxx]`와 소스 줄 번호가 담긴 예외를 던집니다.
 대부분의 모양은 람다 표현식을 분석할 때(처음 사용할 때) 발견됩니다. 잘못된 캡처 값(메서드를 호출한 `null`, NaN, `null` 요소가 있는 컬렉션)은 쿼리가 실행될 때 발견됩니다.
@@ -1071,12 +1192,12 @@ lambdaQL은 분석에 실패하면 코드 `[LQL-xxxx]`와 소스 줄 번호가 �
 | 형태 | 예 | 해결 방법 |
 |---|---|---|
 | 지역 `val`/`var`, 반복문, 여러 문장이 있는 블록 | `{ val x = 1; it.status == x }` | 식 하나로 작성 |
-| 일반 `if (c) x else y` | | [3.5](#35-and-or-not)의 허용된 형태 사용 |
+| 일반 `if (c) x else y` | | [3.10](#310-and-or-not)의 허용된 형태 사용 |
 | 중위 `and`, `or`, `xor` | `it.isActive and (it.price > 100.0)` | `&&`, `\|\|` 사용 |
-| 람다 표현식 안의 람다 표현식 | `ids.any { id -> id == it.id }` | `in`([3.9](#39-in-with-a-captured-collection))이나 서브쿼리 사용 |
-| 같은 의미의 SQL 함수가 없는 문자열 함수와 다른 stdlib 함수(`LQL-3008`). 지원하는 함수는 [3.8.1](#381-string-functions) | `it.description!!.padStart(5)`, `split(",")` | 직접 비교 |
-| `switch`로 컴파일되는 `when`(`LQL-2010`) | `when (it.status.toInt()) { 1, 2 -> true; else -> false }` | `\|\|`로 이은 비교([3.15](#315-when-kotlin-only)) |
-| nullable 대상의 범위(`LQL-3008`) | `it.customer?.grade in 1..5` | 두 비교로 작성([3.14](#314-ranges-kotlin-only)) |
+| 람다 표현식 안의 람다 표현식 | `ids.any { id -> id == it.id }` | `in`([3.9](#39-collections-in))이나 서브쿼리 사용 |
+| 같은 의미의 SQL 함수가 없는 문자열 함수와 다른 stdlib 함수(`LQL-3008`). 지원하는 함수는 [3.7.1](#371-string-functions) | `it.description!!.padStart(5)`, `split(",")` | 직접 비교 |
+| `switch`로 컴파일되는 `when`(`LQL-2010`) | `when (it.status.toInt()) { 1, 2 -> true; else -> false }` | `\|\|`로 이은 비교([3.11.1](#3111-when)) |
+| nullable 대상의 범위(`LQL-3008`) | `it.customer?.grade in 1..5` | 두 비교로 작성([3.9.1](#391-ranges)) |
 | 직접 만든 non-inline 확장 함수 | `it.isOpen()` | `inline fun`으로 만들거나 조건을 직접 작성 |
 | 엔티티의 다른 메서드 | `it.calcSomething()` | 속성만 사용 |
 | 엔티티 컬렉션 경로 | `it.items.size > 0` | `exists()` 서브쿼리 |
@@ -1096,142 +1217,6 @@ lambdaQL은 분석에 실패하면 코드 `[LQL-xxxx]`와 소스 줄 번호가 �
 | `TranslationException` | 의미를 번역할 수 없을 때(알 수 없는 함수, 컬렉션 경로, ...) |
 
 Kotlin의 모든 제한: [9. Kotlin 노트](09-kotlin-notes.md#914-kotlin-limits-kc1-to-kc21). 모든 규칙: [10. 규칙과 제한](10-rules-and-limits.md).
-
-<a id="314-ranges-kotlin-only"></a>
-## 3.14 범위(Kotlin 전용)
-
-Kotlin 컴파일러는 NULL이 될 수 없는 숫자와 문자열 대상의 범위를 비교 두 개로 컴파일합니다. lambdaQL은 그 비교를 그대로 씁니다(`between`이 아님).
-상한이 상수인 `a..b`는 컴파일러가 `< b+1`로 바꿉니다. 예를 들어 `in 1..2`는 `e0.status < 3`이 됩니다.
-
-<!-- region: ManualKotlinWhereTest.kt#ranges -->
-```kotlin
-val closed = qb.from(Order::class.java).where { it.status.toInt() in 1..2 }
-assertEquals("select e0 from Order e0 where 1 <= e0.status and e0.status < 3", closed.toHql().hql())
-
-val outside = qb.from(Order::class.java).where { it.status.toInt() !in 1..2 }
-assertEquals("select e0 from Order e0 where 1 > e0.status or e0.status >= 3", outside.toHql().hql())
-
-val until = qb.from(Order::class.java).where { it.status.toInt() in 1 until 3 }
-assertEquals("select e0 from Order e0 where 1 <= e0.status and e0.status < 3", until.toHql().hql())
-
-val open = qb.from(Order::class.java).where { it.status.toInt() in 1..<3 }
-assertEquals("select e0 from Order e0 where 1 <= e0.status and e0.status < 3", open.toHql().hql())
-
-val captured = qb.from(Order::class.java).where { it.cnt in lo..hi }                  // lo, hi: captured values
-assertEquals("select e0 from Order e0 where :p1 <= e0.cnt and e0.cnt <= :p2", captured.toHql().hql())
-
-val prices = qb.from(Order::class.java).where { it.price in 100.0..200.0 }
-assertEquals("select e0 from Order e0 where 100.0 <= e0.price and e0.price <= 200.0", prices.toHql().hql())
-
-val texts = qb.from(Order::class.java).where { it.description in "a".."m" }
-assertEquals("select e0 from Order e0 where e0.description >= 'a' and e0.description <= 'm'", texts.toHql().hql())
-```
-
-| 범위 형태 | 지원 |
-|---|---|
-| `a..b`, `a until b`, `a..<b`(`Int`, `Double`, `String` 대상) | 예. 비교 두 개 |
-| `!in` | 예. 비교를 뒤집어 `or`로 이음 |
-| 캡처 값 경계(`lo..hi`) | 예. 바인드 파라미터 |
-| 날짜·시간과 그 밖의 `Comparable` 범위(`LocalDate`, `LocalDateTime`, `BigDecimal`), 캡처한 범위(`val period = from..to`) | 예. 비교 두 개 |
-| nullable 대상(`Int?`) | 아니요(`LQL-3008`) |
-| `downTo`, `step` | 예. 값을 펼쳐 `in (:p1)`로 바인딩 |
-
-**NULL일 수 있는 대상.** Java 엔티티의 `Integer` 속성(`cnt`)은 플랫폼 타입이라 컴파일러가 비교 두 개로 컴파일합니다. lambdaQL은 null 가드를 추가하지 **않으므로** `cnt`가 NULL인 행은 반환되지 않습니다(SQL 의미).
-`?.`로 얻은 `Int?` 대상은 범위 객체로 컴파일되므로 거부됩니다. 비교 두 개로 쓰십시오.
-
-<!-- region: ManualKotlinWhereTest.kt#range-rejected -->
-```kotlin
-// a range of a nullable subject is a range object: not translated
-val nullable = assertThrows<LambdaQLException> {
-    qb.from(Order::class.java).where { it.customer?.grade in 1..5 }.toHql()
-}
-assertTrue(nullable.message!!.startsWith("[LQL-3008]"))
-
-// write the two comparisons instead
-val q = qb.from(Order::class.java).where { it.customer?.grade != null && it.customer!!.grade!! >= 1 && it.customer!!.grade!! <= 5 }
-assertEquals("select e0 from Order e0 join e0.customer j1 where j1.grade is not null and j1.grade >= 1 and j1.grade <= 5", q.toHql().hql())
-```
-
-**날짜와 시간의 범위.** `LocalDate`, `LocalDateTime` 같은 범위도 비교 두 개가 됩니다. `..<`는 끝을 뺍니다.
-캡처한 범위는 쿼리가 실행될 때 양 끝을 읽어 바인딩합니다.
-
-<!-- region: KotlinTimeCompareTest.kt#range -->
-```kotlin
-// a range of dates: two comparisons; ..< leaves out the end
-val closed = qb.from(Order::class.java).where { it.updateAt in from..to }
-assertEquals("select e0 from Order e0 where :p1 <= e0.updateAt and e0.updateAt <= :p2", closed.toHql().hql())
-
-val halfOpen = qb.from(Order::class.java).where { it.updateAt in from..<to }
-assertEquals("select e0 from Order e0 where :p1 <= e0.updateAt and e0.updateAt < :p2", halfOpen.toHql().hql())
-
-// a captured range: its ends are read when the query runs
-val period = from..to
-val captured = qb.from(Order::class.java).where { it.updateAt in period }
-assertEquals("select e0 from Order e0 where :p1 <= e0.updateAt and e0.updateAt <= :p2", captured.toHql().hql())
-```
-
-시간 범위는 끝을 빼는 `from..<to`를 권합니다. `from..to`로 하루나 한 달을 고르면 끝 시각의 소수 초가 빠질 수 있습니다.
-
-`it.updateAt.isBetween(from, to)` 같은 확장 함수가 필요하면 `inline`으로 직접 만드십시오. `inline` 함수의 본문은 람다 표현식의 일부로 읽힙니다.
-
-<!-- region: KotlinTimeCompareTest.kt#own-extension -->
-```kotlin
-// your own inline extension: its body is read as part of the lambda (the compiler writes two compareTo calls)
-val own = qb.from(Order::class.java).where { it.updateAt.isBetween(from, to) }
-assertEquals("select e0 from Order e0 where e0.updateAt >= :p1 and e0.updateAt <= :p2", own.toHql().hql())
-```
-
-예제 코드: [`ManualKotlinWhereTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinWhereTest.kt)(`ranges`, `range-rejected`), [`KotlinTimeCompareTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinTimeCompareTest.kt)(`range`, `own-extension`).
-
-<a id="315-when-kotlin-only"></a>
-## 3.15 `when`(Kotlin 전용)
-
-`when`은 **조건으로서** 지원합니다. 모든 분기는 `true`나 `false`(또는 조건)로 끝나야 합니다.
-lambdaQL은 이를 비교, `OR`, `AND`로 바꿉니다.
-
-<!-- region: ManualKotlinWhereTest.kt#when -->
-```kotlin
-val twoTexts = qb.from(Order::class.java).where { when (it.description) { "a", "b" -> true; else -> false } }
-assertEquals("select e0 from Order e0 where e0.description = 'a' or e0.description = 'b'", twoTexts.toHql().hql())
-
-val oneValue = qb.from(Order::class.java).where { when (it.status.toInt()) { 1 -> true; else -> false } }
-assertEquals("select e0 from Order e0 where e0.status = 1", oneValue.toHql().hql())
-
-val range = qb.from(Order::class.java).where { when (it.status.toInt()) { in 1..2 -> true; else -> false } }
-assertEquals("select e0 from Order e0 where 1 <= e0.status and e0.status < 3", range.toHql().hql())
-
-val condition = qb.from(Order::class.java).where { when (it.status.toInt()) { 1 -> it.isActive; else -> false } }
-assertEquals("select e0 from Order e0 where e0.status = 1 and e0.active = true", condition.toHql().hql())
-```
-
-대상이 NULL인 행은 반환되지 않습니다. Kotlin 코드를 실행한다면 `else`로 가겠지만, lambdaQL은 SQL 의미를 사용합니다.
-
-컴파일러가 `when`을 `switch`로 컴파일하면 아직 지원하지 않습니다(`LQL-2010`). 상수가 두 개 이상인 `Int` 대상, 상수가 세 개 이상인 `String` 대상이 이에 해당합니다. enum 대상도 지원하지 않습니다.
-이런 조건은 `||`로 이은 비교나 캡처한 컬렉션의 `in`([3.9](#39-in-with-a-captured-collection))으로 쓰십시오.
-엔티티 값으로 값을 고르는 대상 없는 `when { }`은 `case when`이 됩니다([3.5.1](#351-values-chosen-by-a-condition) 참고).
-
-<!-- region: ManualKotlinWhereTest.kt#when-rejected -->
-```kotlin
-// when compiled to a switch is not supported yet (LQL-2010): two or more Int values, three or more strings
-val ints = assertThrows<LambdaQLException> {
-    qb.from(Order::class.java).where { when (it.status.toInt()) { 1, 2 -> true; else -> false } }.toHql()
-}
-assertTrue(ints.message!!.startsWith("[LQL-2010]"))
-
-val texts = assertThrows<LambdaQLException> {
-    qb.from(Order::class.java).where { when (it.description) { "a", "b", "c" -> true; else -> false } }.toHql()
-}
-assertTrue(texts.message!!.startsWith("[LQL-2010]"))
-
-// an enum subject is not supported either
-assertThrows<LambdaQLException> {
-    qb.from(Order::class.java).where { when (it.kind) { Order.Kind.RUSH -> true; else -> false } }.toHql()
-}
-```
-
-대신 `&&`와 `||`로 조건을 작성하십시오.
-
-예제 코드: [`ManualKotlinWhereTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinWhereTest.kt)(`when`, `when-rejected`).
 
 ---
 

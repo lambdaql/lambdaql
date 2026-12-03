@@ -104,7 +104,18 @@ The record example in [6.3](#63-select-a-record-or-dto) also uses this `left joi
 If the path ends with the `@Id` of the associated entity, there is no join.
 `o.getCustomer().getId()` reads the foreign key column `customer_id`.
 
-Example code: [`ProjectionTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/ProjectionTest.java) (`value`), [`ManualJavaSelectTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/ManualJavaSelectTest.java) (`select-path`).
+<a id="values-chosen-by-a-condition"></a>
+### Values chosen by a condition (`case when`)
+
+A ternary operator that chooses a value by entity values becomes `case when … end` ([3.11](03-where.md#311-values-chosen-by-a-condition)).
+
+<!-- region: CaseWhenTest.java#case-select -->
+```java
+ValueQuery<String> q = qb.from(Order.class).select(o -> o.getPrice() > 100 ? "big" : "small");
+assertEquals("select case when e0.price > 100.0 then 'big' else 'small' end from Order e0", q.toHql().hql());
+```
+
+Example code: [`ProjectionTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/ProjectionTest.java) (`value`), [`ManualJavaSelectTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/ManualJavaSelectTest.java) (`select-path`), [`CaseWhenTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/CaseWhenTest.java) (`case-select`).
 
 ---
 
@@ -285,7 +296,22 @@ For example, if you write `o.getStatus()`, which is not a group key, in `select`
 
 The example is in [6.11](#611-rules-j1-to-j8).
 
-Example code: [`ManualJavaSelectTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/ManualJavaSelectTest.java) (`group-one`), [`ProjectionTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/ProjectionTest.java) (`group-many`).
+<a id="keys-chosen-by-a-condition"></a>
+### Keys chosen by a condition (`case when`)
+
+A value chosen by a condition can be a group key too. Use the same expression in `select` as well, and each group's value is in the result.
+
+<!-- region: CaseWhenTest.java#case-group -->
+```java
+// orders per price band: the case is the group key and the selected value
+ValueQuery<String> q = qb.from(Order.class)
+        .groupBy(o -> o.getPrice() > 100 ? "big" : "small")
+        .select(o -> o.getPrice() > 100 ? "big" : "small");
+assertEquals("select case when e0.price > 100.0 then 'big' else 'small' end from Order e0"
+        + " group by case when e0.price > 100.0 then 'big' else 'small' end", q.toHql().hql());
+```
+
+Example code: [`ManualJavaSelectTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/ManualJavaSelectTest.java) (`group-one`), [`ProjectionTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/ProjectionTest.java) (`group-many`), [`CaseWhenTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/CaseWhenTest.java) (`case-group`).
 
 ---
 
@@ -403,7 +429,7 @@ Example code: [`ProjectionTest.java`](https://github.com/lambdaql/lambdaql/blob/
 <a id="68-explicit-joins"></a>
 ## 6.8 Explicit joins
 
-An association path (`o.getCustomer().getName()`) joins a to-one association automatically (see [3.10](03-where.md#310-association-paths)).
+An association path (`o.getCustomer().getName()`) joins a to-one association automatically (see [3.13](03-where.md#313-association-paths)).
 To join another entity with a condition that you choose, or without a condition, use `join`, `leftJoin` and `crossJoin`.
 
 | Method | HQL | Rows |
@@ -828,7 +854,7 @@ Example code: [`DerivedQueryTest.java`](https://github.com/lambdaql/lambdaql/blo
 
 | # | Rule | Status |
 |---|---|---|
-| J1 | A `select` lambda expression returns **one value expression** or **one constructor call**. Each argument of the constructor is a value expression (the rules of [3. Conditions (`where`)](03-where.md)). An entity itself can also be a value ([Selecting entities](#select-entities)). A ternary operator that chooses a value becomes `case when` ([3.5.1](03-where.md#351-values-chosen-by-a-condition)). An association path used only in `select` becomes a `left join` alias, so rows are not lost. A required association (`optional = false`) is an inner join (A4). If the same path is used in `where`, `select` uses the join of `where` (R24). | Implemented |
+| J1 | A `select` lambda expression returns **one value expression** or **one constructor call**. Each argument of the constructor is a value expression (the rules of [3. Conditions (`where`)](03-where.md)). An entity itself can also be a value ([Selecting entities](#select-entities)). A ternary operator that chooses a value becomes `case when` ([3.11](03-where.md#311-values-chosen-by-a-condition)). An association path used only in `select` becomes a `left join` alias, so rows are not lost. A required association (`optional = false`) is an inner join (A4). If the same path is used in `where`, `select` uses the join of `where` (R24). | Implemented |
 | J2 | For a constructor, lambdaQL selects only the columns and calls the constructor in Java. It does not write `select new`. | Implemented |
 | J3 | If there is an aggregate, every non-aggregate value in `select` and `having` (and in the values of `insert ... select`) must be a `groupBy` key. If not, it is an error at analysis time. | Implemented. The error is a `TranslationException` (`LQL-3035`, see [11](../11-errors-and-languages.md)) |
 | J4 | `sum`/`avg`/`min`/`max` give NULL when there are no rows or all values are NULL. `count` gives 0. Use boxed types for values that can be NULL. NULL in a primitive constructor argument raises an `IllegalStateException` that names the argument. | Implemented |

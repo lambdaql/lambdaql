@@ -70,7 +70,7 @@ NULL に関してこれが意味すること:
 |---|---|---|
 | `o.getCnt() == 1`、cnt が NULL | NullPointerException | SQL の意味: UNKNOWN、行は返らない |
 | `o.getTotal() > 100`、total が NULL | NullPointerException | 行は返らない |
-| `!c.getVip()`（`Boolean`、例のエンティティ `Coded`）、vip が NULL | NullPointerException | 行は返らない（[3.6.3](03-where.md#363-write-your-null-checks-yourself) を参照） |
+| `!c.getVip()`（`Boolean`、例のエンティティ `Coded`）、vip が NULL | NullPointerException | 行は返らない（[3.12.3](03-where.md#3123-write-your-null-checks-yourself) を参照） |
 | `o.getPrice() > p`、キャプチャした `Double p` が `null` | NullPointerException | `e0.price > :p1` に NULL をバインド、一致する行はない（`DEBUG` レベルの `LQL-4045`） |
 | `i.getQty() == q`、`qty` は `int`、キャプチャした `Integer q` が `null` | NullPointerException | `i.qty = :p1` に NULL をバインド、一致する行はない（`DEBUG` レベルの `LQL-4045`） |
 | `o.getStatus() > p.intValue()`、キャプチャした `Double p` が `null` | NullPointerException | クエリの実行時に **例外**（`LQL-4012`） |
@@ -97,7 +97,7 @@ assertEquals("select e0 from Order e0 where e0.cnt is null or e0.cnt <> 1", notO
 
 Java では、2 つの **オブジェクト** の間の `==` は同一性（メモリ上の同じオブジェクトかどうか）を確認します。
 lambdaQL では、2 つのオブジェクトの間の `==` は **値の比較** です。
-エンティティ値もキャプチャ値も SQL の意味に従います（[3.6](03-where.md#36-null-rules) を参照）。
+エンティティ値もキャプチャ値も SQL の意味に従います（[3.12](03-where.md#312-null-rules) を参照）。
 ボクシングのキャッシュ（-128 から 127 までの `Integer` と `Long`）と `new String(...)` は関係ありません。
 
 javac が作る比較は、両辺の **Java の型** によって変わります。
@@ -113,7 +113,7 @@ javac が作る比較は、両辺の **Java の型** によって変わります
 | enum | enum | オブジェクトの比較 | `x = :p1` |
 | `Boolean` のカラム | `Boolean.TRUE` | オブジェクトの比較 | `e0.active = :p1` |
 | `Boolean` のカラム | `true` | アンボクシング | `e0.active = true` |
-| 値オブジェクト（`@Embedded`） | 同じ型のキャプチャした値オブジェクト | `equals` / オブジェクトの比較 | `e0.address.city = :p1 and e0.address.zip = :p2`（[3.10](03-where.md#310-association-paths) を参照） |
+| 値オブジェクト（`@Embedded`） | 同じ型のキャプチャした値オブジェクト | `equals` / オブジェクトの比較 | `e0.address.city = :p1 and e0.address.zip = :p2`（[3.13](03-where.md#313-association-paths) を参照） |
 | 何でも | `null` | null チェック | `x is null` |
 | エンティティ | エンティティ（`o.getCustomer() == c`） | オブジェクトの比較 | –（代わりに id を比較） |
 
@@ -147,7 +147,7 @@ assertEquals("select e0 from Order e0 where e0.cnt is null", nullCnt.toHql().hql
 このような行を残すには、`o.getCnt() == null || o.getCnt() != wanted` と書いてください。
 
 2 つのエンティティ値（`o.getDescription() == o.getCustName()`）は `=` と `<>` になります。どちらかが NULL なら一致せず、NULL と NULL も同じです。
-結果が Java と異なる可能性がある場合、lambdaQL は `LQL-5009` を `DEBUG` レベルで記録します（[3.6.3](03-where.md#363-write-your-null-checks-yourself) を参照）。
+結果が Java と異なる可能性がある場合、lambdaQL は `LQL-5009` を `DEBUG` レベルで記録します（[3.12.3](03-where.md#3123-write-your-null-checks-yourself) を参照）。
 
 コード例: [`ManualJavaWhereTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/ManualJavaWhereTest.java)（`boxed-equals`）。
 
@@ -170,7 +170,7 @@ assertEquals("select e0 from Order e0 where e0.cnt is null", nullCnt.toHql().hql
 - `==`、`equals`、`Objects.equals` は NULL に対して同じように動作します。カラムが NULL か `p` が `null` なら、一致する行はありません。NULL の行がほしい場合は `o.getDescription() == null` を自分で書いてください。
 - 比較は Java ではなく **データベースの照合順序（コレーション）** に従います。MariaDB の `_ci` コレーションは大文字と小文字、末尾の空白を無視します。Oracle は `''` を NULL として保存します。
 - ラムダ式に直接書いた文字列定数は HQL のリテラルになり、単一引用符はエスケープされます（`'O''Brien'`）。キャプチャした文字列は常にバインドパラメーターです（[3.3](03-where.md#33-basic-form) を参照）。
-- カラムに対する `startsWith`、`endsWith`、`contains` は `like` になります（[3.8](03-where.md#38-strings)）。`trim`、`toUpperCase`、`substring` などのメソッドは SQL 関数になります（[3.8.1](03-where.md#381-string-functions)）。
+- カラムに対する `startsWith`、`endsWith`、`contains` は `like` になります（[3.7](03-where.md#37-strings)）。`trim`、`toUpperCase`、`substring` などのメソッドは SQL 関数になります（[3.7.1](03-where.md#371-string-functions)）。
 - ラムダ式の中の文字列の `+` は `concat(...)` になります。キャプチャ値だけをつなげる場合は、Java で文字列を作ってバインドします。次のようにラムダ式の外で作っても結果は同じです。
 
 <!-- region: ManualJavaNotesTest.java#string-outside -->
@@ -221,8 +221,8 @@ lambdaQL はこれを知っています。
 - `long`、`int`、`short`、`byte`、`char`、`float`、`double` の値の比較をサポートします。
 - 定数はカラムの型に変換されます。たとえば `int` の定数 `10` は、`short` のカラムに対しては `short` の値になります。
 - `boolean` の getter は単独で条件になります: `o.isActive()` は `e0.active = true` になります。
-- boolean のカラムと条件の比較 `o.isActive() == (o.getStatus() > s)` では、条件の側が `case when` になります。インデックスが必要なら `&&` と `||` に分けて書いてください（[3.7](03-where.md#37-boolean-columns) を参照）。
-- プリミティブ型のプロパティ（`boolean active`、`int qty`）は、`@Id` や `nullable = false` のカラムと同じく「NULL にならない」ものとして扱います。そのため lambdaQL はこのプロパティに対する null チェックを省略でき、`o.getId() == null` は `1=0` になります（[3.6.2](03-where.md#362--on-objects-compares-values)）。
+- boolean のカラムと条件の比較 `o.isActive() == (o.getStatus() > s)` では、条件の側が `case when` になります。インデックスが必要なら `&&` と `||` に分けて書いてください（[3.8](03-where.md#38-boolean-columns) を参照）。
+- プリミティブ型のプロパティ（`boolean active`、`int qty`）は、`@Id` や `nullable = false` のカラムと同じく「NULL にならない」ものとして扱います。そのため lambdaQL はこのプロパティに対する null チェックを省略でき、`o.getId() == null` は `1=0` になります（[3.12.2](03-where.md#3122--on-objects-compares-values)）。
 
 <a id="97-float-double-and-bigdecimal"></a>
 ## 9.7 float、double、BigDecimal
@@ -234,7 +234,7 @@ lambdaQL はこれを知っています。
 | キャプチャした `NaN`、`Infinity` | クエリの実行時に **例外** |
 | データベースに保存された `NaN` | データベースに従う（H2 は最大の値としてソート、MariaDB は保存できない） |
 | `BigDecimal` の等価性 | Java の `equals` はスケールを比較する（`1.0` は `1.00` ではない）。lambdaQL は **値** を比較する |
-| 整数の `/` | データベースによって結果が異なる（MariaDB では `5/2 = 2.5`）。最終的なルールは決まっていない。使わないでください |
+| 整数の `/` | カラム側の結果はデータベースに従う（MariaDB では `5/2 = 2.5`）。lambdaQL はそのまま書く。使わないでください |
 
 <a id="98-lambdas-in-instance-methods-capture-this"></a>
 ## 9.8 インスタンスメソッド内のラムダ式は this をキャプチャする
@@ -341,7 +341,7 @@ lambdaQL の static ヘルパークラス `By`（ソート関数）、`Agg`（�
 | Q クラス、`Order_.price` | getter: `o.getPrice()` |
 | `count()`、`sum(...)`、... | `Agg.count()`、`Agg.sum(...)`（[6](06-select-group.md)） |
 | `coalesce(a, b)` | `set` の値の中の `Objects.requireNonNullElse(a, b)` |
-| `like(...)`、`lower(...)`、`upper(...)` | `startsWith`、`toLowerCase()`、`toUpperCase()` などの `String` メソッド（[3.8.1](03-where.md#381-string-functions)） |
+| `like(...)`、`lower(...)`、`upper(...)` | `startsWith`、`toLowerCase()`、`toUpperCase()` などの `String` メソッド（[3.7.1](03-where.md#371-string-functions)） |
 | `currentTimestamp()` | `LocalDateTime.now()`。アプリケーションで計算されてバインドされる |
 | エンティティ値に対する自作の static ユーティリティメソッド | **拒否**。ただし `@SqlFunction` を付けた DB 関数は例外（[8](08-procedures-functions.md)） |
 
@@ -369,7 +369,7 @@ assertEquals("LQL-3008", assertThrows(LambdaQLException.class,
 | ローカル変数のあるブロックラムダ式 `o -> { ...; return ...; }` | `where`、`orderBy`、`select` では拒否 |
 | setter 呼び出しだけのブロックラムダ式 | `set`、`values`、`insert ... select` で許可（[7](07-dml.md)） |
 | `if`、`for`、`while`、`switch`（文または式）、`try` | 拒否 |
-| 三項演算子 `c ? x : y` | `c ? x : false`、`c ? true : x`、`c ? false : true` だけ（[3.5](03-where.md#35-and-or-not)） |
+| 三項演算子 `c ? x : y` | `c ? x : false`、`c ? true : x`、`c ? false : true` だけ（[3.10](03-where.md#310-and-or-not)） |
 | boolean に対する `&`、`\|`、`^` | 拒否。`&&`、`\|\|` を使ってください |
 | ストリーム、ネストしたラムダ式（`sub` のサブクエリを除く） | 拒否 |
 | ラムダ式の中の `List.of(...)`、`Arrays.asList(...)` | `contains` のレシーバーとして使うと Java で作ってバインド（`in (:p1)`）。`groupBy` ではキーのリスト |

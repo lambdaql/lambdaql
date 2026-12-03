@@ -214,7 +214,7 @@ assertEquals("select e0 from Order e0 where e0.active = false", inactive.toHql()
 ### 从 Kotlin 使用 Java 实体（平台类型）
 
 如果实体是 Java 类，Kotlin 会把它的 getter 视为平台类型（`Long!`）。
-本章的示例都属于这种情况。路径 `it.customer?.name` 是连接的列（`where` 中的 join 种类见 [3.10](03-where.md#310-association-paths)）。
+本章的示例都属于这种情况。路径 `it.customer?.name` 是连接的列（`where` 中的 join 种类见 [3.13](03-where.md#313-association-paths)）。
 
 示例代码：[`ManualKotlinNotesTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinNotesTest.kt)（`hidden-null-check`、`equality`、`booleans`）。
 
@@ -296,7 +296,8 @@ where o1_0.customer_id is null
 
 当属性是 `Double?` 时，Kotlin 不会编译 `it.total > 10.0`。
 请写 `it.total!! > 10.0`。lambdaQL 会忽略 `!!`。lambdaQL 不调用 Lambda 表达式，因此不会发生 NPE。
-值为 NULL 的行不会被返回（SQL 规则）。
+
+注：示例中 `total` 列的值为 NULL 的行不会返回。
 
 <a id="-elvis"></a>
 ### `?:`（elvis）
@@ -350,7 +351,7 @@ assertEquals("select e0 from Coded e0 where e0.vip is null or e0.vip = false", n
 <a id="96-in-ranges-and-when"></a>
 ## 9.6 `in`、区间和 `when`
 
-详情和更多示例：[3.9](03-where.md#39-in-with-a-captured-collection)、[3.14](03-where.md#314-ranges-kotlin-only)、[3.15](03-where.md#315-when-kotlin-only)。
+详情和更多示例：[3.9](03-where.md#39-collections-in)、[3.9.1](03-where.md#391-ranges)、[3.11.1](03-where.md#3111-when)。
 
 | Kotlin | HQL | 说明 |
 |---|---|---|
@@ -398,8 +399,8 @@ lambdaQL 不添加保护。NULL 主体既不会被 `in` 返回，**也**不会�
 <a id="97-strings"></a>
 ## 9.7 字符串
 
-实体值上的 `startsWith`、`endsWith`、`contains`（包括 `ignoreCase`）变为 `like`（[3.8](03-where.md#38-strings)）。
-`lowercase`、`trim`、`length`、`isNullOrEmpty`、`isBlank`、`equals(s, ignoreCase = true)`、`substring`、字符串模板会变为 SQL 函数（[3.8.1](03-where.md#381-string-functions)）。
+实体值上的 `startsWith`、`endsWith`、`contains`（包括 `ignoreCase`）变为 `like`（[3.7](03-where.md#37-strings)）。
+`lowercase`、`trim`、`length`、`isNullOrEmpty`、`isBlank`、`equals(s, ignoreCase = true)`、`substring`、字符串模板会变为 SQL 函数（[3.7.1](03-where.md#371-string-functions)）。
 没有同等含义 SQL 函数的函数（`padStart`、`split` 等）会在 lambdaQL 读取 Lambda 表达式时以 `TranslationException`（`LQL-3008`）拒绝。
 
 | Kotlin | lambdaQL |
@@ -520,7 +521,7 @@ assertEquals("select e0 from Order e0 where e0.status = 1", inline.toHql().hql()
 | `===`、`!==` | 支持，值比较 |
 | enum `==` | 支持 |
 | 实体 `==` 实体 | **拒绝**（`LQL-3011`）。请比较 id |
-| 值对象（`@Embedded`）`==`、`!=` | 支持。按列展开（见 [3.10](03-where.md#310-association-paths)）。大小比较是 `LQL-3012` |
+| 值对象（`@Embedded`）`==`、`!=` | 支持。按列展开（见 [3.13](03-where.md#313-association-paths)）。大小比较是 `LQL-3012` |
 | `+ - *`、一元 `-` | 支持 |
 | `%` | 支持，输出为 `mod` |
 | 整数 `/` | **请注意。** 各数据库的结果不同（MariaDB 中 `5/2` 是 `2.5`，Kotlin 给出 `2`）。lambdaQL 按原样写成 `(e0.cnt / 2)` |
@@ -528,7 +529,7 @@ assertEquals("select e0 from Order e0 where e0.status = 1", inline.toHql().hql()
 | `BigDecimal` 的 `/` | 支持（Kotlin 使用 `divide(x, HALF_EVEN)`）。结果的标度遵循数据库。其他 `divide` 形式会被拒绝 |
 | `in a..b`、`until`、`..<` | 支持（[9.6](#96-in-ranges-and-when)） |
 | `x in list`、`x !in list` | 支持（[9.6](#96-in-ranges-and-when)） |
-| 字符串 `+`、字符串模板 | 支持，输出为 `concat(...)`（[3.8.1](03-where.md#381-string-functions)）。注意：对于 NULL，Kotlin 给出 `"null"`，SQL 给出 NULL |
+| 字符串 `+`、字符串模板 | 支持，输出为 `concat(...)`（[3.7.1](03-where.md#371-string-functions)）。注意：对于 NULL，Kotlin 给出 `"null"`，SQL 给出 NULL |
 | 布尔中缀函数 `and`、`or`、`xor` | **拒绝**（`LQL-2013`）。请使用 `&&` 和 `\|\|`（它们会短路求值，`and`/`or` 不会） |
 | 捕获数组上的 `arr[0]` | 视为捕获值，或给出明确的错误 |
 | 实体路径上的 `it.tags["k"]`、`it.lines[0]` | **拒绝** |
@@ -690,7 +691,7 @@ KC1 到 KC5 在加载 Lambda 表达式时就会被发现。在这些情况下 la
 | KC14 | `isNaN()` | 不支持 | 不要存储 NaN。见 [10.5](10-rules-and-limits.md#105-kotlin-and-sql-differences) |
 | KC15 | `@JvmField` 实体属性 | 是字段访问，而不是 getter | 普通的 `var` / `val` |
 | KC16 | 被改名（mangled）的 getter 名：`internal` 属性、`value class`、`@get:JvmName` | getter 无法映射到 JPA 属性 | 公开的普通属性 |
-| KC17 | 没有同等含义 SQL 函数的字符串函数（`padStart`、`split`、`matches`） | 不支持（`LQL-3008`） | 用支持的函数（[3.8.1](03-where.md#381-string-functions)）编写条件 |
+| KC17 | 没有同等含义 SQL 函数的字符串函数（`padStart`、`split`、`matches`） | 不支持（`LQL-3008`） | 用支持的函数（[3.7.1](03-where.md#371-string-functions)）编写条件 |
 | KC18 | Java 合成属性引用 `JOrder::price` | Kotlin 编译错误 | Lambda 表达式 `{ it.price }` |
 | KC19 | `Order::price.getter` 及其他 `kotlin-reflect` API | 不使用 `kotlin-reflect` | Lambda 表达式 `{ it.price }` |
 | KC20 | 列上的其他标准库函数（`coerceAtLeast`、`toLocalDate`、...） | 不在允许列表中（`LQL-3008`） | 使用 `@SqlFunction` 的数据库函数 |

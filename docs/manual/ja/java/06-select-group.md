@@ -104,7 +104,18 @@ assertEquals("select j1.name from Order e0 left join e0.customer j1", names.toHq
 パスが関連エンティティの `@Id` で終わる場合は結合がありません。
 `o.getCustomer().getId()` は外部キーのカラム `customer_id` を読みます。
 
-コード例: [`ProjectionTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/ProjectionTest.java)（`value`）、[`ManualJavaSelectTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/ManualJavaSelectTest.java)（`select-path`）。
+<a id="values-chosen-by-a-condition"></a>
+### 条件で選ぶ値（`case when`）
+
+エンティティの値で値を選ぶ三項演算子は `case when … end` になります（[3.11](03-where.md#311-values-chosen-by-a-condition)）。
+
+<!-- region: CaseWhenTest.java#case-select -->
+```java
+ValueQuery<String> q = qb.from(Order.class).select(o -> o.getPrice() > 100 ? "big" : "small");
+assertEquals("select case when e0.price > 100.0 then 'big' else 'small' end from Order e0", q.toHql().hql());
+```
+
+コード例: [`ProjectionTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/ProjectionTest.java)（`value`）、[`ManualJavaSelectTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/ManualJavaSelectTest.java)（`select-path`）、[`CaseWhenTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/CaseWhenTest.java)（`case-select`）。
 
 ---
 
@@ -285,7 +296,22 @@ group by o1_0.customer_id,o1_0.status
 
 例は [6.11](#611-rules-j1-to-j8) にあります。
 
-コード例: [`ManualJavaSelectTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/ManualJavaSelectTest.java)（`group-one`）、[`ProjectionTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/ProjectionTest.java)（`group-many`）。
+<a id="keys-chosen-by-a-condition"></a>
+### 条件で選ぶキー（`case when`）
+
+条件で選ぶ値もグループのキーにできます。同じ式を `select` にも書くと、グループごとにその値が結果に出ます。
+
+<!-- region: CaseWhenTest.java#case-group -->
+```java
+// orders per price band: the case is the group key and the selected value
+ValueQuery<String> q = qb.from(Order.class)
+        .groupBy(o -> o.getPrice() > 100 ? "big" : "small")
+        .select(o -> o.getPrice() > 100 ? "big" : "small");
+assertEquals("select case when e0.price > 100.0 then 'big' else 'small' end from Order e0"
+        + " group by case when e0.price > 100.0 then 'big' else 'small' end", q.toHql().hql());
+```
+
+コード例: [`ManualJavaSelectTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/ManualJavaSelectTest.java)（`group-one`）、[`ProjectionTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/ProjectionTest.java)（`group-many`）、[`CaseWhenTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/CaseWhenTest.java)（`case-group`）。
 
 ---
 
@@ -403,7 +429,7 @@ limit ?,?
 <a id="68-explicit-joins"></a>
 ## 6.8 明示的な結合
 
-関連のパス（`o.getCustomer().getName()`）は、to-one の関連を自動で結合します（[3.10](03-where.md#310-association-paths) を参照）。
+関連のパス（`o.getCustomer().getName()`）は、to-one の関連を自動で結合します（[3.13](03-where.md#313-association-paths) を参照）。
 他のエンティティを自分で決めた条件で結合する場合や、条件なしで結合する場合は、`join`、`leftJoin`、`crossJoin` を使ってください。
 
 | メソッド | HQL | 行 |
@@ -828,7 +854,7 @@ MariaDB と Oracle は本物の `with` を実行します。カラムのリス�
 
 | # | ルール | 状態 |
 |---|---|---|
-| J1 | `select` のラムダ式は **1 つの値の式** か **1 つのコンストラクター呼び出し** を返します。コンストラクターの各引数は値の式です（[3. 条件（`where`）](03-where.md) のルール）。エンティティそのものも値になれます（[エンティティの選択](#select-entities)）。値を選ぶ三項演算子は `case when` になります（[3.5.1](03-where.md#351-values-chosen-by-a-condition)）。`select` だけで使った関連のパスは `left join` のエイリアスになるので、行を失いません。必須の関連（`optional = false`）は inner join です（A4）。同じパスを `where` で使うと、`select` は `where` の結合を使います（R24）。 | 実装済み |
+| J1 | `select` のラムダ式は **1 つの値の式** か **1 つのコンストラクター呼び出し** を返します。コンストラクターの各引数は値の式です（[3. 条件（`where`）](03-where.md) のルール）。エンティティそのものも値になれます（[エンティティの選択](#select-entities)）。値を選ぶ三項演算子は `case when` になります（[3.11](03-where.md#311-values-chosen-by-a-condition)）。`select` だけで使った関連のパスは `left join` のエイリアスになるので、行を失いません。必須の関連（`optional = false`）は inner join です（A4）。同じパスを `where` で使うと、`select` は `where` の結合を使います（R24）。 | 実装済み |
 | J2 | コンストラクターの場合、lambdaQL はカラムだけを選択し、コンストラクターは Java で呼び出します。`select new` は書きません。 | 実装済み |
 | J3 | 集約があれば、`select` と `having`（そして `insert ... select` の値）で集約でない値はすべて `groupBy` のキーでなければなりません。そうでなければ解析時にエラーが発生します。 | 実装済み。エラーは `TranslationException`（`LQL-3035`、[11](../11-errors-and-languages.md) を参照） |
 | J4 | `sum`/`avg`/`min`/`max` は、行がないかすべての値が NULL なら NULL を返します。`count` は 0 を返します。NULL になりうる値にはボクシング型を使ってください。プリミティブのコンストラクター引数に NULL が来ると、該当する引数を示す `IllegalStateException` が発生します。 | 実装済み |

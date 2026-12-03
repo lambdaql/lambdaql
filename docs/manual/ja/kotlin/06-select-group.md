@@ -127,7 +127,25 @@ val afterPath = assertThrows(LambdaQLException::class.java) {
 assertEquals("LQL-2022", afterPath.code())
 ```
 
-コード例: [`ManualKotlinSelectTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinSelectTest.kt)（`value`、`value-path`、`value-elvis`）。
+<a id="values-chosen-by-a-condition"></a>
+### 条件で選ぶ値（`case when`）
+
+エンティティの値で値を選ぶ `if` と対象のない `when { }` は `case when … end` になります（[3.11](03-where.md#311-values-chosen-by-a-condition)）。
+
+<!-- region: KotlinCaseWhenTest.kt#case-when-select -->
+```kotlin
+val q = qb.from(Order::class.java).select {
+    when {
+        it.price > 200.0 -> "big"
+        it.price > 100.0 -> "medium"
+        else -> "small"
+    }
+}
+assertEquals("select case when e0.price > 200.0 then 'big' when e0.price > 100.0 then 'medium' else 'small' end from Order e0",
+    q.toHql().hql())
+```
+
+コード例: [`ManualKotlinSelectTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinSelectTest.kt)（`value`、`value-path`、`value-elvis`）、[`KotlinCaseWhenTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinCaseWhenTest.kt)（`case-when-select`）。
 
 ---
 
@@ -334,7 +352,22 @@ assertEquals("LQL-3035", e.code())
 
 エラーは `select` を呼ぶときに発生します。その他のルールのチェックは [6.11](#611-rules-j1-to-j8) を参照してください。
 
-コード例: [`ManualKotlinSelectTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinSelectTest.kt)（`group-one`、`group-many`、`group-key-error`）。
+<a id="keys-chosen-by-a-condition"></a>
+### 条件で選ぶキー（`case when`）
+
+条件で選ぶ値もグループのキーにできます。同じ式を `select` にも書くと、グループごとにその値が結果に出ます。
+
+<!-- region: KotlinCaseWhenTest.kt#case-group -->
+```kotlin
+// orders per price band: the when is the group key and the selected value
+val q = qb.from(Order::class.java)
+    .groupBy { if (it.price > 100.0) "big" else "small" }
+    .select { if (it.price > 100.0) "big" else "small" }
+assertEquals("select case when e0.price > 100.0 then 'big' else 'small' end from Order e0"
+    + " group by case when e0.price > 100.0 then 'big' else 'small' end", q.toHql().hql())
+```
+
+コード例: [`ManualKotlinSelectTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinSelectTest.kt)（`group-one`、`group-many`、`group-key-error`）、[`KotlinCaseWhenTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinCaseWhenTest.kt)（`case-group`）。
 
 ---
 
@@ -442,7 +475,7 @@ limit ?,?
 <a id="68-explicit-joins"></a>
 ## 6.8 明示的な結合
 
-関連のパス（`it.customer?.name`）は、to-one の関連を自動で結合します（[3.10](03-where.md#310-association-paths) を参照）。
+関連のパス（`it.customer?.name`）は、to-one の関連を自動で結合します（[3.13](03-where.md#313-association-paths) を参照）。
 他のエンティティを自分で決めた条件で結合する場合や、条件なしで結合する場合は、`join`、`leftJoin`、`crossJoin` を使ってください。
 
 | 関数 | HQL | 行 |
@@ -834,7 +867,7 @@ MariaDB と Oracle は本物の `with` を実行します。カラムのリス�
 
 | # | ルール | 状態 |
 |---|---|---|
-| J1 | `select` のラムダ式は **1 つの値の式** か **1 つのコンストラクター呼び出し** を返します。コンストラクターの各引数は値の式です（[3. 条件（`where`）](03-where.md) のルール）。エンティティそのものも値になれます（[エンティティの選択](#select-entities)）。値を選ぶ `if` と `when` は `case when` になります（[3.5.1](03-where.md#351-values-chosen-by-a-condition)）。`select` にだけ使った関連のパスは `left join` の別名になるので、行を失いません。必須の関連（`optional = false`）は inner join です（A4）。同じパスを `where` で使うと、`select` は `where` の結合を使います（R24）。 | 実装済み |
+| J1 | `select` のラムダ式は **1 つの値の式** か **1 つのコンストラクター呼び出し** を返します。コンストラクターの各引数は値の式です（[3. 条件（`where`）](03-where.md) のルール）。エンティティそのものも値になれます（[エンティティの選択](#select-entities)）。値を選ぶ `if` と `when` は `case when` になります（[3.11](03-where.md#311-values-chosen-by-a-condition)）。`select` にだけ使った関連のパスは `left join` の別名になるので、行を失いません。必須の関連（`optional = false`）は inner join です（A4）。同じパスを `where` で使うと、`select` は `where` の結合を使います（R24）。 | 実装済み |
 | J2 | コンストラクターの場合、lambdaQL はカラムだけを選択し、コンストラクターを直接呼びます。`select new` は書きません。`Pair`/`Triple` も同じ方法で作ります。 | 実装済み |
 | J3 | 集約があると、`select` と `having`（そして `insert ... select` の値）で集約でない値はすべて `groupBy` のキーでなければなりません。そうでなければ解析時にエラーが発生します。 | 実装済み。エラーは `TranslationException`（`LQL-3035`、[11](../11-errors-and-languages.md) を参照） |
 | J4 | `sum`/`avg`/`min`/`max` は、行がないかすべての値が NULL なら NULL を返します。`count` は 0 を返します。コンストラクターのパラメーターは nullable にしてください。non-null のパラメーターに NULL が来ると `IllegalStateException` が発生します。 | 実装済み |

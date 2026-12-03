@@ -187,7 +187,7 @@ lambdaQL 遵循自身有文档说明的规则，而不是 Java 或 Kotlin 的执
 |---|---|---|
 | `o.getId() == id`（两个 `Long` 对象） | 值相等：`e0.id = :p1` | 在查询中，对象上的 `==` 表示“值相同”，而不是“同一个对象”。捕获的值 `null` 绑定为 NULL，不匹配任何行（`WARN` 级别 `LQL-4045`）。要查找 NULL，请写 `o.getId() == null`。 |
 | `Objects.equals(o.getDescription(), o.getCustName())`、`!text.equals(o.getDescription())` | `e0.description = e0.custName`、`e0.description <> :p1`（SQL 语义） | 比较两个实体值，或用 `!=` 与一个值比较时，值为 NULL 的行不匹配。Java 会返回其中一些行。要保留这些行，请写 `o.getDescription() == null \|\| ...`。 |
-| `o.getCustomer().getName()` | 所连接客户的 `name` 列 | 以 inner `join` 或 `left join` 连接客户表。详细规则见 [3.10 关联路径](java/03-where.md#310-association-paths)。 |
+| `o.getCustomer().getName()` | 所连接客户的 `name` 列 | 以 inner `join` 或 `left join` 连接客户表。详细规则见 [3.13 关联路径](java/03-where.md#313-association-paths)。 |
 | `status` 列为 NULL 时的 `o.getStatus() == 1` | 不返回该行（SQL 语义） | `status` 列为 NULL 的行不在结果中。 |
 | `o.getDescription() == null` | `e0.description is null` | null 检查是直接写出的，所以 lambdaQL 使用它。 |
 
@@ -201,7 +201,7 @@ lambdaQL 遵循自身有文档说明的规则，而不是 Java 或 Kotlin 的执
 |---|---|---|
 | `it.id == id`（`id: Long?`，可空变量） | 值相等：`e0.id = :p1` | Kotlin 的 `==` 本来就表示“值相同”。捕获的值 `null` 绑定为 NULL，不匹配任何行（`WARN` 级别 `LQL-4045`）。 |
 | `it.description == it.custName`、`it.description != text` | `e0.description = e0.custName`、`e0.description <> :p1`（SQL 语义） | 比较两个实体值，或用 `!=` 与一个值比较时，值为 NULL 的行不匹配。要保留这些行，请写 `it.description == null \|\| ...`。 |
-| `it.customer?.name` 或 `it.customer!!.name` | 所连接客户的 `name` 列 | 以 inner `join` 或 `left join` 连接客户表。详细规则见 [3.10 关联路径](kotlin/03-where.md#310-association-paths)。 |
+| `it.customer?.name` 或 `it.customer!!.name` | 所连接客户的 `name` 列 | 以 inner `join` 或 `left join` 连接客户表。详细规则见 [3.13 关联路径](kotlin/03-where.md#313-association-paths)。 |
 | `price` 列为 NULL 时的 `it.price!! > 100.0` | 不返回该行（SQL 语义） | `price` 列为 NULL 的行不在结果中。 |
 | `it.description == null` | `e0.description is null` | null 检查是直接写出的，所以 lambdaQL 使用它。 |
 
@@ -210,7 +210,7 @@ lambdaQL 遵循自身有文档说明的规则，而不是 Java 或 Kotlin 的执
 例如 `where(o -> !text.equals(o.getDescription()))`（Kotlin 为 `where { it.description != text }`）会成为 HQL `e0.description <> :p1`。  
 `description` 列为 NULL 的订单不满足此条件，因此不在结果中。这与 Java 或 Kotlin 的列表不同：在列表中 NULL 与 `text` 不同，因此会被包含。
 要同时得到为 NULL 的订单，请像 `o.getDescription() == null || !text.equals(o.getDescription())` 这样直接写出 null 检查。  
-详细规则见 3.6 NULL 规则（[Java](java/03-where.md#36-null-rules) | [Kotlin](kotlin/03-where.md#36-null-rules)）。
+详细规则见 3.6 NULL 规则（[Java](java/03-where.md#312-null-rules) | [Kotlin](kotlin/03-where.md#312-null-rules)）。
 
 ### SARGable SQL
 

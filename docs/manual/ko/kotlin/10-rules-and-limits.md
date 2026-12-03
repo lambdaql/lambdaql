@@ -159,7 +159,7 @@ persistence unit마다 `SargablePolicy.register(emf, SargableMode.STRICT)`로 �
 | `it.description == it.custName`(엔티티 값 두 개) | `e0.description = e0.custName` | 어느 한쪽이 NULL: 반환되지 않음. NULL과 NULL도 마찬가지(SQL 의미) |
 | `it.description.equals(text)`(`String?`) | `==`와 같음 | `==`와 같음 |
 | `x == null`, `x != null` | `is null`, `is not null` | 2값 |
-| `it.cnt >= 2.5`(정수 컬럼, 소수 값) | 적은 값 그대로 비교: 상수는 리터럴(`e0.cnt >= 2.5`), 캡처 값과 IN 목록도 소수 리터럴(`e0.cnt >= 2.5BD`, `in (2.5BD, 3.0BD)`) | 인덱스 범위 스캔 유지(MariaDB에서 실측). 이전처럼 값을 잘라 잘못된 행을 반환하지 않음 |
+| `it.cnt >= 2.5`(정수 컬럼, 소수 값) | 상수는 리터럴(`e0.cnt >= 2.5`). 캡처 값은 결과가 바뀌지 않는 쪽으로 올리거나 내린 정수를 바인딩(`e0.cnt >= :p1`, 값 3). `=`는 `1=0`, `<>`는 `is not null`, IN 목록의 소수 요소는 뺌 | 데이터베이스가 그 값과 비교한 결과와 같은 행. 값이 바뀌어도 SQL 문장은 같음 |
 | 값 객체(`@Embedded`) 전체: `it.address == addr`, `it.address != addr` | 컬럼마다 펼침: `e0.address.city = :p1 and e0.address.zip = :p2`, 부정은 `<> ... or ...`. `== null`은 모든 컬럼 `is null`(and), `!= null`은 `is not null`(or) | 컬럼마다 SQL 의미: NULL 컬럼은 `=`에도 `<>`에도 불일치. 캡처한 객체가 `null`이면 일치하는 행 없음(`WARN` 수준 `LQL-4045`) |
 | `it.id == id`(`it.id`는 `Long?`, `id`는 캡처한 `Long`), `it.id == null`: NULL이 될 수 없는 컬럼(id, 기본형, `nullable = false`, 경로에 연관 단계 없음) | `not (e0.id is null or e0.id <> :p1)` 대신 `e0.id = :p1`. `it.id == null`은 `1=0` | 컬럼에 NULL이 없음. 연관을 거치는 경로(`it.customer?.id`)는 검사 유지 |
 | `!`, `&&`, `\|\|` | `NOT`, `AND`, `OR` | SQL 3값 논리 |
@@ -225,7 +225,7 @@ Java 전용 규칙 R4(엔티티 값에 대한 `equals`)와 R5(Java null-safe 헬
 그 밖의 규칙:
 
 - `x.compareTo(y) > 0`은 `x > y`가 됩니다. `isBefore`, `isAfter`, `isEqual`도 `<`, `>`, `=`가 됩니다.
-- 람다 표현식에 직접 쓴 상수(`const val` 포함)는 리터럴입니다: `it.price > 100.0`은 `e0.price > 100.0`, `"O'Brien"`은 `'O''Brien'`. 캡처 값과 계산한 값(`BigDecimal("1.5")`)은 바인드 파라미터입니다. 예외: 정수 컬럼과 비교하는 소수 캡처 값은 소수 리터럴(`2.5BD`).
+- 람다 표현식에 직접 쓴 상수(`const val` 포함)는 리터럴입니다: `it.price > 100.0`은 `e0.price > 100.0`, `"O'Brien"`은 `'O''Brien'`. 캡처 값과 계산한 값(`BigDecimal("1.5")`)은 바인드 파라미터입니다. 정수 컬럼과 비교하는 소수 캡처 값은 결과가 바뀌지 않는 쪽으로 올리거나 내린 정수로 바인딩합니다.
 - 컴파일러는 가끔 `!`의 위치를 옮깁니다(드 모르간, 이중 부정). 그래도 결과는 바뀌지 않습니다.
   lambdaQL은 각 조건을 정확히 한 번씩 유지하며, 작성한 논리를 "단순화"하지 않습니다.
 - Kotlin에서 항상 참인 조건(`x > 5 || !(x > 5)`)을 작성해도 단순화하지 않습니다.
@@ -366,7 +366,7 @@ lambdaQL은 이 목록의 모든 형태에 대해 명확한 오류를 던집니�
 
 | 지원하지 않음 | 대신 작성할 것 |
 |---|---|
-| boolean `if (c) x else y`, `takeIf`(`LQL-2021`), 대상이 있는 `when (subject)`(`LQL-2010`) | `&&` / `\|\|`. 값을 고르는 `if`/`when`은 지원: 캡처 값과 상수만 쓰면 바인드 파라미터, 엔티티 값을 쓰면 `case when`([3.5.1](03-where.md#351-values-chosen-by-a-condition)) |
+| boolean `if (c) x else y`, `takeIf`(`LQL-2021`), 대상이 있는 `when (subject)`(`LQL-2010`) | `&&` / `\|\|`. 값을 고르는 `if`/`when`은 지원: 캡처 값과 상수만 쓰면 바인드 파라미터, 엔티티 값을 쓰면 `case when`([3.11](03-where.md#311-values-chosen-by-a-condition)) |
 | (지원됨: `if (c) x else false`, `if (c) true else x`, `when { a -> true; ...; else -> false }`) | 각각 `AND`, `OR`를 뜻함 |
 | boolean 중위 함수 `and`, `or`, `xor` | `&&`, `\|\|` |
 | 엔티티 `==` 엔티티(`it.customer == c`)(`LQL-3011`) | `it.customer?.id == c.id` |
@@ -385,7 +385,7 @@ lambdaQL은 이 목록의 모든 형태에 대해 명확한 오류를 던집니�
 
 | 지원하지 않음 | 대신 작성할 것 |
 |---|---|
-| 같은 의미의 SQL 함수가 없는 문자열 함수(`padStart`, `split`, `LQL-3008`). 지원하는 함수는 [3.8.1](03-where.md#381-string-functions) | 직접 비교 |
+| 같은 의미의 SQL 함수가 없는 문자열 함수(`padStart`, `split`, `LQL-3008`). 지원하는 함수는 [3.7.1](03-where.md#371-string-functions) | 직접 비교 |
 | 컬럼에 대한 `coerceAtLeast`, `toLocalDate` 및 그 밖의 stdlib 함수 | 직접 비교 또는 DB 함수(`@SqlFunction`) |
 | 날짜 함수(`YEAR(col) == 2024`) | 범위: `it.updateAt!! >= from && it.updateAt!! < to` |
 | 제네릭 반환 타입(`fun <X> nvl(a: X, b: X): X`), 엔티티, 컬렉션, `Unit`을 반환하는 `@SqlFunction` | 다음 중 하나: `Double`, `Integer`(`Int`), `Long`, `BigDecimal`, `String`, `LocalDate`, `LocalDateTime`, `Boolean` |

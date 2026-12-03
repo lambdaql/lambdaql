@@ -156,7 +156,7 @@ lambdaQL 记录 **WARN**（`LQL-5001`）。例外：在 Oracle 上存在相同�
 | `!Boolean.TRUE.equals(o.getActive())` | `e0.active <> :p1` | NULL：不选中（SQL 含义） |
 | `!o.getActive()`（可为 NULL 的 `Boolean`） | `e0.active = false` | NULL：不选中（NULL 不是 false） |
 | `x == null`、`x != null` | `is null`、`is not null` | 二值 |
-| `o.getCnt() >= 2.5`（整数列，小数值） | 按写出的值比较：常量是字面量（`e0.cnt >= 2.5`），捕获值和 IN 列表也是小数字面量（`e0.cnt >= 2.5BD`、`in (2.5BD, 3.0BD)`） | 保持索引范围扫描（在 MariaDB 上实测）。不会像以前那样截断值而返回错误的行 |
+| `o.getCnt() >= 2.5`（整数列，小数值） | 常量是字面量（`e0.cnt >= 2.5`）。捕获值绑定为朝不改变结果的方向取整后的整数（`e0.cnt >= :p1`，值为 3）。`=` 为 `1=0`，`<>` 为 `is not null`，去掉 IN 列表中的小数元素 | 与数据库对该值比较的结果相同的行。值变化时 SQL 语句不变 |
 | 整个值对象（`@Embedded`）：`o.getAddress().equals(addr)`、`Objects.equals(o.getAddress(), addr)`、`!o.getAddress().equals(addr)` | 按列展开：`e0.address.city = :p1 and e0.address.zip = :p2`，否定为 `<> ... or ...`。`== null` 为所有列 `is null`（and），`!= null` 为 `is not null`（or） | 每列遵循 SQL 含义：NULL 列既不匹配 `=` 也不匹配 `<>`。捕获的对象为 `null` 时没有匹配的行（`WARN` 级别 `LQL-4045`） |
 | 不可能为 NULL 的列（id、基本类型、`nullable = false`，路径中没有关联步骤）上的 `o.getId() == null` | `1=0`。与比较一起使用时去掉检查：`o.getId() != null && o.getId() == id` 为 `e0.id = :p1` | 列中没有 NULL。经过关联的路径（`o.getCustomer().getId()`）保留检查 |
 | `!`、`&&`、`\|\|` | `NOT`、`AND`、`OR` | SQL 三值逻辑 |
@@ -208,8 +208,8 @@ lambdaQL 记录 **WARN**（`LQL-5001`）。例外：在 Oracle 上存在相同�
 其他规则：
 
 - `x.compareTo(y) > 0`、`isBefore`、`isAfter`、`isEqual` 变为 `x > y` 等。
-- 对实体值调用的 `String` 方法变为 HQL 标准函数：`toLowerCase()` 变为 `lower(x)`，`substring(a, b)` 变为 `substring(x, a + 1, b - a)`，`+` 变为 `concat(...)`（[3.8.1](03-where.md#381-string-functions)）。
-- 直接写在 Lambda 中的常量（包括编译期 `static final` 常量）是字面量：`o.getPrice() > 100` 为 `e0.price > 100.0`，`"O'Brien"` 为 `'O''Brien'`。捕获值和计算出的值（`new BigDecimal("1.5")`）是绑定参数。例外：与整数列比较的小数捕获值是小数字面量（`2.5BD`）。
+- 对实体值调用的 `String` 方法变为 HQL 标准函数：`toLowerCase()` 变为 `lower(x)`，`substring(a, b)` 变为 `substring(x, a + 1, b - a)`，`+` 变为 `concat(...)`（[3.7.1](03-where.md#371-string-functions)）。
+- 直接写在 Lambda 中的常量（包括编译期 `static final` 常量）是字面量：`o.getPrice() > 100` 为 `e0.price > 100.0`，`"O'Brien"` 为 `'O''Brien'`。捕获值和计算出的值（`new BigDecimal("1.5")`）是绑定参数。与整数列比较的小数捕获值，绑定为朝不改变结果的方向取整后的整数。
 - javac 有时会移动 `!` 的位置（德摩根定律、双重否定）。结果不会因此改变。
   lambdaQL 把每个条件恰好保留一次，不“简化”逻辑。
 - 即使写出在 Java 中恒为真的条件（`x > 5 || !(x > 5)`），也不会简化。
@@ -235,7 +235,7 @@ lambdaQL 记录 **WARN**（`LQL-5001`）。例外：在 Oracle 上存在相同�
 | G6 | `NaN`：H2 把 NaN 作为最大值排序且 `NaN = NaN` 为 true，MariaDB 无法存储，Oracle 只能存储在 `BINARY_DOUBLE` 中 | 捕获的 NaN 或 Infinity 是错误。已存储的 NaN 遵循数据库 |
 | G7 | `float` 列与 `double` 值的比较：各数据库结果不同 | 对 float/double **不保证与 Java 逐位相同的结果**。lambdaQL 不添加 `CAST`。请自行选择列映射（例如 Oracle 的 `binary_float` / `binary_double`） |
 | G9 | `x > 5 \|\| !(x > 5)` 会排除 NULL 行 | 不简化，按写出的样子渲染 |
-| G10 | SQL 不保证求值顺序：`qty != 0 && total / qty > 2` 也可能除以 0 | 按写出的样子渲染。请不要依赖守卫，改为不用除法的比较（[3.12](03-where.md#312-errors-that-depend-on-order-of-evaluation)） |
+| G10 | SQL 不保证求值顺序：`qty != 0 && total / qty > 2` 也可能除以 0 | 按写出的样子渲染。请不要依赖守卫，改为不用除法的比较（[3.14](03-where.md#314-errors-that-depend-on-order-of-evaluation)） |
 | G11 | 字符串：MariaDB `_ci` 忽略大小写和尾部空格，Oracle 把 `''` 存储为 NULL，Oracle `NLS_SORT` 跟随 JVM 区域设置 | 已写入文档：字符串比较和排序遵循数据库。在 Oracle 上请设置 `NLS_SORT=BINARY`（会话初始化或 `-Duser.language=en`）。在 Oracle 上 `"".equals(x)` 与 `isEmpty()` 的行为不同 |
 | G12 | Java 中对象的 `==` 是同一性（128 以上的 `Long`、`new String` 为 false） | lambdaQL 把 `==` 定义为值相等 |
 | G13 | 存有 0/1 以外值的旧式布尔列（MariaDB `TINYINT(1)`、Oracle `NUMBER(1)`）读出的结果不同 | Hibernate 生成的 DDL（`bit(1)`、Oracle 23 `boolean`）没有问题。旧式 schema 请注意 |
@@ -351,7 +351,7 @@ H2 没有 OUT 参数，因此请在 MariaDB 或 Oracle 上确认存储过程功�
 
 | 不支持 | 替代写法 |
 |---|---|
-| 布尔三元运算符 `c ? x : y` | `&&` / `\|\|`。支持选择值的三元运算符：只用捕获值和常量时为绑定参数，使用实体值时为 `case when`（[3.5.1](03-where.md#351-values-chosen-by-a-condition)） |
+| 布尔三元运算符 `c ? x : y` | `&&` / `\|\|`。支持选择值的三元运算符：只用捕获值和常量时为绑定参数，使用实体值时为 `case when`（[3.11](03-where.md#311-values-chosen-by-a-condition)） |
 | （支持：`c ? x : false`、`c ? true : x`、`c ? false : true`） | 分别表示 `AND`、`OR`、`NOT` |
 | 不短路求值的 `&`、`\|`、`^` | `&&`、`\|\|` |
 | 实体 `==` 实体（`o.getCustomer() == c`） | `o.getCustomer().getId() == c.getId()`（`LQL-3011`） |
@@ -369,7 +369,7 @@ H2 没有 OUT 参数，因此请在 MariaDB 或 Oracle 上确认存储过程功�
 
 | 不支持 | 替代写法 |
 |---|---|
-| 没有同等含义 SQL 函数的 Java `String` 方法（`strip`、`matches`、`charAt` 等，`LQL-3008`）。支持的方法见 [3.8.1](03-where.md#381-string-functions) | – |
+| 没有同等含义 SQL 函数的 Java `String` 方法（`strip`、`matches`、`charAt` 等，`LQL-3008`）。支持的方法见 [3.7.1](03-where.md#371-string-functions) | – |
 | 日期函数（`YEAR(col) == 2024`） | 范围：`o.getUpdateAt() >= from && o.getUpdateAt() < to` |
 | 返回泛型类型（`<X> X nvl(X, X)`）、实体、集合、`void` 的 `@SqlFunction` | 以下之一：`Double`、`Integer`、`Long`、`BigDecimal`、`String`、`LocalDate`、`LocalDateTime`、`Boolean` |
 | 与 Hibernate 内置函数（`COALESCE`、`ROUND`、`SYSDATE` 等）同名的 `@SqlFunction` | 使用前缀或 schema 名（`PUBLIC.SQ_FN`） |

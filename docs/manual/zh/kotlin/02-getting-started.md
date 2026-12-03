@@ -344,7 +344,7 @@ val q = qb.from(Order::class.java).where { it.customer?.name == name }
 assertEquals("select e0 from Order e0 join e0.customer j1 where j1.name = :p1", q.toHql().hql())
 ```
 
-`name` 是非空的 `String`，因此 lambdaQL 使用简单的 `=`（见 [3.6](03-where.md#36-null-rules)）。
+`name` 是非空的 `String`，因此 lambdaQL 使用简单的 `=`（见 [3.12](03-where.md#312-null-rules)）。
 
 **各数据库的 SQL**
 
@@ -364,7 +364,7 @@ where c1_0.name=?
 - `it.customer!!.name == name`：只有有客户的订单才会出现在结果中，因此是内连接 `join`。
 
 如果只想查找没有客户的订单，请像 `it.customer == null` 这样比较关联本身。这样会成为不带连接的 `e0.customer is null`。
-详细规则请参阅 [3.10](03-where.md#310-association-paths)。
+详细规则请参阅 [3.13](03-where.md#313-association-paths)。
 
 示例代码：[`ManualKotlinStartTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinStartTest.kt)（`first-query`、`captured`、`many-where`、`step-where`、`join-path`）。
 

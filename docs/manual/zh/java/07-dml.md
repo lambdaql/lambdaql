@@ -212,10 +212,28 @@ assertEquals("update Order e0 set e0.price = coalesce((select sum(s1.price) from
 | `Objects.requireNonNullElse(a, b)` | `coalesce(a, b)` |
 | `o.setCnt(o.getCnt() + 1)` | 支持。javac 会对值拆箱和装箱，但 lambdaQL 忽略这些 |
 | `o.setStatus((short) 1)` | javac 对 `short` 或 `byte` 字段要求的类型转换。常量保持为字面量 |
-| `o.setActive(!o.isActive())`（切换）、选择值的三元运算符 | `case when`（[3.5.1](03-where.md#351-values-chosen-by-a-condition)） |
-| `o.setDescription(o.getDescription() + "_x")` | `concat(e0.description, '_x')`（[3.8.1](03-where.md#381-string-functions)） |
+| `o.setActive(!o.isActive())`（切换）、选择值的三元运算符 | `case when`（[3.11](03-where.md#311-values-chosen-by-a-condition)） |
+| `o.setDescription(o.getDescription() + "_x")` | `concat(e0.description, '_x')`（[3.7.1](03-where.md#371-string-functions)） |
 | 作为值的 `LocalDateTime.now()` | 在应用程序中计算后绑定 |
 | `UpdateSet<Order> u = qb.update(...).set(...)`（或 `var`） | 分步构建 update（见 [PATCH](07-2-update.md#many-set-calls-patch)） |
+
+选择值的三元运算符和切换会变成 `case when … end`。
+
+<!-- region: CaseWhenTest.java#case-set -->
+```java
+// 10 % off the orders above 100
+ExecutableUpdate<Order> u = qb.update(Order.class).set(o -> o.setPrice(o.getPrice() > 100 ? o.getPrice() * 0.9 : o.getPrice())).all();
+assertEquals("update Order e0 set e0.price = case when e0.price > 100.0 then (e0.price * 0.9) else e0.price end", u.toHql().hql());
+```
+
+<!-- region: CaseWhenTest.java#case-toggle -->
+```java
+// a toggle is a value chosen by a condition too
+ExecutableUpdate<Order> u = qb.update(Order.class).set(o -> o.setActive(!o.isActive())).all();
+assertEquals("update Order e0 set e0.active = case when e0.active = false then true else false end", u.toHql().hql());
+```
+
+示例代码：[`CaseWhenTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/CaseWhenTest.java)（`case-set`、`case-toggle`）。
 
 ---
 
@@ -408,7 +426,7 @@ lambdaQL 拒绝对 `@Version` 字段的赋值（`LQL-3068`）。U11 和 U12 不�
 
 | # | 规则 |
 |---|---|
-| U1 | 赋值 Lambda 表达式中只包含对目标、目标的嵌入路径、关联的 `@Id` 的 **setter 调用和 `Dml.value(column, value)`**（`LQL-3037`）。选择是否赋值的 `if`（`LQL-2009`）、循环、局部变量、其他方法调用都是错误。支持选择值的三元运算符。只使用捕获值和常量时（`flag ? 9 : 8`）计算为值，使用实体值时变成 `case when`（[3.5.1](03-where.md#351-values-chosen-by-a-condition)）。没有赋值的 Lambda 表达式也是错误。 |
+| U1 | 赋值 Lambda 表达式中只包含对目标、目标的嵌入路径、关联的 `@Id` 的 **setter 调用和 `Dml.value(column, value)`**（`LQL-3037`）。选择是否赋值的 `if`（`LQL-2009`）、循环、局部变量、其他方法调用都是错误。支持选择值的三元运算符。只使用捕获值和常量时（`flag ? 9 : 8`）计算为值，使用实体值时变成 `case when`（[3.11](03-where.md#311-values-chosen-by-a-condition)）。没有赋值的 Lambda 表达式也是错误。 |
 | U2 | 右侧遵循 `where` 的值规则（[3. 条件（`where`）](03-where.md)）。捕获值是绑定参数，写在 Lambda 表达式中的常量是字面量。`Objects.requireNonNullElse(a, b)` 变成 `coalesce(a, b)`。 |
 | U3 | 右侧读取**旧**值。在同一条语句中给某列赋值后再读取该列是错误。 |
 | U4 | 对同一物理列赋值两次是错误。跨多次 `set()` 调用也是如此。 |

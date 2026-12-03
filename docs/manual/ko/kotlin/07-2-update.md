@@ -178,7 +178,7 @@ set o1_0.cust_name=(select c1_0.name from customers c1_0 where c1_0.id=o1_0.cust
 조회에서 inner join이 되는 경로에는 DML도 고객 존재 검사(`e0.customer.id is not null`)를 더합니다. 위 `where { it.customer?.name == "Kim" }`는 고객이 없는 주문이 조건에 맞을 수 없으므로 inner join이고, 이 검사가 붙습니다.
 조회에서 `left join`이 되는 경로에는 이 검사를 더하지 않습니다. 고객이 없는 주문에서 서브쿼리는 NULL이 되므로 `= 'Kim'` 같은 비교에는 맞지 않습니다. 어느 쪽이든 수정 대상 행은 `qb.from(Order::class.java).where { 같은 람다 표현식 }`의 결과와 같습니다.
 
-**`?.`와 `||`.** `it.status == 1 || it.customer?.name == "Kim"`처럼 고객이 없는 주문이 조건을 참으로 만들 수 있으면 그런 주문도 조회와 똑같이 수정 대상이 됩니다([3.10](03-where.md#310-association-paths) 참고).
+**`?.`와 `||`.** `it.status == 1 || it.customer?.name == "Kim"`처럼 고객이 없는 주문이 조건을 참으로 만들 수 있으면 그런 주문도 조회와 똑같이 수정 대상이 됩니다([3.13](03-where.md#313-association-paths) 참고).
 
 <!-- region: KotlinQueryTest.kt#update-safe-call -->
 ```kotlin

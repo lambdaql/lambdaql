@@ -344,7 +344,7 @@ val q = qb.from(Order::class.java).where { it.customer?.name == name }
 assertEquals("select e0 from Order e0 join e0.customer j1 where j1.name = :p1", q.toHql().hql())
 ```
 
-`name` is a non-null `String`, so lambdaQL uses a simple `=` (see [3.6](03-where.md#36-null-rules)).
+`name` is a non-null `String`, so lambdaQL uses a simple `=` (see [3.12](03-where.md#312-null-rules)).
 
 **SQL by database**
 
@@ -364,7 +364,7 @@ Examples of other conditions:
 - `it.customer!!.name == name`: only orders that have a customer are in the result, so it is an inner `join`.
 
 To find only orders without a customer, compare the association itself, as in `it.customer == null`. This becomes `e0.customer is null`, with no join.
-For the full rules, see [3.10](03-where.md#310-association-paths).
+For the full rules, see [3.13](03-where.md#313-association-paths).
 
 Example code: [`ManualKotlinStartTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinStartTest.kt) (`first-query`, `captured`, `many-where`, `step-where`, `join-path`).
 

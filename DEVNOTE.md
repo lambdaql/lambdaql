@@ -55,7 +55,7 @@ Boot BOM은 모듈의 `gradle.properties`의 `lql.springBoot`로 고른다(루�
 - Spring Data JPA 모듈(M12): `main`은 Spring Boot 3.4.2, `feature/boot4`는 Spring Boot 4.1.2로 테스트
 - 클래스 파일 읽기(`feature/boot4`, D52): Java 21~23은 ASM, Java 24 이상은 `java.lang.classfile`(Multi-Release JAR)
 
-테스트: 세 DB(H2 2.3.230, MariaDB 10.11.18, Oracle Free 23.26.3)에서 모듈 전체 통과(2026-11-19 실측). `main` 241개. `feature/unified-boot`는 다섯 DB(H2·MariaDB·Oracle·PostgreSQL·MySQL)에서 Boot 라인마다 250개, `test`(Boot 4, JDK 21) 250개, `testBoot3`(Boot 3, JDK 21) 250개, `testClassFile`(Boot 4, JDK 25) 250개(2026-11-23). 2026-11-26 다시 실측: 다섯 DB 모두 `test`·`testBoot3`·`testClassFile` 각 580개 통과(D74~D77 포함). 건너뜀은 DB별 H2 16·MariaDB 10·Oracle 9(2026-11-23 기준). Kotlin 람다 테스트는 `query/src/test/kotlin`에 별도 소스 세트로 있다.
+테스트: 세 DB(H2 2.3.230, MariaDB 10.11.18, Oracle Free 23.26.3)에서 모듈 전체 통과(2026-11-19 실측). `main` 241개. `feature/unified-boot`는 다섯 DB(H2·MariaDB·Oracle·PostgreSQL·MySQL)에서 Boot 라인마다 250개, `test`(Boot 4, JDK 21) 250개, `testBoot3`(Boot 3, JDK 21) 250개, `testClassFile`(Boot 4, JDK 25) 250개(2026-11-23). 2026-11-26 다시 실측: 다섯 DB 모두 `test`·`testBoot3`·`testClassFile` 각 580개 통과(D74~D77 포함). 2026-12-01: D80 반영 후 다섯 DB × 세 태스크 각 584개 통과, 남은 `SQ_` 객체 0(`.claude/tools/test/all.sh`). 건너뜀은 DB별 H2 16·MariaDB 10·Oracle 9(2026-11-23 기준). Kotlin 람다 테스트는 `query/src/test/kotlin`에 별도 소스 세트로 있다.
 
 Maven Central 배포: 0.0.1(2026-11-24), 0.0.2(2026-11-25, D67~D71, 커밋 `319bb9f`, 배포 `da3fd53b-95f7-447f-988a-81a80f21d546`). 매뉴얼의 의존성 예제는 배포된 최신 버전을 쓰고, 버전을 올리면 배포한 뒤에 바꾼다.
 
@@ -314,6 +314,7 @@ export LQL_DB_PASSWORD="$(docker inspect lql-oracle --format '{{range .Config.En
 | `java.time`의 `isAfter`·`isBefore`·`isEqual`을 `>`·`<`·`=`로 | 2026-11-26 구현, 다섯 DB 테스트 | 예(`TimeCompareTest`, `KotlinTimeCompareTest`) | D75 |
 | 람다 안에서 만든 컬렉션(`List.of`, `Arrays.asList`, Kotlin `listOf`·`setOf`·`arrayOf`)과 Kotlin 배열의 `in` | 2026-11-26 구현, 다섯 DB 테스트 | 예(`InListTest`, `KotlinInListTest`) | D76 |
 | 범위: Java `Cond.between(x, from, to)`, Kotlin 날짜·`Comparable` 범위 `in from..to`·`from..<to`(캡처한 범위 포함) | 2026-11-26 구현, 다섯 DB 테스트 | 예(`TimeCompareTest`, `KotlinTimeCompareTest`) | D77 |
+| 정수 컬럼과 비교하는 소수 캡처 값: 연산자에 맞춰 올림·내림한 정수를 바인딩(`=`는 `1=0`, `<>`는 `is not null`, IN은 소수 요소 제외). 값이 바뀌어도 SQL 문장은 같음 | 2026-12-01 구현, 다섯 DB 테스트 | 예(`SqlMeaningTest`) | D80 |
 | 분석 캐시(EntityManagerFactory별 공유) | 구현됨 | – | D47 |
 | Spring Data JPA 모듈(`LambdaQlExecutor<T>`, `Sort`, `Pageable`, DML 단축 메서드, 자동 구성) | 구현됨, 다섯 DB·Spring Boot 3.5.16·4.1.2 테스트. DML에는 호출자 트랜잭션 필요 | 예(`spring-data-jpa/src/test/kotlin`, 2026-11-23) | D34, D39, M12 |
 

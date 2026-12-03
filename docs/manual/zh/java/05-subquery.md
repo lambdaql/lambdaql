@@ -166,7 +166,7 @@ lambdaQL 读取内部 Lambda 表达式捕获值的方式：
 | 内部 Lambda 表达式中捕获的内容 | 转换结果 |
 |---|---|
 | 外层实体（`o`） | 对外层别名的引用（`e0.id`） |
-| 其他值（局部变量、字段等） | 绑定参数，与 [3.11](03-where.md#311-captured-values) 相同 |
+| 其他值（局部变量、字段等） | 绑定参数，与 [3.4.2](03-where.md#342-captured-values) 相同 |
 
 <!-- region: ManualJavaSubqueryTest.java#correlated -->
 ```java
@@ -180,7 +180,7 @@ assertEquals("select e0 from Order e0"
 assertEquals(Map.of("p1", 10), q.toHql().parameters());
 ```
 
-**关联条件中的 `==`。** `i.getOrder().getId() == o.getId()` 比较两个 `Long` 对象。两个实体值按 SQL 语义比较（见 [3.6](03-where.md#36-null-rules)），因此 lambdaQL 写成简单的 `=`（`!=` 写成 `<>`）。
+**关联条件中的 `==`。** `i.getOrder().getId() == o.getId()` 比较两个 `Long` 对象。两个实体值按 SQL 语义比较（见 [3.12](03-where.md#312-null-rules)），因此 lambdaQL 写成简单的 `=`（`!=` 写成 `<>`）。
 数据库可以使用索引。
 
 示例代码：[`ManualJavaSubqueryTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/ManualJavaSubqueryTest.java)（`correlated`）。

@@ -212,10 +212,28 @@ Example code: [`DmlQueryTest.java`](https://github.com/lambdaql/lambdaql/blob/ma
 | `Objects.requireNonNullElse(a, b)` | `coalesce(a, b)` |
 | `o.setCnt(o.getCnt() + 1)` | Supported. javac unboxes and boxes the value, but lambdaQL ignores this |
 | `o.setStatus((short) 1)` | The cast that javac needs for a `short` or `byte` field. The constant stays a literal |
-| `o.setActive(!o.isActive())` (toggle), a ternary operator that chooses a value | `case when` ([3.5.1](03-where.md#351-values-chosen-by-a-condition)) |
-| `o.setDescription(o.getDescription() + "_x")` | `concat(e0.description, '_x')` ([3.8.1](03-where.md#381-string-functions)) |
+| `o.setActive(!o.isActive())` (toggle), a ternary operator that chooses a value | `case when` ([3.11](03-where.md#311-values-chosen-by-a-condition)) |
+| `o.setDescription(o.getDescription() + "_x")` | `concat(e0.description, '_x')` ([3.7.1](03-where.md#371-string-functions)) |
 | `LocalDateTime.now()` as a value | Computed in the application and bound |
 | `UpdateSet<Order> u = qb.update(...).set(...)` (or `var`) | Build an update step by step (see [PATCH](07-2-update.md#many-set-calls-patch)) |
+
+A ternary operator that chooses a value, and a toggle, become `case when … end`.
+
+<!-- region: CaseWhenTest.java#case-set -->
+```java
+// 10 % off the orders above 100
+ExecutableUpdate<Order> u = qb.update(Order.class).set(o -> o.setPrice(o.getPrice() > 100 ? o.getPrice() * 0.9 : o.getPrice())).all();
+assertEquals("update Order e0 set e0.price = case when e0.price > 100.0 then (e0.price * 0.9) else e0.price end", u.toHql().hql());
+```
+
+<!-- region: CaseWhenTest.java#case-toggle -->
+```java
+// a toggle is a value chosen by a condition too
+ExecutableUpdate<Order> u = qb.update(Order.class).set(o -> o.setActive(!o.isActive())).all();
+assertEquals("update Order e0 set e0.active = case when e0.active = false then true else false end", u.toHql().hql());
+```
+
+Example code: [`CaseWhenTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/CaseWhenTest.java) (`case-set`, `case-toggle`).
 
 ---
 
@@ -408,7 +426,7 @@ lambdaQL rejects an assignment to a `@Version` field (`LQL-3068`). U11 and U12 a
 
 | # | Rule |
 |---|---|
-| U1 | An assignment lambda expression holds **only setter calls and `Dml.value(column, value)`** on the target, embedded paths of the target, and the `@Id` of associations (`LQL-3037`). An `if` that chooses whether to assign (`LQL-2009`), loops, local variables and other method calls are errors. A ternary operator that chooses a value is supported. With only captured values and constants (`flag ? 9 : 8`), it is computed as a value. With entity values, it becomes `case when` ([3.5.1](03-where.md#351-values-chosen-by-a-condition)). A lambda expression with no assignment is also an error. |
+| U1 | An assignment lambda expression holds **only setter calls and `Dml.value(column, value)`** on the target, embedded paths of the target, and the `@Id` of associations (`LQL-3037`). An `if` that chooses whether to assign (`LQL-2009`), loops, local variables and other method calls are errors. A ternary operator that chooses a value is supported. With only captured values and constants (`flag ? 9 : 8`), it is computed as a value. With entity values, it becomes `case when` ([3.11](03-where.md#311-values-chosen-by-a-condition)). A lambda expression with no assignment is also an error. |
 | U2 | The right side follows the value rules of `where` ([3. Conditions (`where`)](03-where.md)). Captured values are bind parameters, and constants written in the lambda expression are literals. `Objects.requireNonNullElse(a, b)` becomes `coalesce(a, b)`. |
 | U3 | The right side reads the **old** value. Assigning a column and then reading it in the same statement is an error. |
 | U4 | Assigning the same physical column twice is an error. This also covers many `set()` calls. |

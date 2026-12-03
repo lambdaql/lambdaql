@@ -214,7 +214,7 @@ assertEquals("select e0 from Order e0 where e0.active = false", inactive.toHql()
 ### Java entities from Kotlin (platform types)
 
 If an entity is a Java class, Kotlin sees its getters as platform types (`Long!`).
-All examples in this chapter are this case. The path `it.customer?.name` is a joined column (for the join type in `where`, see [3.10](03-where.md#310-association-paths)).
+All examples in this chapter are this case. The path `it.customer?.name` is a joined column (for the join type in `where`, see [3.13](03-where.md#313-association-paths)).
 
 Example code: [`ManualKotlinNotesTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinNotesTest.kt) (`hidden-null-check`, `equality`, `booleans`).
 
@@ -296,7 +296,8 @@ where o1_0.customer_id is null
 
 If a property is `Double?`, Kotlin does not compile `it.total > 10.0`.
 Write `it.total!! > 10.0`. lambdaQL ignores `!!`. lambdaQL does not call the lambda, so there is no NPE.
-Rows whose value is NULL are not returned (SQL rule).
+
+Note: in the example, rows where the `total` column is NULL are not returned.
 
 <a id="-elvis"></a>
 ### `?:` (elvis)
@@ -350,7 +351,7 @@ Example code: [`ManualKotlinNotesTest.kt`](https://github.com/lambdaql/lambdaql/
 <a id="96-in-ranges-and-when"></a>
 ## 9.6 `in`, ranges and `when`
 
-Details and more examples: [3.9](03-where.md#39-in-with-a-captured-collection), [3.14](03-where.md#314-ranges-kotlin-only), [3.15](03-where.md#315-when-kotlin-only).
+Details and more examples: [3.9](03-where.md#39-collections-in), [3.9.1](03-where.md#391-ranges), [3.11.1](03-where.md#3111-when).
 
 | Kotlin | HQL | Notes |
 |---|---|---|
@@ -398,8 +399,8 @@ Example code: [`ManualKotlinNotesTest.kt`](https://github.com/lambdaql/lambdaql/
 <a id="97-strings"></a>
 ## 9.7 Strings
 
-`startsWith`, `endsWith` and `contains` (also with `ignoreCase`) on entity values become `like` ([3.8](03-where.md#38-strings)).
-`lowercase`, `trim`, `length`, `isNullOrEmpty`, `isBlank`, `equals(s, ignoreCase = true)`, `substring` and string templates become SQL functions ([3.8.1](03-where.md#381-string-functions)).
+`startsWith`, `endsWith` and `contains` (also with `ignoreCase`) on entity values become `like` ([3.7](03-where.md#37-strings)).
+`lowercase`, `trim`, `length`, `isNullOrEmpty`, `isBlank`, `equals(s, ignoreCase = true)`, `substring` and string templates become SQL functions ([3.7.1](03-where.md#371-string-functions)).
 lambdaQL rejects functions that have no SQL function of the same meaning (`padStart`, `split` and others) with `TranslationException` (`LQL-3008`) when it reads the lambda.
 
 | Kotlin | lambdaQL |
@@ -520,7 +521,7 @@ This table comes from compiler checks of 126 operator forms (kotlinc 2.3.21, sec
 | `===`, `!==` | Supported, value comparison |
 | enum `==` | Supported |
 | entity `==` entity | **Rejected** (`LQL-3011`). Compare the ids |
-| Value object (`@Embedded`) `==`, `!=` | Supported. Expanded per column (see [3.10](03-where.md#310-association-paths)). Ordering comparisons are `LQL-3012` |
+| Value object (`@Embedded`) `==`, `!=` | Supported. Expanded per column (see [3.13](03-where.md#313-association-paths)). Ordering comparisons are `LQL-3012` |
 | `+ - *`, unary `-` | Supported |
 | `%` | Supported, written as `mod` |
 | Integer `/` | **Careful.** The result differs by database (on MariaDB `5/2` is `2.5`, in Kotlin `2`). lambdaQL writes it as it is, as in `(e0.cnt / 2)` |
@@ -528,7 +529,7 @@ This table comes from compiler checks of 126 operator forms (kotlinc 2.3.21, sec
 | `BigDecimal` `/` | Supported (Kotlin uses `divide(x, HALF_EVEN)`). The result scale follows the DB. Other `divide` forms are rejected |
 | `in a..b`, `until`, `..<` | Supported ([9.6](#96-in-ranges-and-when)) |
 | `x in list`, `x !in list` | Supported ([9.6](#96-in-ranges-and-when)) |
-| String `+`, string templates | Supported, written as `concat(...)` ([3.8.1](03-where.md#381-string-functions)). Note: for NULL, Kotlin gives `"null"`, and SQL gives NULL |
+| String `+`, string templates | Supported, written as `concat(...)` ([3.7.1](03-where.md#371-string-functions)). Note: for NULL, Kotlin gives `"null"`, and SQL gives NULL |
 | Boolean infix functions `and`, `or`, `xor` | **Rejected** (`LQL-2013`). Use `&&` and `\|\|` (they short-circuit, `and`/`or` do not) |
 | `arr[0]` on a captured array | Treated as a captured value, or a clear error |
 | `it.tags["k"]`, `it.lines[0]` on entity paths | **Rejected** |
@@ -690,7 +691,7 @@ KC1 to KC5 are found when the lambda is loaded. In this case lambdaQL stops at o
 | KC14 | `isNaN()` | Not supported | Do not store NaN. See [10.5](10-rules-and-limits.md#105-kotlin-and-sql-differences) |
 | KC15 | `@JvmField` entity properties | Field access, not a getter | A normal `var` / `val` |
 | KC16 | Changed getter names: `internal` properties, `value class`, `@get:JvmName` | The getter cannot be mapped to a JPA attribute | A normal public property |
-| KC17 | String functions that have no SQL function of the same meaning (`padStart`, `split`, `matches`) | Not supported (`LQL-3008`) | Write the condition with the supported functions ([3.8.1](03-where.md#381-string-functions)) |
+| KC17 | String functions that have no SQL function of the same meaning (`padStart`, `split`, `matches`) | Not supported (`LQL-3008`) | Write the condition with the supported functions ([3.7.1](03-where.md#371-string-functions)) |
 | KC18 | The Java synthetic property reference `JOrder::price` | Kotlin compile error | The lambda `{ it.price }` |
 | KC19 | `Order::price.getter` and other `kotlin-reflect` APIs | `kotlin-reflect` is not used | The lambda `{ it.price }` |
 | KC20 | Other stdlib functions on columns (`coerceAtLeast`, `toLocalDate`, ...) | Not in the allow list (`LQL-3008`) | A DB function with `@SqlFunction` |

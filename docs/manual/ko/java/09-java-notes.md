@@ -70,7 +70,7 @@ NULL에 대해 이것이 뜻하는 바:
 |---|---|---|
 | `o.getCnt() == 1`, cnt가 NULL | NullPointerException | SQL 의미: UNKNOWN, 행이 반환되지 않음 |
 | `o.getTotal() > 100`, total이 NULL | NullPointerException | 행이 반환되지 않음 |
-| `!c.getVip()`(`Boolean`, 예제 엔티티 `Coded`), vip가 NULL | NullPointerException | 행이 반환되지 않음([3.6.3](03-where.md#363-write-your-null-checks-yourself) 참고) |
+| `!c.getVip()`(`Boolean`, 예제 엔티티 `Coded`), vip가 NULL | NullPointerException | 행이 반환되지 않음([3.12.3](03-where.md#3123-write-your-null-checks-yourself) 참고) |
 | `o.getPrice() > p`, 캡처한 `Double p`가 `null` | NullPointerException | `e0.price > :p1`에 NULL 바인딩, 일치하는 행 없음(`DEBUG` 수준 `LQL-4045`) |
 | `i.getQty() == q`, `qty`는 `int`, 캡처한 `Integer q`가 `null` | NullPointerException | `i.qty = :p1`에 NULL 바인딩, 일치하는 행 없음(`DEBUG` 수준 `LQL-4045`) |
 | `o.getStatus() > p.intValue()`, 캡처한 `Double p`가 `null` | NullPointerException | 쿼리가 실행될 때 **예외**(`LQL-4012`) |
@@ -97,7 +97,7 @@ assertEquals("select e0 from Order e0 where e0.cnt is null or e0.cnt <> 1", notO
 
 Java에서 두 **객체** 사이의 `==`는 동일성(메모리 안의 같은 객체인지)을 검사합니다.
 lambdaQL에서 두 객체 사이의 `==`는 **값 비교**입니다.
-엔티티 값과 캡처 값은 모두 SQL 의미를 따릅니다([3.6](03-where.md#36-null-rules) 참고).
+엔티티 값과 캡처 값은 모두 SQL 의미를 따릅니다([3.12](03-where.md#312-null-rules) 참고).
 박싱 캐시(-128부터 127까지의 `Integer`와 `Long`)와 `new String(...)`은 상관없습니다.
 
 javac가 만드는 비교는 양쪽의 **Java 타입**에 따라 달라집니다.
@@ -113,7 +113,7 @@ javac가 만드는 비교는 양쪽의 **Java 타입**에 따라 달라집니다
 | enum | enum | 객체 비교 | `x = :p1` |
 | `Boolean` 컬럼 | `Boolean.TRUE` | 객체 비교 | `e0.active = :p1` |
 | `Boolean` 컬럼 | `true` | 언박싱 | `e0.active = true` |
-| 값 객체(`@Embedded`) | 같은 타입의 캡처 값 객체 | `equals` / 객체 비교 | `e0.address.city = :p1 and e0.address.zip = :p2`([3.10](03-where.md#310-association-paths) 참고) |
+| 값 객체(`@Embedded`) | 같은 타입의 캡처 값 객체 | `equals` / 객체 비교 | `e0.address.city = :p1 and e0.address.zip = :p2`([3.13](03-where.md#313-association-paths) 참고) |
 | 무엇이든 | `null` | null 검사 | `x is null` |
 | 엔티티 | 엔티티(`o.getCustomer() == c`) | 객체 비교 | –(대신 id를 비교) |
 
@@ -147,7 +147,7 @@ assertEquals("select e0 from Order e0 where e0.cnt is null", nullCnt.toHql().hql
 이런 행을 유지하려면 `o.getCnt() == null || o.getCnt() != wanted`라고 쓰십시오.
 
 엔티티 값 두 개(`o.getDescription() == o.getCustName()`)는 `=`와 `<>`가 됩니다. 어느 한쪽이 NULL이면 일치하지 않으며, NULL과 NULL도 마찬가지입니다.
-결과가 Java와 다를 수 있으면 lambdaQL은 `LQL-5009`를 `DEBUG` 수준으로 기록합니다([3.6.3](03-where.md#363-write-your-null-checks-yourself) 참고).
+결과가 Java와 다를 수 있으면 lambdaQL은 `LQL-5009`를 `DEBUG` 수준으로 기록합니다([3.12.3](03-where.md#3123-write-your-null-checks-yourself) 참고).
 
 예제 코드: [`ManualJavaWhereTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/ManualJavaWhereTest.java)(`boxed-equals`).
 
@@ -169,8 +169,8 @@ assertEquals("select e0 from Order e0 where e0.cnt is null", nullCnt.toHql().hql
 - 일반 Java에서 문자열에 대한 `==`는 버그입니다. lambdaQL 람다 표현식 안에서는 올바른 값 비교입니다.
 - `==`, `equals`, `Objects.equals`는 NULL에 대해 같게 동작합니다. 컬럼이 NULL이거나 `p`가 `null`이면 일치하는 행이 없습니다. NULL 행을 원하면 `o.getDescription() == null`을 직접 쓰십시오.
 - 비교는 Java가 아니라 **데이터베이스 콜레이션**을 따릅니다. MariaDB `_ci` 콜레이션은 대소문자와 끝의 공백을 무시합니다. Oracle은 `''`를 NULL로 저장합니다.
-- 람다 표현식에 직접 쓴 문자열 상수는 HQL 리터럴이 되고, 작은따옴표는 escape됩니다(`'O''Brien'`). 캡처한 문자열은 항상 바인드 파라미터입니다([3.3](03-where.md#33-basic-form) 참고).
-- 컬럼에 대한 `startsWith`, `endsWith`, `contains`는 `like`가 됩니다([3.8](03-where.md#38-strings)). `trim`, `toUpperCase`, `substring` 같은 메서드는 SQL 함수가 됩니다([3.8.1](03-where.md#381-string-functions)).
+- 람다 표현식에 직접 쓴 문자열 상수는 HQL 리터럴이 되고, 작은따옴표는 이스케이프됩니다(`'O''Brien'`). 캡처한 문자열은 항상 바인드 파라미터입니다([3.3](03-where.md#33-basic-form) 참고).
+- 컬럼에 대한 `startsWith`, `endsWith`, `contains`는 `like`가 됩니다([3.7](03-where.md#37-strings)). `trim`, `toUpperCase`, `substring` 같은 메서드는 SQL 함수가 됩니다([3.7.1](03-where.md#371-string-functions)).
 - 람다 표현식 안의 문자열 `+`는 `concat(...)`이 됩니다. 캡처 값만 이어 붙이면 Java에서 문자열을 만들어 바인딩합니다. 아래처럼 람다 표현식 밖에서 만들어도 결과는 같습니다.
 
 <!-- region: ManualJavaNotesTest.java#string-outside -->
@@ -221,8 +221,8 @@ lambdaQL은 이를 알고 있습니다.
 - `long`, `int`, `short`, `byte`, `char`, `float`, `double` 값의 비교를 지원합니다.
 - 상수는 컬럼의 타입으로 변환됩니다. 예를 들어 `int` 상수 `10`은 `short` 컬럼에 대해 `short` 값이 됩니다.
 - `boolean` getter는 단독으로 조건이 됩니다: `o.isActive()`는 `e0.active = true`가 됩니다.
-- boolean 컬럼과 조건의 비교 `o.isActive() == (o.getStatus() > s)`에서 조건 쪽은 `case when`이 됩니다. 인덱스가 필요하면 `&&`와 `||`로 나누어 쓰십시오([3.7](03-where.md#37-boolean-columns) 참고).
-- 기본형 속성(`boolean active`, `int qty`)은 `@Id`나 `nullable = false` 컬럼처럼 "NULL이 될 수 없음"으로 취급합니다. 그래서 lambdaQL은 이 속성에 대한 null 검사를 생략할 수 있고, `o.getId() == null`은 `1=0`이 됩니다([3.6.2](03-where.md#362--on-objects-compares-values)).
+- boolean 컬럼과 조건의 비교 `o.isActive() == (o.getStatus() > s)`에서 조건 쪽은 `case when`이 됩니다. 인덱스가 필요하면 `&&`와 `||`로 나누어 쓰십시오([3.8](03-where.md#38-boolean-columns) 참고).
+- 기본형 속성(`boolean active`, `int qty`)은 `@Id`나 `nullable = false` 컬럼처럼 "NULL이 될 수 없음"으로 취급합니다. 그래서 lambdaQL은 이 속성에 대한 null 검사를 생략할 수 있고, `o.getId() == null`은 `1=0`이 됩니다([3.12.2](03-where.md#3122--on-objects-compares-values)).
 
 <a id="97-float-double-and-bigdecimal"></a>
 ## 9.7 float, double, BigDecimal
@@ -234,7 +234,7 @@ lambdaQL은 이를 알고 있습니다.
 | 캡처한 `NaN`, `Infinity` | 쿼리가 실행될 때 **예외** |
 | 데이터베이스에 저장된 `NaN` | 데이터베이스를 따름(H2는 가장 큰 값으로 정렬, MariaDB는 저장할 수 없음) |
 | `BigDecimal` 동등성 | Java `equals`는 스케일을 비교함(`1.0`은 `1.00`이 아님). lambdaQL은 **값**을 비교함 |
-| 정수 `/` | 데이터베이스마다 결과가 다름(MariaDB `5/2 = 2.5`). 최종 규칙은 정해지지 않음. 피하십시오 |
+| 정수 `/` | 컬럼 쪽 결과는 데이터베이스를 따름(MariaDB `5/2 = 2.5`). lambdaQL은 그대로 씀. 피하십시오 |
 
 <a id="98-lambdas-in-instance-methods-capture-this"></a>
 ## 9.8 인스턴스 메서드 안의 람다 표현식은 this를 캡처함
@@ -341,7 +341,7 @@ lambdaQL의 static 헬퍼 클래스 `By`(정렬 함수), `Agg`(집계), `Dml`(�
 | Q 클래스, `Order_.price` | getter: `o.getPrice()` |
 | `count()`, `sum(...)`, ... | `Agg.count()`, `Agg.sum(...)` ([6](06-select-group.md)) |
 | `coalesce(a, b)` | `set` 값 안의 `Objects.requireNonNullElse(a, b)` |
-| `like(...)`, `lower(...)`, `upper(...)` | `startsWith`, `toLowerCase()`, `toUpperCase()` 같은 `String` 메서드 ([3.8.1](03-where.md#381-string-functions)) |
+| `like(...)`, `lower(...)`, `upper(...)` | `startsWith`, `toLowerCase()`, `toUpperCase()` 같은 `String` 메서드 ([3.7.1](03-where.md#371-string-functions)) |
 | `currentTimestamp()` | `LocalDateTime.now()`. 애플리케이션에서 계산되어 바인딩됨 |
 | 엔티티 값에 대한 직접 만든 static 유틸리티 메서드 | **거부됨**. 단, `@SqlFunction`을 붙인 DB 함수는 예외 ([8](08-procedures-functions.md)) |
 
@@ -369,7 +369,7 @@ assertEquals("LQL-3008", assertThrows(LambdaQLException.class,
 | 지역 변수가 있는 블록 람다 표현식 `o -> { ...; return ...; }` | `where`, `orderBy`, `select`에서 거부됨 |
 | setter 호출만 있는 블록 람다 표현식 | `set`, `values`, `insert ... select`에서 허용 ([7](07-dml.md)) |
 | `if`, `for`, `while`, `switch`(문 또는 식), `try` | 거부됨 |
-| 삼항 연산자 `c ? x : y` | `c ? x : false`, `c ? true : x`, `c ? false : true`만 ([3.5](03-where.md#35-and-or-not)) |
+| 삼항 연산자 `c ? x : y` | `c ? x : false`, `c ? true : x`, `c ? false : true`만 ([3.10](03-where.md#310-and-or-not)) |
 | boolean에 대한 `&`, `\|`, `^` | 거부됨. `&&`, `\|\|`를 사용하십시오 |
 | 스트림, 중첩 람다 표현식(`sub` 서브쿼리 제외) | 거부됨 |
 | 람다 표현식 안의 `List.of(...)`, `Arrays.asList(...)` | `contains`의 수신 객체로 쓰면 Java에서 만들어 바인딩(`in (:p1)`). `groupBy`에서는 키 목록 |

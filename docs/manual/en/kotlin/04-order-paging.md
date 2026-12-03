@@ -162,7 +162,7 @@ The SQL that is made:
 | Widening conversion: `o.status.toLong()` | Yes | The conversion does not appear in the HQL |
 | Elvis on a non-boolean value: `o.description ?: ""` | Yes | `coalesce(e0.description, '') asc nulls first` |
 | A value that does not use the entity: `asc(1)`, a captured value | **Rejected** | See [4.6](#46-rules-for-the-lambda-body) |
-| `if` inside the key value: `asc(if (o.isActive) 0 else 1)` | Yes | `case when` ([3.5.1](03-where.md#351-values-chosen-by-a-condition)) |
+| `if` inside the key value: `asc(if (o.isActive) 0 else 1)` | Yes | `case when` ([3.11](03-where.md#311-values-chosen-by-a-condition)) |
 | `if` that picks a sort function | **Rejected** (`LQL-2023`) | See [4.6](#46-rules-for-the-lambda-body) |
 
 <!-- region: ManualKotlinSortTest.kt#sort-keys -->
@@ -174,6 +174,16 @@ assertEquals("select e0 from Order e0 order by e0.status asc",
     qb.from(Order::class.java).orderBy { o -> asc(o.status.toLong()) }.toHql().hql())
 val elvis = qb.from(Order::class.java).orderBy { o -> asc(o.description ?: "").asc(o.id) }
 assertEquals("select e0 from Order e0 order by coalesce(e0.description, '') asc nulls first, e0.id asc", elvis.toHql().hql())
+```
+
+An `if` inside a key value becomes `case when`.
+
+<!-- region: KotlinCaseWhenTest.kt#case-sort -->
+```kotlin
+// active orders first, then by price
+val q = qb.from(Order::class.java).orderBy { o -> asc(if (o.isActive) 0 else 1).asc(o.price) }.limit(10)
+assertEquals("select e0 from Order e0 order by case when e0.active = true then 0 else 1 end asc, e0.price asc, e0.id asc",
+    q.toHql().hql())
 ```
 
 **Association paths use `left join`.** In HQL, the simple path `order by o.customer.name` becomes an inner join on all three databases. Orders without a customer disappear.
@@ -247,9 +257,9 @@ assertEquals("select e0 from Order e0 order by e0.kind asc nulls first", q.toHql
 ```
 
 The alias is shared with `where`. If `where` already joined the same path, the sort uses that join.
-If `where` used this path with an inner join, orders without a customer are already gone. If `where` used the path with a `left join`, the sort also uses that `left join` (see [3.10](03-where.md#310-association-paths)).
+If `where` used this path with an inner join, orders without a customer are already gone. If `where` used the path with a `left join`, the sort also uses that `left join` (see [3.13](03-where.md#313-association-paths)).
 
-Example code: [`ManualKotlinSortTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinSortTest.kt) (`sort-keys`, `sort-path`, `required-association`, `lob`, `enum-string-sort`).
+Example code: [`ManualKotlinSortTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinSortTest.kt) (`sort-keys`, `sort-path`, `required-association`, `lob`, `enum-string-sort`), [`KotlinCaseWhenTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinCaseWhenTest.kt) (`case-sort`).
 
 <a id="46-rules-for-the-lambda-body"></a>
 ## 4.6 Rules for the lambda body

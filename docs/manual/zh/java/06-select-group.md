@@ -104,7 +104,18 @@ assertEquals("select j1.name from Order e0 left join e0.customer j1", names.toHq
 路径以关联实体的 `@Id` 结尾时没有连接。
 `o.getCustomer().getId()` 读取外键列 `customer_id`。
 
-示例代码：[`ProjectionTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/ProjectionTest.java)（`value`）、[`ManualJavaSelectTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/ManualJavaSelectTest.java)（`select-path`）。
+<a id="values-chosen-by-a-condition"></a>
+### 按条件选择的值（`case when`）
+
+用实体值选择值的三元运算符会变成 `case when … end`（[3.11](03-where.md#311-values-chosen-by-a-condition)）。
+
+<!-- region: CaseWhenTest.java#case-select -->
+```java
+ValueQuery<String> q = qb.from(Order.class).select(o -> o.getPrice() > 100 ? "big" : "small");
+assertEquals("select case when e0.price > 100.0 then 'big' else 'small' end from Order e0", q.toHql().hql());
+```
+
+示例代码：[`ProjectionTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/ProjectionTest.java)（`value`）、[`ManualJavaSelectTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/ManualJavaSelectTest.java)（`select-path`）、[`CaseWhenTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/CaseWhenTest.java)（`case-select`）。
 
 ---
 
@@ -285,7 +296,22 @@ group by o1_0.customer_id,o1_0.status
 
 示例见 [6.11](#611-rules-j1-to-j8)。
 
-示例代码：[`ManualJavaSelectTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/ManualJavaSelectTest.java)（`group-one`）、[`ProjectionTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/ProjectionTest.java)（`group-many`）。
+<a id="keys-chosen-by-a-condition"></a>
+### 按条件选择的键（`case when`）
+
+按条件选择的值也可以作为分组键。在 `select` 中也写同一个表达式，结果中就会包含每个分组的该值。
+
+<!-- region: CaseWhenTest.java#case-group -->
+```java
+// orders per price band: the case is the group key and the selected value
+ValueQuery<String> q = qb.from(Order.class)
+        .groupBy(o -> o.getPrice() > 100 ? "big" : "small")
+        .select(o -> o.getPrice() > 100 ? "big" : "small");
+assertEquals("select case when e0.price > 100.0 then 'big' else 'small' end from Order e0"
+        + " group by case when e0.price > 100.0 then 'big' else 'small' end", q.toHql().hql());
+```
+
+示例代码：[`ManualJavaSelectTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/ManualJavaSelectTest.java)（`group-one`）、[`ProjectionTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/ProjectionTest.java)（`group-many`）、[`CaseWhenTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/CaseWhenTest.java)（`case-group`）。
 
 ---
 
@@ -403,7 +429,7 @@ limit ?,?
 <a id="68-explicit-joins"></a>
 ## 6.8 显式连接
 
-关联路径（`o.getCustomer().getName()`）会自动连接 to-one 关联（见 [3.10](03-where.md#310-association-paths)）。
+关联路径（`o.getCustomer().getName()`）会自动连接 to-one 关联（见 [3.13](03-where.md#313-association-paths)）。
 要按自己指定的条件连接其他实体，或无条件连接，请使用 `join`、`leftJoin`、`crossJoin`。
 
 | 方法 | HQL | 行 |
@@ -828,7 +854,7 @@ MariaDB 和 Oracle 执行真正的 `with`。列列表由 Hibernate 直接写出�
 
 | # | 规则 | 状态 |
 |---|---|---|
-| J1 | `select` Lambda 表达式返回**一个值表达式**或**一个构造函数调用**。构造函数的每个参数都是值表达式（[3. 条件（`where`）](03-where.md) 的规则）。实体本身也可以作为值（[选择实体](#select-entities)）。选择值的三元运算符会变成 `case when`（[3.5.1](03-where.md#351-values-chosen-by-a-condition)）。只用在 `select` 中的关联路径成为 `left join` 别名，因此不会丢失行。必需关联（`optional = false`）是 inner join（A4）。同一路径在 `where` 中使用时，`select` 使用 `where` 的连接（R24）。 | 已实现 |
+| J1 | `select` Lambda 表达式返回**一个值表达式**或**一个构造函数调用**。构造函数的每个参数都是值表达式（[3. 条件（`where`）](03-where.md) 的规则）。实体本身也可以作为值（[选择实体](#select-entities)）。选择值的三元运算符会变成 `case when`（[3.11](03-where.md#311-values-chosen-by-a-condition)）。只用在 `select` 中的关联路径成为 `left join` 别名，因此不会丢失行。必需关联（`optional = false`）是 inner join（A4）。同一路径在 `where` 中使用时，`select` 使用 `where` 的连接（R24）。 | 已实现 |
 | J2 | 对于构造函数，lambdaQL 只查询列，在 Java 中调用构造函数。不使用 `select new`。 | 已实现 |
 | J3 | 有聚合时，`select` 和 `having`（以及 `insert ... select` 的值）中所有非聚合值都必须是 `groupBy` 键。否则在分析时报错。 | 已实现。错误为 `TranslationException`（`LQL-3035`，见 [11](../11-errors-and-languages.md)） |
 | J4 | `sum`/`avg`/`min`/`max` 在没有行或所有值都为 NULL 时返回 NULL。`count` 返回 0。可能为 NULL 的值请使用装箱类型。NULL 进入基本类型构造函数参数时，会产生指出该参数的 `IllegalStateException`。 | 已实现 |

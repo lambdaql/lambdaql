@@ -70,7 +70,7 @@ What this means for NULL:
 |---|---|---|
 | `o.getCnt() == 1`, cnt is NULL | NullPointerException | SQL meaning: UNKNOWN, the row is not returned |
 | `o.getTotal() > 100`, total is NULL | NullPointerException | The row is not returned |
-| `!c.getVip()` (`Boolean`, example entity `Coded`), vip is NULL | NullPointerException | The row is not returned (see [3.6.3](03-where.md#363-write-your-null-checks-yourself)) |
+| `!c.getVip()` (`Boolean`, example entity `Coded`), vip is NULL | NullPointerException | The row is not returned (see [3.12.3](03-where.md#3123-write-your-null-checks-yourself)) |
 | `o.getPrice() > p`, the captured `Double p` is `null` | NullPointerException | NULL bound to `e0.price > :p1`, no row matches (`LQL-4045` at `DEBUG` level) |
 | `i.getQty() == q`, `qty` is `int`, the captured `Integer q` is `null` | NullPointerException | NULL bound to `i.qty = :p1`, no row matches (`LQL-4045` at `DEBUG` level) |
 | `o.getStatus() > p.intValue()`, the captured `Double p` is `null` | NullPointerException | **Exception** when the query runs (`LQL-4012`) |
@@ -97,7 +97,7 @@ Example code: [`ManualJavaNotesTest.java`](https://github.com/lambdaql/lambdaql/
 
 In Java, `==` between two **objects** checks identity (whether they are the same object in memory).
 In lambdaQL, `==` between two objects is a **value comparison**.
-Both entity values and captured values follow SQL meaning (see [3.6](03-where.md#36-null-rules)).
+Both entity values and captured values follow SQL meaning (see [3.12](03-where.md#312-null-rules)).
 The boxing cache (`Integer` and `Long` from -128 to 127) and `new String(...)` do not matter.
 
 The comparison that javac builds depends on the **Java types** of both sides.
@@ -113,7 +113,7 @@ The comparison that javac builds depends on the **Java types** of both sides.
 | enum | enum | Object comparison | `x = :p1` |
 | `Boolean` column | `Boolean.TRUE` | Object comparison | `e0.active = :p1` |
 | `Boolean` column | `true` | Unboxing | `e0.active = true` |
-| Value object (`@Embedded`) | A captured value object of the same type | `equals` / object comparison | `e0.address.city = :p1 and e0.address.zip = :p2` (see [3.10](03-where.md#310-association-paths)) |
+| Value object (`@Embedded`) | A captured value object of the same type | `equals` / object comparison | `e0.address.city = :p1 and e0.address.zip = :p2` (see [3.13](03-where.md#313-association-paths)) |
 | Anything | `null` | Null check | `x is null` |
 | Entity | Entity (`o.getCustomer() == c`) | Object comparison | – (compare the ids instead) |
 
@@ -147,7 +147,7 @@ The column is not wrapped in a function, so the database can use an index.
 To keep these rows, write `o.getCnt() == null || o.getCnt() != wanted`.
 
 Two entity values (`o.getDescription() == o.getCustName()`) become `=` and `<>`. If either side is NULL, they do not match, and this is also true for NULL and NULL.
-When the result can differ from Java, lambdaQL logs `LQL-5009` at `DEBUG` level (see [3.6.3](03-where.md#363-write-your-null-checks-yourself)).
+When the result can differ from Java, lambdaQL logs `LQL-5009` at `DEBUG` level (see [3.12.3](03-where.md#3123-write-your-null-checks-yourself)).
 
 Example code: [`ManualJavaWhereTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/ManualJavaWhereTest.java) (`boxed-equals`).
 
@@ -170,7 +170,7 @@ Remember:
 - `==`, `equals` and `Objects.equals` behave the same for NULL. If the column is NULL or `p` is `null`, no row matches. If you want NULL rows, write `o.getDescription() == null` yourself.
 - The comparison follows the **database collation**, not Java. MariaDB `_ci` collations ignore case and trailing spaces. Oracle stores `''` as NULL.
 - A string constant written directly in the lambda expression becomes an HQL literal, and single quotes are escaped (`'O''Brien'`). A captured string is always a bind parameter (see [3.3](03-where.md#33-basic-form)).
-- `startsWith`, `endsWith` and `contains` on a column become `like` ([3.8](03-where.md#38-strings)). Methods such as `trim`, `toUpperCase` and `substring` become SQL functions ([3.8.1](03-where.md#381-string-functions)).
+- `startsWith`, `endsWith` and `contains` on a column become `like` ([3.7](03-where.md#37-strings)). Methods such as `trim`, `toUpperCase` and `substring` become SQL functions ([3.7.1](03-where.md#371-string-functions)).
 - String `+` in a lambda expression becomes `concat(...)`. If you join only captured values, the string is built in Java and bound. Building it outside the lambda expression, as below, gives the same result.
 
 <!-- region: ManualJavaNotesTest.java#string-outside -->
@@ -221,8 +221,8 @@ lambdaQL knows this.
 - Comparisons of `long`, `int`, `short`, `byte`, `char`, `float` and `double` values are supported.
 - Constants are converted to the type of the column. For example, the `int` constant `10` becomes a `short` value for a `short` column.
 - A `boolean` getter is a condition on its own: `o.isActive()` becomes `e0.active = true`.
-- In a comparison of a boolean column with a condition, `o.isActive() == (o.getStatus() > s)`, the condition side becomes `case when`. If you need an index, split it with `&&` and `||` (see [3.7](03-where.md#37-boolean-columns)).
-- Primitive properties (`boolean active`, `int qty`) are treated as "cannot be NULL", like `@Id` or `nullable = false` columns. So lambdaQL can leave out null checks on these properties, and `o.getId() == null` becomes `1=0` ([3.6.2](03-where.md#362--on-objects-compares-values)).
+- In a comparison of a boolean column with a condition, `o.isActive() == (o.getStatus() > s)`, the condition side becomes `case when`. If you need an index, split it with `&&` and `||` (see [3.8](03-where.md#38-boolean-columns)).
+- Primitive properties (`boolean active`, `int qty`) are treated as "cannot be NULL", like `@Id` or `nullable = false` columns. So lambdaQL can leave out null checks on these properties, and `o.getId() == null` becomes `1=0` ([3.12.2](03-where.md#3122--on-objects-compares-values)).
 
 <a id="97-float-double-and-bigdecimal"></a>
 ## 9.7 float, double and BigDecimal
@@ -234,7 +234,7 @@ lambdaQL knows this.
 | Captured `NaN`, `Infinity` | **Exception** when the query runs |
 | `NaN` stored in the database | Follows the database (H2 sorts it as the largest value, MariaDB cannot store it) |
 | `BigDecimal` equality | Java `equals` compares the scale (`1.0` is not `1.00`). lambdaQL compares the **value** |
-| Integer `/` | The result differs by database (MariaDB `5/2 = 2.5`). The final rule is not decided. Avoid it |
+| Integer `/` | On the column side the result follows the database (MariaDB `5/2 = 2.5`). lambdaQL writes it as it is. Avoid it |
 
 <a id="98-lambdas-in-instance-methods-capture-this"></a>
 ## 9.8 Lambda expressions in instance methods capture this
@@ -341,7 +341,7 @@ The subquery factory comes in as a **lambda expression argument** (`sub`). Every
 | Q-classes, `Order_.price` | Getters: `o.getPrice()` |
 | `count()`, `sum(...)`, ... | `Agg.count()`, `Agg.sum(...)` ([6](06-select-group.md)) |
 | `coalesce(a, b)` | `Objects.requireNonNullElse(a, b)` in a `set` value |
-| `like(...)`, `lower(...)`, `upper(...)` | `String` methods such as `startsWith`, `toLowerCase()` and `toUpperCase()` ([3.8.1](03-where.md#381-string-functions)) |
+| `like(...)`, `lower(...)`, `upper(...)` | `String` methods such as `startsWith`, `toLowerCase()` and `toUpperCase()` ([3.7.1](03-where.md#371-string-functions)) |
 | `currentTimestamp()` | `LocalDateTime.now()`. Computed in the application and bound |
 | Your own static utility methods on entity values | **Rejected**. DB functions with `@SqlFunction` are the exception ([8](08-procedures-functions.md)) |
 
@@ -369,7 +369,7 @@ Example code: [`ManualJavaNotesTest.java`](https://github.com/lambdaql/lambdaql/
 | A block lambda expression with local variables `o -> { ...; return ...; }` | Rejected in `where`, `orderBy` and `select` |
 | A block lambda expression with only setter calls | Allowed in `set`, `values` and `insert ... select` ([7](07-dml.md)) |
 | `if`, `for`, `while`, `switch` (statement or expression), `try` | Rejected |
-| Ternary operator `c ? x : y` | Only `c ? x : false`, `c ? true : x`, `c ? false : true` ([3.5](03-where.md#35-and-or-not)) |
+| Ternary operator `c ? x : y` | Only `c ? x : false`, `c ? true : x`, `c ? false : true` ([3.10](03-where.md#310-and-or-not)) |
 | `&`, `\|`, `^` on booleans | Rejected. Use `&&`, `\|\|` |
 | Streams, nested lambda expressions (except `sub` subqueries) | Rejected |
 | `List.of(...)`, `Arrays.asList(...)` in a lambda expression | As the receiver of `contains`, built in Java and bound (`in (:p1)`). In `groupBy`, a list of keys |

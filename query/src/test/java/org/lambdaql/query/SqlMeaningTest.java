@@ -21,7 +21,9 @@ import java.util.Map;
 import java.util.Objects;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 /**
  * Entity values are compared with the SQL meaning (ROADMAP D48): a row whose value is NULL does not match = or <>,
@@ -134,18 +136,20 @@ class SqlMeaningTest {
             em.close();
         }
         // @start region="whole-number"
-        // cnt is a whole number; 2.5 is compared as written (it is never cut to 2): a decimal literal
+        // cnt is an integer column: the rows are the same as the database gives for 2.5
+        RenderedQuery literal = qb.from(Order.class).where(o -> o.getCnt() >= 2.5).toHql();
+        assertEquals("select e0 from Order e0 where e0.cnt >= 2.5", literal.hql());
+
         double half = 2.5;
-        RenderedQuery atLeast = qb.from(Order.class).where(o -> o.getCnt() >= half).toHql();
-        assertEquals("select e0 from Order e0 where e0.cnt >= 2.5BD", atLeast.hql());
-        assertEquals(Map.of(), atLeast.parameters());                                // written as a decimal literal
-        // a constant written in the lambda stays a literal
-        assertEquals("select e0 from Order e0 where e0.cnt >= 2.5", qb.from(Order.class).where(o -> o.getCnt() >= 2.5).toHql().hql());
-        // an IN list with such a value is written as decimal literals
+        RenderedQuery captured = qb.from(Order.class).where(o -> o.getCnt() >= half).toHql();
+        assertEquals("select e0 from Order e0 where e0.cnt >= :p1", captured.hql());
+        assertEquals(Map.of("p1", 3), captured.parameters());          // cnt >= 2.5 is cnt >= 3
+        // @end
+        // an IN list: an element that is not a whole number can never match, so it is left out
         List<Double> values = List.of(2.5, 3.0);
         RenderedQuery in = qb.from(Order.class).where(o -> values.contains(o.getCnt().doubleValue())).toHql();
-        assertEquals("select e0 from Order e0 where e0.cnt in (2.5BD, 3.0BD)", in.hql());
-        // @end
+        assertEquals("select e0 from Order e0 where e0.cnt in (:p1)", in.hql());
+        assertEquals(Map.of("p1", List.of(3)), in.parameters());
         assertEquals(List.of(3), qb.from(Order.class).where(o -> o.getCnt() >= half).select(o -> o.getCnt()).toList());
         assertEquals(List.of(3), qb.from(Order.class).where(o -> o.getCnt() > half).select(o -> o.getCnt()).toList());
         assertEquals(List.of(), qb.from(Order.class).where(o -> o.getCnt() == half).toList());
@@ -156,6 +160,69 @@ class SqlMeaningTest {
         // a value out of the column range is compared as written too
         double huge = 1e20;
         assertEquals(List.of(), qb.from(Order.class).where(o -> o.getCnt() >= huge).toList());
+    }
+
+    @Test
+    void roundedForEveryOperator() {
+        EntityManager em = emf.createEntityManager();
+        try {
+            em.getTransaction().begin();
+            em.createQuery("update Order o set o.cnt = 2 where o.description = 'a'").executeUpdate();
+            em.createQuery("update Order o set o.cnt = 3 where o.description = 'b'").executeUpdate();
+            em.getTransaction().commit();
+        } finally {
+            if (em.getTransaction().isActive()) em.getTransaction().rollback();
+            em.close();
+        }
+        // each operator is rounded so that the rows stay the same as the database gives for the value itself (D80)
+        double half = 2.5, minus = -2.5, huge = 1e20;
+        java.util.function.Function<SelectQuery<Order>, List<Integer>> rows =
+                q -> q.select(o -> o.getCnt()).toList().stream().filter(Objects::nonNull).sorted().toList();
+        assertEquals("select e0 from Order e0 where e0.cnt > :p1", qb.from(Order.class).where(o -> o.getCnt() > half).toHql().hql());
+        assertEquals(Map.of("p1", 2), qb.from(Order.class).where(o -> o.getCnt() > half).toHql().parameters());
+        assertEquals(Map.of("p1", 3), qb.from(Order.class).where(o -> o.getCnt() < half).toHql().parameters());
+        assertEquals(Map.of("p1", 2), qb.from(Order.class).where(o -> o.getCnt() <= half).toHql().parameters());
+        // the value first: half < cnt is cnt > 2
+        assertEquals("select e0 from Order e0 where e0.cnt > :p1", qb.from(Order.class).where(o -> half < o.getCnt()).toHql().hql());
+        assertEquals(Map.of("p1", 2), qb.from(Order.class).where(o -> half < o.getCnt()).toHql().parameters());
+        // a negative value: -2.5 rounds up to -2 for >=, down to -3 for >
+        assertEquals(Map.of("p1", -2), qb.from(Order.class).where(o -> o.getCnt() >= minus).toHql().parameters());
+        assertEquals(Map.of("p1", -3), qb.from(Order.class).where(o -> o.getCnt() > minus).toHql().parameters());
+        // = never matches, <> matches every value; out of the int range the comparison is already decided
+        assertEquals("select e0 from Order e0 where 1=0", qb.from(Order.class).where(o -> o.getCnt() == half).toHql().hql());
+        assertEquals("select e0 from Order e0 where e0.cnt is not null", qb.from(Order.class).where(o -> o.getCnt() != half).toHql().hql());
+        assertEquals("select e0 from Order e0 where 1=0", qb.from(Order.class).where(o -> o.getCnt() >= huge).toHql().hql());
+        assertEquals("select e0 from Order e0 where e0.cnt is not null", qb.from(Order.class).where(o -> o.getCnt() < huge).toHql().hql());
+        // the rows match the comparison with the value itself
+        assertEquals(List.of(3), rows.apply(qb.from(Order.class).where(o -> o.getCnt() > half)));
+        assertEquals(List.of(2, 2), rows.apply(qb.from(Order.class).where(o -> o.getCnt() < half)));
+        assertEquals(List.of(2, 2), rows.apply(qb.from(Order.class).where(o -> o.getCnt() <= half)));
+        assertEquals(List.of(2, 2, 3), rows.apply(qb.from(Order.class).where(o -> o.getCnt() != half)));
+        assertEquals(List.of(2, 2, 3), rows.apply(qb.from(Order.class).where(o -> o.getCnt() < huge)));
+        assertEquals(List.of(2, 2, 3), rows.apply(qb.from(Order.class).where(o -> o.getCnt() >= minus)));
+        // NOT IN with only impossible elements: every row with a value
+        List<Double> none = List.of(2.5);
+        assertEquals("select e0 from Order e0 where e0.cnt is not null",
+                qb.from(Order.class).where(o -> !none.contains(o.getCnt().doubleValue())).toHql().hql());
+    }
+
+    @Test
+    void decimalParameterRejected() {
+        // Hibernate 6.6 (Spring Boot 3) accepts the value when the BigDecimal type is given
+        assumeTrue(org.hibernate.Version.getVersionString().startsWith("7."));
+        EntityManager em = emf.createEntityManager();
+        try {
+            // plain Hibernate 7: a decimal for a parameter compared with an integer column is rejected,
+            // also when the BigDecimal type is given (that is why lambdaQL binds a rounded whole number)
+            String hql = "select o from Order o where o.cnt >= :p";
+            assertThrows(org.hibernate.query.QueryArgumentException.class,
+                    () -> em.createQuery(hql, Order.class).setParameter("p", new BigDecimal("2.5")));
+            assertThrows(org.hibernate.query.QueryArgumentException.class,
+                    () -> em.createQuery(hql, Order.class).unwrap(org.hibernate.query.Query.class)
+                            .setParameter("p", new BigDecimal("2.5"), BigDecimal.class));
+        } finally {
+            em.close();
+        }
     }
 
     /** Minimal Spring context: the datasource chosen by application-test.yaml and the test entities. */

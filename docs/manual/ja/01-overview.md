@@ -186,7 +186,7 @@ lambdaQL は Java や Kotlin の実行ルールではなく、ドキュメント
 |---|---|---|
 | `o.getId() == id`（2 つの `Long` オブジェクト） | 値の等価比較: `e0.id = :p1` | クエリでは、オブジェクトの `==` は「同じオブジェクト」ではなく「同じ値」を意味します。キャプチャした値の `null` は NULL としてバインドされ、どの行にも一致しません（`WARN` レベルの `LQL-4045`）。NULL を探すには `o.getId() == null` と書いてください。 |
 | `Objects.equals(o.getDescription(), o.getCustName())`、`!text.equals(o.getDescription())` | `e0.description = e0.custName`、`e0.description <> :p1`（SQL の意味） | エンティティの値どうしを比較したり、値と `!=` で比較したりすると、値が NULL の行は一致しません。Java ならこれらの行の一部を返します。このような行を残すには `o.getDescription() == null \|\| ...` と書いてください。 |
-| `o.getCustomer().getName()` | 結合した顧客の `name` カラム | 顧客テーブルを内部結合の `join` または `left join` で結合します。詳しいルールは [3.10 関連のパス](java/03-where.md#310-association-paths) を参照してください。 |
+| `o.getCustomer().getName()` | 結合した顧客の `name` カラム | 顧客テーブルを内部結合の `join` または `left join` で結合します。詳しいルールは [3.13 関連のパス](java/03-where.md#313-association-paths) を参照してください。 |
 | `status` カラムが NULL のときの `o.getStatus() == 1` | 行は返されない（SQL の意味） | `status` カラムが NULL の行は結果に含まれません。 |
 | `o.getDescription() == null` | `e0.description is null` | null チェックを直接書いたので、lambdaQL はそれを使います。 |
 
@@ -200,7 +200,7 @@ lambdaQL は Java や Kotlin の実行ルールではなく、ドキュメント
 |---|---|---|
 | `it.id == id`（`id: Long?`、nullable な変数） | 値の等価比較: `e0.id = :p1` | Kotlin の `==` はもともと「同じ値」を意味します。キャプチャした値の `null` は NULL としてバインドされ、どの行にも一致しません（`WARN` レベルの `LQL-4045`）。 |
 | `it.description == it.custName`、`it.description != text` | `e0.description = e0.custName`、`e0.description <> :p1`（SQL の意味） | エンティティの値どうしを比較したり、値と `!=` で比較したりすると、値が NULL の行は一致しません。このような行を残すには `it.description == null \|\| ...` と書いてください。 |
-| `it.customer?.name` または `it.customer!!.name` | 結合した顧客の `name` カラム | 顧客テーブルを内部結合の `join` または `left join` で結合します。詳しいルールは [3.10 関連のパス](kotlin/03-where.md#310-association-paths) を参照してください。 |
+| `it.customer?.name` または `it.customer!!.name` | 結合した顧客の `name` カラム | 顧客テーブルを内部結合の `join` または `left join` で結合します。詳しいルールは [3.13 関連のパス](kotlin/03-where.md#313-association-paths) を参照してください。 |
 | `price` カラムが NULL のときの `it.price!! > 100.0` | 行は返されない（SQL の意味） | `price` カラムが NULL の行は結果に含まれません。 |
 | `it.description == null` | `e0.description is null` | null チェックを直接書いたので、lambdaQL はそれを使います。 |
 
@@ -209,7 +209,7 @@ lambdaQL は Java や Kotlin の実行ルールではなく、ドキュメント
 たとえば `where(o -> !text.equals(o.getDescription()))`（Kotlin では `where { it.description != text }`）は HQL `e0.description <> :p1` になります。
 `description` カラムが NULL の注文はこの条件に合わないので結果に含まれません。Java や Kotlin のリストでは NULL は `text` と異なるので含まれる点が違います。
 NULL の注文も取得するには、`o.getDescription() == null || !text.equals(o.getDescription())` のように null チェックを直接書いてください。
-詳しいルールは 3.6 NULL のルール（[Java](java/03-where.md#36-null-rules) | [Kotlin](kotlin/03-where.md#36-null-rules)）を参照してください。
+詳しいルールは 3.6 NULL のルール（[Java](java/03-where.md#312-null-rules) | [Kotlin](kotlin/03-where.md#312-null-rules)）を参照してください。
 
 ### SARGable な SQL
 

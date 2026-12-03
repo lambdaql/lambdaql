@@ -408,7 +408,7 @@ lambdaQL は **SLF4J API** でログを出します。
 
 | コード | 発生する条件 |
 |---|---|
-| `LQL-4045` | `=`・`<>`（`==`、`!=`、`equals`、`Objects.equals`）でキャプチャした値が `null` のため、合う行がないとき（SQL の意味）。実行するときにだけ分かる。`WARN` レベルで出る。大小比較のように同じ基本型へのアンボクシング（`min.doubleValue()`）を経た場合は `DEBUG` レベル。NULL を探すには `x == null`（3.6 を参照: [Java](java/03-where.md#36-null-rules) \| [Kotlin](kotlin/03-where.md#36-null-rules)） |
+| `LQL-4045` | `=`・`<>`（`==`、`!=`、`equals`、`Objects.equals`）でキャプチャした値が `null` のため、合う行がないとき（SQL の意味）。実行するときにだけ分かる。`WARN` レベルで出る。大小比較のように同じ基本型へのアンボクシング（`min.doubleValue()`）を経た場合は `DEBUG` レベル。NULL を探すには `x == null`（3.6 を参照: [Java](java/03-where.md#312-null-rules) \| [Kotlin](kotlin/03-where.md#312-null-rules)） |
 | `LQL-5001` | 条件で DB 関数がカラムを包んでいるとき（`OrderFns.discount(o.getPrice()) > 10`、カラムに適用した Boolean の関数、`IN` や `IS NULL` の中の関数、`String` のメソッドから来た `lower(e0.description)` のような標準関数）。通常のインデックスを使えない。`where` のラムダ式ごとに 1 回、`WARN` レベルで出る。Oracle や PostgreSQL で同じ式の関数ベース（式）インデックスがあれば出ない（[8.9](java/08-procedures-functions.md#89-warning-functions-on-columns-and-indexes-sargable) を参照） |
 | `LQL-5002` | サブクエリに `orderBy` があって `limit` がないため、lambdaQL がソートを取り除くとき（ソートは結果に影響しない） |
 | `LQL-5003` | 外部のソート（Spring の `Sort`、`SortSpec.ofPath`）がソートのルールにない名前を使い、モードが `SortMode.INFO`（デフォルト、`INFO` レベルで出る）か `SortMode.WARN`（`WARN` レベルで出る）のとき。ソートは実行される。エンティティと名前ごとに 1 回出る（[4.10 ソートポリシー](java/04-order-paging.md#sort-policy) を参照） |
@@ -417,7 +417,7 @@ lambdaQL は **SLF4J API** でログを出します。
 | `LQL-5006` | Oracle のオーバーロードの取得（`all_arguments`）だけが失敗したとき。オーバーロードの確認なしで呼び出す。`INFO` レベルで出る |
 | `LQL-5007` | 値の側の DB 関数が MariaDB・MySQL で `NOT DETERMINISTIC`、PostgreSQL で `VOLATILE` のとき、その値をカラムと比較すると（`o.getPrice() > OrderFns.nondet(base)`）。関数を行ごとに計算するため、比較するカラムのインデックスが使われない（3 つのデータベースの実行計画で確認）。`WARN` レベルで出る |
 | `LQL-5008` | SARGable の確認のためのインデックス・関数のメタデータを読めないとき（たとえば権限がない）。`INFO` レベルで出る。`LQL-5001` はそのまま出し、`LQL-5007` は確認しない |
-| `LQL-5009` | 条件がエンティティの値を SQL の意味で比較するため、Java・Kotlin なら合う NULL の行が外れることがあるとき: エンティティの値どうしの `==`/`equals`、値との `!=`、NULL になりうる `Boolean` の `!`、サブクエリの `NOT IN`。条件の文ごとに 1 回、`DEBUG` レベルで出る（3.6.3 を参照: [Java](java/03-where.md#363-write-your-null-checks-yourself) \| [Kotlin](kotlin/03-where.md#363-write-your-null-checks-yourself)） |
+| `LQL-5009` | 条件がエンティティの値を SQL の意味で比較するため、Java・Kotlin なら合う NULL の行が外れることがあるとき: エンティティの値どうしの `==`/`equals`、値との `!=`、NULL になりうる `Boolean` の `!`、サブクエリの `NOT IN`。条件の文ごとに 1 回、`DEBUG` レベルで出る（3.6.3 を参照: [Java](java/03-where.md#3123-write-your-null-checks-yourself) \| [Kotlin](kotlin/03-where.md#3123-write-your-null-checks-yourself)） |
 | `LQL-5010` | `@Lob` カラムを `order by`、`distinct`、`group by` に使うとき。H2 と MariaDB は実行するが、Oracle は拒否する（ORA-22848、ORA-22849）。`=` の比較は 3 つのデータベースすべてで動く。lambdaQL はクエリを変えない。カラムと使用箇所ごとに 1 回、`DEBUG` レベルで出る（[4.5](java/04-order-paging.md#45-what-a-sort-key-can-be) を参照） |
 | `LQL-5011` | `@Enumerated(EnumType.STRING)` の enum カラムでソートするとき。データベースは名前順、Java・Kotlin は宣言順でソートするので、順序が異なることがある。lambdaQL はクエリを変えない。カラムごとに 1 回、`DEBUG` レベルで出る。`ORDINAL` では出ない（[4.5](java/04-order-paging.md#45-what-a-sort-key-can-be) を参照） |
 | `LQL-5012` | カラム 1 つと値だけの演算（`+ - * /`）が条件のカラム側にあるとき（`o.getCnt() * 2 > n`）。値の側に移せる。`WARN` レベルで出る。`SargableMode.STRICT` ではエラー `LQL-3066`（[8.9](java/08-procedures-functions.md#89-warning-functions-on-columns-and-indexes-sargable) を参照） |

@@ -184,9 +184,16 @@ Example code: [`KotlinQueryTest.kt`](https://github.com/lambdaql/lambdaql/blob/m
 | `value(o.cnt, o.cnt + 1)` | Supported (`set e0.cnt = e0.cnt + 1`) |
 | `it.cnt++`, `it.cnt--` | Rejected (`LQL-2003`). Use `+= 1` |
 | `it.apply { }`, `with(it) { }`, `it.also { }` | Rejected (`LQL-2003`). Assign directly |
-| `if` / `when` that picks a value, toggle `!it.isActive` | `case when` ([3.5.1](03-where.md#351-values-chosen-by-a-condition)) |
+| `if` / `when` that picks a value, toggle `!it.isActive` | `case when` ([3.11](03-where.md#311-values-chosen-by-a-condition)) |
 | `if (c) it.price = x` that picks whether to assign | Rejected (`LQL-2009`). Write the condition in `where`, or call `set()` more than once |
 | A local `val` in the lambda | Rejected (`LQL-2003`). It can hide the problem of reading an assigned column again |
+
+<!-- region: KotlinCaseWhenTest.kt#case-set -->
+```kotlin
+// 10 % off the orders above 100
+val u = qb.update(Order::class.java).set { it.price = if (it.price > 100.0) it.price * 0.9 else it.price }.all()
+assertEquals("update Order e0 set e0.price = case when e0.price > 100.0 then (e0.price * 0.9) else e0.price end", u.toHql().hql())
+```
 
 <!-- region: KotlinCaseWhenTest.kt#set-toggle -->
 ```kotlin
@@ -202,7 +209,7 @@ val e = assertThrows(LambdaQLException::class.java) {
 assertEquals("LQL-2009", e.code())
 ```
 
-Example code: [`KotlinCaseWhenTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinCaseWhenTest.kt) (`set-toggle`).
+Example code: [`KotlinCaseWhenTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinCaseWhenTest.kt) (`case-set`, `set-toggle`).
 
 More about Kotlin: [9. Kotlin notes](09-kotlin-notes.md).
 

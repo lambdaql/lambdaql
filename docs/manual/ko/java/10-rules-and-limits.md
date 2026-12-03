@@ -156,7 +156,7 @@ persistence unit마다 `SargablePolicy.register(emf, SargableMode.STRICT)`로 �
 | `!Boolean.TRUE.equals(o.getActive())` | `e0.active <> :p1` | NULL: 선택되지 않음(SQL 의미) |
 | `!o.getActive()`(nullable `Boolean`) | `e0.active = false` | NULL: 선택되지 않음(NULL은 false가 아님) |
 | `x == null`, `x != null` | `is null`, `is not null` | 2값 |
-| `o.getCnt() >= 2.5`(정수 컬럼, 소수 값) | 적은 값 그대로 비교: 상수는 리터럴(`e0.cnt >= 2.5`), 캡처 값과 IN 목록도 소수 리터럴(`e0.cnt >= 2.5BD`, `in (2.5BD, 3.0BD)`) | 인덱스 범위 스캔 유지(MariaDB에서 실측). 이전처럼 값을 잘라 잘못된 행을 반환하지 않음 |
+| `o.getCnt() >= 2.5`(정수 컬럼, 소수 값) | 상수는 리터럴(`e0.cnt >= 2.5`). 캡처 값은 결과가 바뀌지 않는 쪽으로 올리거나 내린 정수를 바인딩(`e0.cnt >= :p1`, 값 3). `=`는 `1=0`, `<>`는 `is not null`, IN 목록의 소수 요소는 뺌 | 데이터베이스가 그 값과 비교한 결과와 같은 행. 값이 바뀌어도 SQL 문장은 같음 |
 | 값 객체(`@Embedded`) 전체: `o.getAddress().equals(addr)`, `Objects.equals(o.getAddress(), addr)`, `!o.getAddress().equals(addr)` | 컬럼마다 펼침: `e0.address.city = :p1 and e0.address.zip = :p2`, 부정은 `<> ... or ...`. `== null`은 모든 컬럼 `is null`(and), `!= null`은 `is not null`(or) | 컬럼마다 SQL 의미: NULL 컬럼은 `=`에도 `<>`에도 불일치. 캡처한 객체가 `null`이면 일치하는 행 없음(`WARN` 수준 `LQL-4045`) |
 | NULL이 될 수 없는 컬럼(id, 기본형, `nullable = false`, 경로에 연관 단계 없음)의 `o.getId() == null` | `1=0`. 비교와 함께 쓰면 검사를 제거: `o.getId() != null && o.getId() == id`는 `e0.id = :p1` | 컬럼에 NULL이 없음. 연관을 거치는 경로(`o.getCustomer().getId()`)는 검사 유지 |
 | `!`, `&&`, `\|\|` | `NOT`, `AND`, `OR` | SQL 3값 논리 |
@@ -208,8 +208,8 @@ persistence unit마다 `SargablePolicy.register(emf, SargableMode.STRICT)`로 �
 그 밖의 규칙:
 
 - `x.compareTo(y) > 0`, `isBefore`, `isAfter`, `isEqual`은 `x > y` 등이 됩니다.
-- 엔티티 값에 대한 `String` 메서드는 HQL 표준 함수가 됩니다: `toLowerCase()`는 `lower(x)`, `substring(a, b)`는 `substring(x, a + 1, b - a)`, `+`는 `concat(...)`([3.8.1](03-where.md#381-string-functions)).
-- 람다 표현식에 직접 쓴 상수(컴파일 시점 `static final` 상수 포함)는 리터럴입니다: `o.getPrice() > 100`은 `e0.price > 100.0`, `"O'Brien"`은 `'O''Brien'`. 캡처 값과 계산한 값(`new BigDecimal("1.5")`)은 바인드 파라미터입니다. 예외: 정수 컬럼과 비교하는 소수 캡처 값은 소수 리터럴(`2.5BD`).
+- 엔티티 값에 대한 `String` 메서드는 HQL 표준 함수가 됩니다: `toLowerCase()`는 `lower(x)`, `substring(a, b)`는 `substring(x, a + 1, b - a)`, `+`는 `concat(...)`([3.7.1](03-where.md#371-string-functions)).
+- 람다 표현식에 직접 쓴 상수(컴파일 시점 `static final` 상수 포함)는 리터럴입니다: `o.getPrice() > 100`은 `e0.price > 100.0`, `"O'Brien"`은 `'O''Brien'`. 캡처 값과 계산한 값(`new BigDecimal("1.5")`)은 바인드 파라미터입니다. 정수 컬럼과 비교하는 소수 캡처 값은 결과가 바뀌지 않는 쪽으로 올리거나 내린 정수로 바인딩합니다.
 - javac는 가끔 `!`의 위치를 옮깁니다(드 모르간, 이중 부정). 그래도 결과는 바뀌지 않습니다.
   lambdaQL은 각 조건을 정확히 한 번씩 유지하며 논리를 "단순화"하지 않습니다.
 - Java에서 항상 참인 조건(`x > 5 || !(x > 5)`)을 작성해도 단순화하지 않습니다.
@@ -235,7 +235,7 @@ persistence unit마다 `SargablePolicy.register(emf, SargableMode.STRICT)`로 �
 | G6 | `NaN`: H2는 NaN을 가장 큰 값으로 정렬하고 `NaN = NaN`이 true, MariaDB는 저장할 수 없음, Oracle은 `BINARY_DOUBLE`에만 저장 가능 | 캡처한 NaN이나 Infinity는 오류. 저장된 NaN은 DB를 따름 |
 | G7 | `float` 컬럼과 `double` 값의 비교: DB마다 결과가 다름 | float/double에 대해 **Java와 비트 단위까지 같은 결과를 약속하지 않음**. lambdaQL은 `CAST`를 추가하지 않음. 컬럼 매핑을 직접 선택하십시오(예: Oracle `binary_float` / `binary_double`) |
 | G9 | `x > 5 \|\| !(x > 5)`는 NULL 행을 빼냄 | 단순화하지 않고 작성한 그대로 렌더링 |
-| G10 | SQL은 평가 순서를 약속하지 않음: `qty != 0 && total / qty > 2`도 0으로 나눌 수 있음 | 작성한 그대로 렌더링. 가드에 기대지 말고 나눗셈 없이 비교하십시오([3.12](03-where.md#312-errors-that-depend-on-order-of-evaluation)) |
+| G10 | SQL은 평가 순서를 약속하지 않음: `qty != 0 && total / qty > 2`도 0으로 나눌 수 있음 | 작성한 그대로 렌더링. 가드에 기대지 말고 나눗셈 없이 비교하십시오([3.14](03-where.md#314-errors-that-depend-on-order-of-evaluation)) |
 | G11 | 문자열: MariaDB `_ci`는 대소문자와 끝의 공백을 무시, Oracle은 `''`를 NULL로 저장, Oracle `NLS_SORT`는 JVM 로캘을 따름 | 문서화함: 문자열 비교와 정렬은 DB를 따름. Oracle에서는 `NLS_SORT=BINARY`를 설정하십시오(세션 초기화나 `-Duser.language=en`). Oracle에서 `"".equals(x)`와 `isEmpty()`는 다르게 동작 |
 | G12 | 객체에 대한 Java `==`는 동일성(128 이상의 `Long`, `new String`은 false) | lambdaQL은 `==`를 값 동등성으로 정의 |
 | G13 | 0/1 이외의 값을 담은 레거시 boolean 컬럼(MariaDB `TINYINT(1)`, Oracle `NUMBER(1)`)은 다르게 읽힘 | Hibernate가 만든 DDL(`bit(1)`, Oracle 23 `boolean`)은 괜찮음. 레거시 스키마는 주의하십시오 |
@@ -351,7 +351,7 @@ lambdaQL은 이 목록의 형태에 대해 대부분 명확한 오류를 던집�
 
 | 지원하지 않음 | 대신 작성할 것 |
 |---|---|
-| boolean 삼항 연산자 `c ? x : y` | `&&` / `\|\|`. 값을 고르는 삼항 연산자는 지원: 캡처 값과 상수만 쓰면 바인드 파라미터, 엔티티 값을 쓰면 `case when`([3.5.1](03-where.md#351-values-chosen-by-a-condition)) |
+| boolean 삼항 연산자 `c ? x : y` | `&&` / `\|\|`. 값을 고르는 삼항 연산자는 지원: 캡처 값과 상수만 쓰면 바인드 파라미터, 엔티티 값을 쓰면 `case when`([3.11](03-where.md#311-values-chosen-by-a-condition)) |
 | (지원: `c ? x : false`, `c ? true : x`, `c ? false : true`) | 각각 `AND`, `OR`, `NOT`을 뜻함 |
 | 단락 평가를 하지 않는 `&`, `\|`, `^` | `&&`, `\|\|` |
 | 엔티티 `==` 엔티티(`o.getCustomer() == c`) | `o.getCustomer().getId() == c.getId()`(`LQL-3011`) |
@@ -369,7 +369,7 @@ lambdaQL은 이 목록의 형태에 대해 대부분 명확한 오류를 던집�
 
 | 지원하지 않음 | 대신 작성할 것 |
 |---|---|
-| 같은 의미의 SQL 함수가 없는 Java `String` 메서드(`strip`, `matches`, `charAt` 등, `LQL-3008`). 지원하는 메서드는 [3.8.1](03-where.md#381-string-functions) | – |
+| 같은 의미의 SQL 함수가 없는 Java `String` 메서드(`strip`, `matches`, `charAt` 등, `LQL-3008`). 지원하는 메서드는 [3.7.1](03-where.md#371-string-functions) | – |
 | 날짜 함수(`YEAR(col) == 2024`) | 범위: `o.getUpdateAt() >= from && o.getUpdateAt() < to` |
 | 제네릭 반환 타입(`<X> X nvl(X, X)`), 엔티티, 컬렉션, `void`를 반환하는 `@SqlFunction` | 다음 중 하나: `Double`, `Integer`, `Long`, `BigDecimal`, `String`, `LocalDate`, `LocalDateTime`, `Boolean` |
 | Hibernate 내장 함수(`COALESCE`, `ROUND`, `SYSDATE`, ...)와 이름이 같은 `@SqlFunction` | 접두사나 스키마 이름(`PUBLIC.SQ_FN`) 사용 |

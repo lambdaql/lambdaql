@@ -162,7 +162,7 @@ MariaDB には `NULLS` 構文がないので、デフォルトでない位置は
 | 拡大変換: `o.status.toLong()` | はい | 変換は HQL に現れない |
 | boolean でない値のエルビス: `o.description ?: ""` | はい | `coalesce(e0.description, '') asc nulls first` |
 | エンティティを使わない値: `asc(1)`、キャプチャした値 | **拒否される** | [4.6](#46-rules-for-the-lambda-body) を参照 |
-| キーの値の中の `if`: `asc(if (o.isActive) 0 else 1)` | はい | `case when`（[3.5.1](03-where.md#351-values-chosen-by-a-condition)） |
+| キーの値の中の `if`: `asc(if (o.isActive) 0 else 1)` | はい | `case when`（[3.11](03-where.md#311-values-chosen-by-a-condition)） |
 | ソート関数を選ぶ `if` | **拒否される**（`LQL-2023`） | [4.6](#46-rules-for-the-lambda-body) を参照 |
 
 <!-- region: ManualKotlinSortTest.kt#sort-keys -->
@@ -174,6 +174,16 @@ assertEquals("select e0 from Order e0 order by e0.status asc",
     qb.from(Order::class.java).orderBy { o -> asc(o.status.toLong()) }.toHql().hql())
 val elvis = qb.from(Order::class.java).orderBy { o -> asc(o.description ?: "").asc(o.id) }
 assertEquals("select e0 from Order e0 order by coalesce(e0.description, '') asc nulls first, e0.id asc", elvis.toHql().hql())
+```
+
+キーの値の中の `if` は `case when` になります。
+
+<!-- region: KotlinCaseWhenTest.kt#case-sort -->
+```kotlin
+// active orders first, then by price
+val q = qb.from(Order::class.java).orderBy { o -> asc(if (o.isActive) 0 else 1).asc(o.price) }.limit(10)
+assertEquals("select e0 from Order e0 order by case when e0.active = true then 0 else 1 end asc, e0.price asc, e0.id asc",
+    q.toHql().hql())
 ```
 
 **関連のパスは `left join` を使います。** HQL では、単純なパス `order by o.customer.name` は 3 つのデータベースすべてで inner join になります。顧客のない注文は消えます。
@@ -247,9 +257,9 @@ assertEquals("select e0 from Order e0 order by e0.kind asc nulls first", q.toHql
 ```
 
 別名は `where` と共有します。`where` が同じパスをすでに結合していれば、ソートはその結合を使います。
-`where` がこのパスを inner join で使ったなら、顧客のない注文はすでに除かれています。`where` が `left join` で使ったパスなら、ソートもその `left join` を使います（[3.10](03-where.md#310-association-paths) を参照）。
+`where` がこのパスを inner join で使ったなら、顧客のない注文はすでに除かれています。`where` が `left join` で使ったパスなら、ソートもその `left join` を使います（[3.13](03-where.md#313-association-paths) を参照）。
 
-コード例: [`ManualKotlinSortTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinSortTest.kt)（`sort-keys`、`sort-path`、`required-association`、`lob`、`enum-string-sort`）。
+コード例: [`ManualKotlinSortTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinSortTest.kt)（`sort-keys`、`sort-path`、`required-association`、`lob`、`enum-string-sort`）、[`KotlinCaseWhenTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinCaseWhenTest.kt)（`case-sort`）。
 
 <a id="46-rules-for-the-lambda-body"></a>
 ## 4.6 ラムダ式の本体のルール

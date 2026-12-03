@@ -417,7 +417,7 @@ assertEquals("select e0 from Order e0 order by e0.kind asc nulls first",
 ```
 
 The alias is shared with `where`. If `where` has already joined the same path, the sort uses that join.
-The condition below is true only for orders that have a customer, so this join is an inner join, and orders without a customer are already left out (see [3.10](03-where.md#310-association-paths)).
+The condition below is true only for orders that have a customer, so this join is an inner join, and orders without a customer are already left out (see [3.13](03-where.md#313-association-paths)).
 
 <!-- region: SortQueryTest.java#sort-path-where -->
 ```java
@@ -474,11 +474,19 @@ assertEquals("LQL-3031", constant.code());
 
 lambdaQL checks this when `orderBy` is called and throws a `LambdaQLException` (for example, `LQL-2023` for a sort function chosen by a condition, and `LQL-3031` for a key that does not use the entity).
 Every key must use the entity. A key made only of constants or captured values is rejected.
-A ternary operator inside a key value (`asc(o.isActive() ? 0 : 1)`) becomes `case when` (see [3.5.1](03-where.md#351-values-chosen-by-a-condition)).
+A ternary operator inside a key value (`asc(o.isActive() ? 0 : 1)`) becomes `case when` (see [3.11](03-where.md#311-values-chosen-by-a-condition)).
+
+<!-- region: CaseWhenTest.java#case-sort -->
+```java
+// active orders first, then by price
+OrderedSelectQuery<Order> q = qb.from(Order.class).orderBy(o -> asc(o.isActive() ? 0 : 1).asc(o.getPrice())).limit(10);
+assertEquals("select e0 from Order e0 order by case when e0.active = true then 0 else 1 end asc, e0.price asc, e0.id asc",
+        q.toHql().hql());
+```
 
 If you need to change the direction at run time, pass it as a variable: `sort(key, dir)`. If you need to change the key itself, build the query separately in two branches of normal Java code.
 
-Example code: [`ManualJavaSortTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/ManualJavaSortTest.java) (`sort-body`).
+Example code: [`ManualJavaSortTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/ManualJavaSortTest.java) (`sort-body`), [`CaseWhenTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/CaseWhenTest.java) (`case-sort`).
 
 <a id="47-order-of-calls"></a>
 ## 4.7 Order of calls

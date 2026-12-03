@@ -156,7 +156,7 @@ Example code: [`ManualJavaRulesTest.java`](https://github.com/lambdaql/lambdaql/
 | `!Boolean.TRUE.equals(o.getActive())` | `e0.active <> :p1` | NULL: not selected (SQL meaning) |
 | `!o.getActive()` (nullable `Boolean`) | `e0.active = false` | NULL: not selected (NULL is not false) |
 | `x == null`, `x != null` | `is null`, `is not null` | Two-valued |
-| `o.getCnt() >= 2.5` (integer column, decimal value) | Compared as written: constants are literals (`e0.cnt >= 2.5`), and captured values and IN lists are also decimal literals (`e0.cnt >= 2.5BD`, `in (2.5BD, 3.0BD)`) | Keeps the index range scan (measured on MariaDB). The value is no longer cut, which returned wrong rows before |
+| `o.getCnt() >= 2.5` (integer column, decimal value) | Constants are literals (`e0.cnt >= 2.5`). A captured value is bound as a whole number rounded in the direction that keeps the result (`e0.cnt >= :p1`, value 3). `=` is `1=0`, `<>` is `is not null`, decimal elements of an IN list are left out | The same rows as the database gives for the value. The SQL text stays the same when the value changes |
 | A whole value object (`@Embedded`): `o.getAddress().equals(addr)`, `Objects.equals(o.getAddress(), addr)`, `!o.getAddress().equals(addr)` | Expanded per column: `e0.address.city = :p1 and e0.address.zip = :p2`, and the negation is `<> ... or ...`. `== null` is `is null` on all columns (and), `!= null` is `is not null` (or) | SQL meaning per column: a NULL column matches neither `=` nor `<>`. If the captured object is `null`, no row matches (`LQL-4045` at `WARN` level) |
 | `o.getId() == null` on a column that cannot be NULL (id, primitive, `nullable = false`, no association step in the path) | `1=0`. Used with a comparison, the check is removed: `o.getId() != null && o.getId() == id` is `e0.id = :p1` | The column has no NULL. A path through an association (`o.getCustomer().getId()`) keeps the check |
 | `!`, `&&`, `\|\|` | `NOT`, `AND`, `OR` | SQL three-valued logic |
@@ -208,8 +208,8 @@ A short form of the rule table in the design (section 3.6).
 Other rules:
 
 - `x.compareTo(y) > 0`, `isBefore`, `isAfter` and `isEqual` become `x > y` and so on.
-- `String` methods on entity values become HQL standard functions: `toLowerCase()` becomes `lower(x)`, `substring(a, b)` becomes `substring(x, a + 1, b - a)`, and `+` becomes `concat(...)` ([3.8.1](03-where.md#381-string-functions)).
-- Constants written directly in the lambda expression (including compile-time `static final` constants) are literals: `o.getPrice() > 100` is `e0.price > 100.0`, and `"O'Brien"` is `'O''Brien'`. Captured values and computed values (`new BigDecimal("1.5")`) are bind parameters. Exception: a decimal captured value compared with an integer column is a decimal literal (`2.5BD`).
+- `String` methods on entity values become HQL standard functions: `toLowerCase()` becomes `lower(x)`, `substring(a, b)` becomes `substring(x, a + 1, b - a)`, and `+` becomes `concat(...)` ([3.7.1](03-where.md#371-string-functions)).
+- Constants written directly in the lambda expression (including compile-time `static final` constants) are literals: `o.getPrice() > 100` is `e0.price > 100.0`, and `"O'Brien"` is `'O''Brien'`. Captured values and computed values (`new BigDecimal("1.5")`) are bind parameters. A decimal captured value compared with an integer column is bound as a whole number rounded in the direction that keeps the result.
 - javac sometimes moves `!` (De Morgan, double negation). The result does not change.
   lambdaQL keeps each condition exactly once and does not "simplify" the logic.
 - Even if you write a condition that is always true in Java (`x > 5 || !(x > 5)`), it is not simplified.
@@ -235,7 +235,7 @@ The "G" numbers are IDs from the design (section 2.7).
 | G6 | `NaN`: H2 sorts NaN as the largest value and `NaN = NaN` is true, MariaDB cannot store it, Oracle can store it only in `BINARY_DOUBLE` | A captured NaN or Infinity is an error. A stored NaN follows the database |
 | G7 | Comparing a `float` column with a `double` value: the result differs by database | For float/double, **results the same as Java down to the bit are not promised**. lambdaQL does not add `CAST`. Choose the column mapping yourself (for example, Oracle `binary_float` / `binary_double`) |
 | G9 | `x > 5 \|\| !(x > 5)` leaves out NULL rows | Rendered as written, without simplification |
-| G10 | SQL does not promise an evaluation order: even `qty != 0 && total / qty > 2` can divide by zero | Rendered as written. Do not rely on the guard; compare without division ([3.12](03-where.md#312-errors-that-depend-on-order-of-evaluation)) |
+| G10 | SQL does not promise an evaluation order: even `qty != 0 && total / qty > 2` can divide by zero | Rendered as written. Do not rely on the guard; compare without division ([3.14](03-where.md#314-errors-that-depend-on-order-of-evaluation)) |
 | G11 | Strings: MariaDB `_ci` ignores case and trailing spaces, Oracle stores `''` as NULL, Oracle `NLS_SORT` follows the JVM locale | Documented: string comparison and sorting follow the database. On Oracle, set `NLS_SORT=BINARY` (session initialization or `-Duser.language=en`). On Oracle, `"".equals(x)` and `isEmpty()` behave differently |
 | G12 | Java `==` on objects is identity (false for `Long` 128 or more, and `new String`) | lambdaQL defines `==` as value equality |
 | G13 | Legacy boolean columns with values other than 0/1 (MariaDB `TINYINT(1)`, Oracle `NUMBER(1)`) are read differently | DDL built by Hibernate (`bit(1)`, Oracle 23 `boolean`) is fine. Take care with legacy schemas |
@@ -351,7 +351,7 @@ For most forms in this list, lambdaQL throws a clear error.
 
 | Not supported | Write this instead |
 |---|---|
-| Boolean ternary operator `c ? x : y` | `&&` / `\|\|`. A ternary operator that chooses a value is supported: a bind parameter with only captured values and constants, and `case when` with entity values ([3.5.1](03-where.md#351-values-chosen-by-a-condition)) |
+| Boolean ternary operator `c ? x : y` | `&&` / `\|\|`. A ternary operator that chooses a value is supported: a bind parameter with only captured values and constants, and `case when` with entity values ([3.11](03-where.md#311-values-chosen-by-a-condition)) |
 | (Supported: `c ? x : false`, `c ? true : x`, `c ? false : true`) | They mean `AND`, `OR` and `NOT` |
 | `&`, `\|`, `^`, which do not short-circuit | `&&`, `\|\|` |
 | Entity `==` entity (`o.getCustomer() == c`) | `o.getCustomer().getId() == c.getId()` (`LQL-3011`) |
@@ -369,7 +369,7 @@ For most forms in this list, lambdaQL throws a clear error.
 
 | Not supported | Write this instead |
 |---|---|
-| Java `String` methods that have no SQL function of the same meaning (`strip`, `matches`, `charAt` and others, `LQL-3008`). For the supported methods, see [3.8.1](03-where.md#381-string-functions) | – |
+| Java `String` methods that have no SQL function of the same meaning (`strip`, `matches`, `charAt` and others, `LQL-3008`). For the supported methods, see [3.7.1](03-where.md#371-string-functions) | – |
 | Date functions (`YEAR(col) == 2024`) | A range: `o.getUpdateAt() >= from && o.getUpdateAt() < to` |
 | `@SqlFunction` that returns a generic type (`<X> X nvl(X, X)`), an entity, a collection or `void` | One of: `Double`, `Integer`, `Long`, `BigDecimal`, `String`, `LocalDate`, `LocalDateTime`, `Boolean` |
 | `@SqlFunction` with the same name as a Hibernate built-in function (`COALESCE`, `ROUND`, `SYSDATE`, ...) | Use a prefix or a schema name (`PUBLIC.SQ_FN`) |

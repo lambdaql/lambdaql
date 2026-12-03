@@ -184,9 +184,16 @@ assertEquals("update Order e0 set e0.price = (select sum(s1.price) from Item s1 
 | `value(o.cnt, o.cnt + 1)` | 支持（`set e0.cnt = e0.cnt + 1`） |
 | `it.cnt++`、`it.cnt--` | 拒绝（`LQL-2003`）。请使用 `+= 1` |
 | `it.apply { }`、`with(it) { }`、`it.also { }` | 拒绝（`LQL-2003`）。请直接赋值 |
-| 选择值的 `if` / `when`、切换 `!it.isActive` | `case when`（[3.5.1](03-where.md#351-values-chosen-by-a-condition)） |
+| 选择值的 `if` / `when`、切换 `!it.isActive` | `case when`（[3.11](03-where.md#311-values-chosen-by-a-condition)） |
 | 选择是否赋值的 `if (c) it.price = x` | 拒绝（`LQL-2009`）。请把条件写在 `where` 中，或多次调用 `set()` |
 | Lambda 表达式中的局部 `val` | 拒绝（`LQL-2003`）。它可能隐藏再次读取已赋值列的问题 |
+
+<!-- region: KotlinCaseWhenTest.kt#case-set -->
+```kotlin
+// 10 % off the orders above 100
+val u = qb.update(Order::class.java).set { it.price = if (it.price > 100.0) it.price * 0.9 else it.price }.all()
+assertEquals("update Order e0 set e0.price = case when e0.price > 100.0 then (e0.price * 0.9) else e0.price end", u.toHql().hql())
+```
 
 <!-- region: KotlinCaseWhenTest.kt#set-toggle -->
 ```kotlin
@@ -202,7 +209,7 @@ val e = assertThrows(LambdaQLException::class.java) {
 assertEquals("LQL-2009", e.code())
 ```
 
-示例代码：[`KotlinCaseWhenTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinCaseWhenTest.kt)（`set-toggle`）。
+示例代码：[`KotlinCaseWhenTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinCaseWhenTest.kt)（`case-set`、`set-toggle`）。
 
 更多关于 Kotlin 的内容：[9. Kotlin 说明](09-kotlin-notes.md)。
 

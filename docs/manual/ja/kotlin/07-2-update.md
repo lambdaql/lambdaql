@@ -178,7 +178,7 @@ set o1_0.cust_name=(select c1_0.name from customers c1_0 where c1_0.id=o1_0.cust
 選択で inner join になるパスには、DML も顧客の存在チェック（`e0.customer.id is not null`）を加えます。上の `where { it.customer?.name == "Kim" }` は顧客のない注文が条件に一致しえないので inner join で、このチェックが付きます。
 選択で `left join` になるパスには、このチェックを加えません。顧客のない注文ではサブクエリが NULL になるので、`= 'Kim'` のような比較には一致しません。どちらの場合も、更新の対象の行は `qb.from(Order::class.java).where { 同じラムダ式 }` の結果と同じです。
 
-**`?.` と `||`。** `it.status == 1 || it.customer?.name == "Kim"` のように、顧客のない注文が条件を真にできるなら、そのような注文も選択とまったく同じく更新の対象になります（[3.10](03-where.md#310-association-paths) を参照）。
+**`?.` と `||`。** `it.status == 1 || it.customer?.name == "Kim"` のように、顧客のない注文が条件を真にできるなら、そのような注文も選択とまったく同じく更新の対象になります（[3.13](03-where.md#313-association-paths) を参照）。
 
 <!-- region: KotlinQueryTest.kt#update-safe-call -->
 ```kotlin

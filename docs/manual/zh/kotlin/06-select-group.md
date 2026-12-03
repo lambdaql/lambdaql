@@ -127,7 +127,25 @@ val afterPath = assertThrows(LambdaQLException::class.java) {
 assertEquals("LQL-2022", afterPath.code())
 ```
 
-示例代码：[`ManualKotlinSelectTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinSelectTest.kt)（`value`、`value-path`、`value-elvis`）。
+<a id="values-chosen-by-a-condition"></a>
+### 按条件选择的值（`case when`）
+
+用实体值选择值的 `if` 以及没有主体的 `when { }` 会变成 `case when … end`（[3.11](03-where.md#311-values-chosen-by-a-condition)）。
+
+<!-- region: KotlinCaseWhenTest.kt#case-when-select -->
+```kotlin
+val q = qb.from(Order::class.java).select {
+    when {
+        it.price > 200.0 -> "big"
+        it.price > 100.0 -> "medium"
+        else -> "small"
+    }
+}
+assertEquals("select case when e0.price > 200.0 then 'big' when e0.price > 100.0 then 'medium' else 'small' end from Order e0",
+    q.toHql().hql())
+```
+
+示例代码：[`ManualKotlinSelectTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinSelectTest.kt)（`value`、`value-path`、`value-elvis`）、[`KotlinCaseWhenTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinCaseWhenTest.kt)（`case-when-select`）。
 
 ---
 
@@ -334,7 +352,22 @@ assertEquals("LQL-3035", e.code())
 
 错误在调用 `select` 时发生。其他规则检查见 [6.11](#611-rules-j1-to-j8)。
 
-示例代码：[`ManualKotlinSelectTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinSelectTest.kt)（`group-one`、`group-many`、`group-key-error`）。
+<a id="keys-chosen-by-a-condition"></a>
+### 按条件选择的键（`case when`）
+
+按条件选择的值也可以作为分组键。在 `select` 中也写同一个表达式，结果中就会包含每个分组的该值。
+
+<!-- region: KotlinCaseWhenTest.kt#case-group -->
+```kotlin
+// orders per price band: the when is the group key and the selected value
+val q = qb.from(Order::class.java)
+    .groupBy { if (it.price > 100.0) "big" else "small" }
+    .select { if (it.price > 100.0) "big" else "small" }
+assertEquals("select case when e0.price > 100.0 then 'big' else 'small' end from Order e0"
+    + " group by case when e0.price > 100.0 then 'big' else 'small' end", q.toHql().hql())
+```
+
+示例代码：[`ManualKotlinSelectTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinSelectTest.kt)（`group-one`、`group-many`、`group-key-error`）、[`KotlinCaseWhenTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinCaseWhenTest.kt)（`case-group`）。
 
 ---
 
@@ -442,7 +475,7 @@ limit ?,?
 <a id="68-explicit-joins"></a>
 ## 6.8 显式 join
 
-关联路径（`it.customer?.name`）会自动 join 对一关联（见 [3.10](03-where.md#310-association-paths)）。
+关联路径（`it.customer?.name`）会自动 join 对一关联（见 [3.13](03-where.md#313-association-paths)）。
 要用自己指定的条件，或者不带条件地 join 另一个实体，请使用 `join`、`leftJoin` 或 `crossJoin`。
 
 | 函数 | HQL | 行 |
@@ -834,7 +867,7 @@ MariaDB 和 Oracle 执行真正的 `with`。列清单由 Hibernate 自己写出�
 
 | # | 规则 | 状态 |
 |---|---|---|
-| J1 | `select` 的 Lambda 表达式返回**一个值表达式**或**一次构造函数调用**。每个构造函数参数都是一个值表达式（[3. 条件（`where`）](03-where.md) 的规则）。实体本身也可以作为值（[实体选择](#select-entities)）。选择值的 `if` 和 `when` 会成为 `case when`（[3.5.1](03-where.md#351-values-chosen-by-a-condition)）。只在 `select` 中使用的关联路径会变成 `left join` 别名，因此不会丢失行。必需关联（`optional = false`）是内连接（A4）。如果 `where` 使用同一条路径，`select` 会使用 `where` 的 join（R24）。 | 已实现 |
+| J1 | `select` 的 Lambda 表达式返回**一个值表达式**或**一次构造函数调用**。每个构造函数参数都是一个值表达式（[3. 条件（`where`）](03-where.md) 的规则）。实体本身也可以作为值（[实体选择](#select-entities)）。选择值的 `if` 和 `when` 会成为 `case when`（[3.11](03-where.md#311-values-chosen-by-a-condition)）。只在 `select` 中使用的关联路径会变成 `left join` 别名，因此不会丢失行。必需关联（`optional = false`）是内连接（A4）。如果 `where` 使用同一条路径，`select` 会使用 `where` 的 join（R24）。 | 已实现 |
 | J2 | 对于构造函数，lambdaQL 只查询列，并自己调用构造函数。它不会写 `select new`。`Pair`/`Triple` 也以同样方式构建。 | 已实现 |
 | J3 | 有聚合时，`select` 和 `having`（以及 `insert ... select` 的值）中每个非聚合值都必须是 `groupBy` 的键。否则会在分析时报错。 | 已实现。错误是 `TranslationException`（`LQL-3035`，见 [11](../11-errors-and-languages.md)） |
 | J4 | 没有行或所有值都是 NULL 时，`sum`/`avg`/`min`/`max` 返回 NULL，`count` 返回 0。构造函数参数请写成可空类型。NULL 进入非空参数时会抛出 `IllegalStateException`。 | 已实现 |

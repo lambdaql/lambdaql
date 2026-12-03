@@ -166,7 +166,7 @@ lambdaQL이 안쪽 람다 표현식의 캡처 값을 읽는 방법:
 | 안쪽 람다 표현식에서 캡처한 것 | 변환 결과 |
 |---|---|
 | 바깥 엔티티(`o`) | 바깥 별칭에 대한 참조(`e0.id`) |
-| 그 밖의 값(지역 변수, 필드, ...) | [3.11](03-where.md#311-captured-values)과 같은 바인드 파라미터 |
+| 그 밖의 값(지역 변수, 필드, ...) | [3.4.2](03-where.md#342-captured-values)과 같은 바인드 파라미터 |
 
 <!-- region: ManualJavaSubqueryTest.java#correlated -->
 ```java
@@ -180,7 +180,7 @@ assertEquals("select e0 from Order e0"
 assertEquals(Map.of("p1", 10), q.toHql().parameters());
 ```
 
-**상관 조건의 `==`.** `i.getOrder().getId() == o.getId()`는 두 `Long` 객체를 비교합니다. 엔티티 값 두 개는 SQL 의미로 비교하므로([3.6](03-where.md#36-null-rules) 참고) lambdaQL은 단순한 `=`를 씁니다(`!=`는 `<>`).
+**상관 조건의 `==`.** `i.getOrder().getId() == o.getId()`는 두 `Long` 객체를 비교합니다. 엔티티 값 두 개는 SQL 의미로 비교하므로([3.12](03-where.md#312-null-rules) 참고) lambdaQL은 단순한 `=`를 씁니다(`!=`는 `<>`).
 데이터베이스는 인덱스를 사용할 수 있습니다.
 
 예제 코드: [`ManualJavaSubqueryTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/ManualJavaSubqueryTest.java)(`correlated`).

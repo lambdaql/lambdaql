@@ -187,7 +187,7 @@ lambdaQL follows its own documented rules, not the run-time rules of Java or Kot
 |---|---|---|
 | `o.getId() == id` (two `Long` objects) | Value equality: `e0.id = :p1` | In a query, `==` on objects means "the same value", not "the same object". A captured value `null` is bound as NULL and matches no row (`LQL-4045` at `WARN` level). To find NULL, write `o.getId() == null`. |
 | `Objects.equals(o.getDescription(), o.getCustName())`, `!text.equals(o.getDescription())` | `e0.description = e0.custName`, `e0.description <> :p1` (SQL meaning) | When you compare two entity values, or compare a value with `!=`, rows where the value is NULL do not match. Java would return some of these rows. To keep these rows, write `o.getDescription() == null \|\| ...`. |
-| `o.getCustomer().getName()` | The `name` column of the joined customer | The customer table is joined with an inner `join` or a `left join`. For the detailed rules, see [3.10 Association paths](java/03-where.md#310-association-paths). |
+| `o.getCustomer().getName()` | The `name` column of the joined customer | The customer table is joined with an inner `join` or a `left join`. For the detailed rules, see [3.13 Association paths](java/03-where.md#313-association-paths). |
 | `o.getStatus() == 1` when the `status` column is NULL | No row is returned (SQL meaning) | Rows where the `status` column is NULL are not in the result. |
 | `o.getDescription() == null` | `e0.description is null` | You wrote the null check yourself, so lambdaQL uses it. |
 
@@ -201,7 +201,7 @@ lambdaQL follows its own documented rules, not the run-time rules of Java or Kot
 |---|---|---|
 | `it.id == id` (`id: Long?`, a nullable variable) | Value equality: `e0.id = :p1` | In Kotlin, `==` already means "the same value". A captured value `null` is bound as NULL and matches no row (`LQL-4045` at `WARN` level). |
 | `it.description == it.custName`, `it.description != text` | `e0.description = e0.custName`, `e0.description <> :p1` (SQL meaning) | When you compare two entity values, or compare a value with `!=`, rows where the value is NULL do not match. To keep these rows, write `it.description == null \|\| ...`. |
-| `it.customer?.name` or `it.customer!!.name` | The `name` column of the joined customer | The customer table is joined with an inner `join` or a `left join`. For the detailed rules, see [3.10 Association paths](kotlin/03-where.md#310-association-paths). |
+| `it.customer?.name` or `it.customer!!.name` | The `name` column of the joined customer | The customer table is joined with an inner `join` or a `left join`. For the detailed rules, see [3.13 Association paths](kotlin/03-where.md#313-association-paths). |
 | `it.price!! > 100.0` when the `price` column is NULL | No row is returned (SQL meaning) | Rows where the `price` column is NULL are not in the result. |
 | `it.description == null` | `e0.description is null` | You wrote the null check yourself, so lambdaQL uses it. |
 
@@ -210,7 +210,7 @@ Rows where the compared column is NULL do not match a comparison with NULL, so t
 For example, `where(o -> !text.equals(o.getDescription()))` (in Kotlin, `where { it.description != text }`) becomes the HQL `e0.description <> :p1`.   
 Orders whose `description` column is NULL do not match this condition and are not in the result. This is different from a Java or Kotlin list, where NULL is different from `text` and is included.
 To also get the orders with NULL, write the null check yourself, like `o.getDescription() == null || !text.equals(o.getDescription())`.   
-For the detailed rules, see 3.6 NULL rules ([Java](java/03-where.md#36-null-rules) | [Kotlin](kotlin/03-where.md#36-null-rules)).
+For the detailed rules, see 3.6 NULL rules ([Java](java/03-where.md#312-null-rules) | [Kotlin](kotlin/03-where.md#312-null-rules)).
 
 ### SARGable SQL
 

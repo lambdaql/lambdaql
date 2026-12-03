@@ -159,7 +159,7 @@ lambdaQL 会记录 **WARN**（`LQL-5001`）。例外：在 Oracle 上存在相�
 | `it.description == it.custName`（两个实体值） | `e0.description = e0.custName` | 任一侧为 NULL：不返回。NULL 与 NULL 也一样（SQL 语义） |
 | `it.description.equals(text)`（`String?`） | 与 `==` 相同 | 与 `==` 相同 |
 | `x == null`、`x != null` | `is null`、`is not null` | 二值 |
-| `it.cnt >= 2.5`（整数列，小数值） | 按写出的值比较：常量是字面量（`e0.cnt >= 2.5`），捕获值和 IN 列表也是小数字面量（`e0.cnt >= 2.5BD`、`in (2.5BD, 3.0BD)`） | 保持索引范围扫描（在 MariaDB 上实测）。不会像以前那样截断值而返回错误的行 |
+| `it.cnt >= 2.5`（整数列，小数值） | 常量是字面量（`e0.cnt >= 2.5`）。捕获值绑定为朝不改变结果的方向取整后的整数（`e0.cnt >= :p1`，值为 3）。`=` 为 `1=0`，`<>` 为 `is not null`，去掉 IN 列表中的小数元素 | 与数据库对该值比较的结果相同的行。值变化时 SQL 语句不变 |
 | 整个值对象（`@Embedded`）：`it.address == addr`、`it.address != addr` | 按列展开：`e0.address.city = :p1 and e0.address.zip = :p2`，否定为 `<> ... or ...`。`== null` 是所有列 `is null`（and），`!= null` 是 `is not null`（or） | 每列按 SQL 语义：NULL 列对 `=` 和 `<>` 都不匹配。捕获的对象为 `null` 时没有匹配的行（`WARN` 级别 `LQL-4045`） |
 | `it.id == id`（`it.id` 是 `Long?`，`id` 是捕获的 `Long`）、`it.id == null`：不可能为 NULL 的列（id、基本类型、`nullable = false`、路径中没有关联步骤） | 用 `e0.id = :p1` 代替 `not (e0.id is null or e0.id <> :p1)`。`it.id == null` 是 `1=0` | 列中没有 NULL。经过关联的路径（`it.customer?.id`）保留检查 |
 | `!`、`&&`、`\|\|` | `NOT`、`AND`、`OR` | SQL 三值逻辑 |
@@ -225,7 +225,7 @@ Java 专用的规则 R4（实体值上的 `equals`）和 R5（Java 的 null 安�
 其他规则：
 
 - `x.compareTo(y) > 0` 变为 `x > y`。`isBefore`、`isAfter`、`isEqual` 也变为 `<`、`>`、`=`。
-- 直接写在 Lambda 表达式中的常量（包括 `const val`）是字面量：`it.price > 100.0` 是 `e0.price > 100.0`，`"O'Brien"` 是 `'O''Brien'`。捕获值和计算出的值（`BigDecimal("1.5")`）是绑定参数。例外：与整数列比较的小数捕获值是小数字面量（`2.5BD`）。
+- 直接写在 Lambda 表达式中的常量（包括 `const val`）是字面量：`it.price > 100.0` 是 `e0.price > 100.0`，`"O'Brien"` 是 `'O''Brien'`。捕获值和计算出的值（`BigDecimal("1.5")`）是绑定参数。与整数列比较的小数捕获值，绑定为朝不改变结果的方向取整后的整数。
 - 编译器有时会移动 `!` 的位置（德摩根定律、双重否定）。结果不会因此改变。
   lambdaQL 把每个条件恰好保留一次，不会“简化”你写的逻辑。
 - 即使写了在 Kotlin 中恒为真的条件（`x > 5 || !(x > 5)`），也不会简化。
@@ -366,7 +366,7 @@ H2 没有 OUT 参数，因此存储过程功能在 MariaDB 和 Oracle 上确认�
 
 | 不支持 | 替代写法 |
 |---|---|
-| 布尔 `if (c) x else y`、`takeIf`（`LQL-2021`）、带主体的 `when (subject)`（`LQL-2010`） | `&&` / `\|\|`。选择值的 `if`/`when` 受支持：只用捕获值和常量时是绑定参数，用到实体值时是 `case when`（[3.5.1](03-where.md#351-values-chosen-by-a-condition)） |
+| 布尔 `if (c) x else y`、`takeIf`（`LQL-2021`）、带主体的 `when (subject)`（`LQL-2010`） | `&&` / `\|\|`。选择值的 `if`/`when` 受支持：只用捕获值和常量时是绑定参数，用到实体值时是 `case when`（[3.11](03-where.md#311-values-chosen-by-a-condition)） |
 | （受支持：`if (c) x else false`、`if (c) true else x`、`when { a -> true; ...; else -> false }`） | 分别表示 `AND`、`OR` |
 | 布尔中缀函数 `and`、`or`、`xor` | `&&`、`\|\|` |
 | 实体 `==` 实体（`it.customer == c`）（`LQL-3011`） | `it.customer?.id == c.id` |
@@ -385,7 +385,7 @@ H2 没有 OUT 参数，因此存储过程功能在 MariaDB 和 Oracle 上确认�
 
 | 不支持 | 替代写法 |
 |---|---|
-| 没有同等含义 SQL 函数的字符串函数（`padStart`、`split`，`LQL-3008`）。支持的函数见 [3.8.1](03-where.md#381-string-functions) | 直接比较 |
+| 没有同等含义 SQL 函数的字符串函数（`padStart`、`split`，`LQL-3008`）。支持的函数见 [3.7.1](03-where.md#371-string-functions) | 直接比较 |
 | 列上的 `coerceAtLeast`、`toLocalDate` 及其他标准库函数 | 直接比较，或数据库函数（`@SqlFunction`） |
 | 日期函数（`YEAR(col) == 2024`） | 区间：`it.updateAt!! >= from && it.updateAt!! < to` |
 | 泛型返回类型（`fun <X> nvl(a: X, b: X): X`），返回实体、集合或 `Unit` 的 `@SqlFunction` | 以下之一：`Double`、`Integer`（`Int`）、`Long`、`BigDecimal`、`String`、`LocalDate`、`LocalDateTime`、`Boolean` |

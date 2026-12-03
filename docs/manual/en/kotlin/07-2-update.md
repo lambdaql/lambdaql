@@ -178,7 +178,7 @@ If an order has no customer, `custName` becomes NULL.
 For a path that is an inner join in a select, DML also adds a customer check (`e0.customer.id is not null`). `where { it.customer?.name == "Kim" }` above cannot match an order without a customer, so it is an inner join, and this check is added.
 For a path that is a `left join` in a select, this check is not added. For an order without a customer, the subquery is NULL, so it does not match a comparison such as `= 'Kim'`. In both cases, the updated rows are the same as the result of `qb.from(Order::class.java).where { same lambda }`.
 
-**`?.` and `||`.** If an order without a customer can make the condition true, as in `it.status == 1 || it.customer?.name == "Kim"`, such orders are also updated, exactly as in a select (see [3.10](03-where.md#310-association-paths)).
+**`?.` and `||`.** If an order without a customer can make the condition true, as in `it.status == 1 || it.customer?.name == "Kim"`, such orders are also updated, exactly as in a select (see [3.13](03-where.md#313-association-paths)).
 
 <!-- region: KotlinQueryTest.kt#update-safe-call -->
 ```kotlin

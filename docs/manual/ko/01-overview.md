@@ -187,7 +187,7 @@ lambdaQL은 Java나 Kotlin의 실행 규칙이 아니라 문서화된 자체 규
 |---|---|---|
 | `o.getId() == id`(두 `Long` 객체) | 값 동등성: `e0.id = :p1` | 쿼리에서 객체에 대한 `==`는 "같은 객체"가 아니라 "같은 값"을 뜻합니다. 캡처 값 `null`은 NULL로 바인딩되어 어떤 행에도 일치하지 않습니다(`WARN` 수준 `LQL-4045`). NULL을 찾으려면 `o.getId() == null`이라고 쓰십시오. |
 | `Objects.equals(o.getDescription(), o.getCustName())`, `!text.equals(o.getDescription())` | `e0.description = e0.custName`, `e0.description <> :p1`(SQL 의미) | 엔티티 값 두 개를 비교하거나 값과 `!=`로 비교하면, 값이 NULL인 행은 일치하지 않습니다. Java라면 이 중 일부 행을 반환합니다. 이런 행을 유지하려면 `o.getDescription() == null \|\| ...`이라고 쓰십시오. |
-| `o.getCustomer().getName()` | 조인한 고객의 `name` 컬럼 | 고객 테이블을 inner `join` 또는 `left join`으로 조인합니다. 자세한 규칙은 [3.10 연관 경로](java/03-where.md#310-association-paths)를 참고하십시오. |
+| `o.getCustomer().getName()` | 조인한 고객의 `name` 컬럼 | 고객 테이블을 inner `join` 또는 `left join`으로 조인합니다. 자세한 규칙은 [3.13 연관 경로](java/03-where.md#313-association-paths)를 참고하십시오. |
 | `status` 컬럼이 NULL일 때 `o.getStatus() == 1` | 행이 반환되지 않음(SQL 의미) | `status` 컬럼이 NULL인 행은 결과에 없습니다. |
 | `o.getDescription() == null` | `e0.description is null` | null 검사를 직접 작성했으므로 lambdaQL이 이를 사용합니다. |
 
@@ -201,7 +201,7 @@ lambdaQL은 Java나 Kotlin의 실행 규칙이 아니라 문서화된 자체 규
 |---|---|---|
 | `it.id == id`(`id: Long?`, nullable 변수) | 값 동등성: `e0.id = :p1` | Kotlin의 `==`는 원래 "같은 값"을 뜻합니다. 캡처 값 `null`은 NULL로 바인딩되어 어떤 행에도 일치하지 않습니다(`WARN` 수준 `LQL-4045`). |
 | `it.description == it.custName`, `it.description != text` | `e0.description = e0.custName`, `e0.description <> :p1`(SQL 의미) | 엔티티 값 두 개를 비교하거나 값과 `!=`로 비교하면, 값이 NULL인 행은 일치하지 않습니다. 이런 행을 유지하려면 `it.description == null \|\| ...`이라고 쓰십시오. |
-| `it.customer?.name` 또는 `it.customer!!.name` | 조인한 고객의 `name` 컬럼 | 고객 테이블을 inner `join` 또는 `left join`으로 조인합니다. 자세한 규칙은 [3.10 연관 경로](kotlin/03-where.md#310-association-paths)를 참고하십시오. |
+| `it.customer?.name` 또는 `it.customer!!.name` | 조인한 고객의 `name` 컬럼 | 고객 테이블을 inner `join` 또는 `left join`으로 조인합니다. 자세한 규칙은 [3.13 연관 경로](kotlin/03-where.md#313-association-paths)를 참고하십시오. |
 | `price` 컬럼이 NULL일 때 `it.price!! > 100.0` | 행이 반환되지 않음(SQL 의미) | `price` 컬럼이 NULL인 행은 결과에 없습니다. |
 | `it.description == null` | `e0.description is null` | null 검사를 직접 작성했으므로 lambdaQL이 이를 사용합니다. |
 
@@ -210,7 +210,7 @@ lambdaQL은 Java나 Kotlin의 실행 규칙이 아니라 문서화된 자체 규
 예를 들어 `where(o -> !text.equals(o.getDescription()))`(Kotlin은 `where { it.description != text }`)는 HQL `e0.description <> :p1`이 됩니다.   
 `description` 컬럼이 NULL인 주문은 이 조건에 맞지 않아 결과에 없습니다. Java나 Kotlin의 리스트에서는 NULL이 `text`와 다르므로 포함되는 것과 다릅니다.
 NULL인 주문도 받으려면 `o.getDescription() == null || !text.equals(o.getDescription())`처럼 null 검사를 직접 적으십시오.   
-자세한 규칙은 3.6 NULL 규칙([Java](java/03-where.md#36-null-rules) | [Kotlin](kotlin/03-where.md#36-null-rules))을 참고하십시오.
+자세한 규칙은 3.6 NULL 규칙([Java](java/03-where.md#312-null-rules) | [Kotlin](kotlin/03-where.md#312-null-rules))을 참고하십시오.
 
 ### SARGable SQL
 

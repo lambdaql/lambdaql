@@ -348,7 +348,7 @@ where c1_0.name=?
 
 고객이 없는 주문을 찾으려면 연관을 비교하십시오. `o.getCustomer() == null`은 `e0.customer is null`이 됩니다(조인 없음).
 null 가드(`o.getCustomer() == null || ...`)를 쓰면 고객이 없는 주문도 조건에 맞으므로 `left join`이 되고, 그런 주문도 결과에 남습니다.
-[3.10](03-where.md#310-association-paths)을 참고하십시오.
+[3.13](03-where.md#313-association-paths)을 참고하십시오.
 
 예제 코드: [`ManualJavaStartTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/ManualJavaStartTest.java)(`first-query`, `captured`, `many-where`, `step-by-step`), [`SelectQueryTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/SelectQueryTest.java)(`inner-join`).
 

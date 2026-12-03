@@ -3,6 +3,7 @@ package org.lambdaql.query
 import jakarta.persistence.EntityManagerFactory
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
@@ -12,6 +13,8 @@ import org.springframework.boot.autoconfigure.AutoConfigurationPackage
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.test.context.ActiveProfiles
+import org.hibernate.query.QueryArgumentException
+import java.math.BigDecimal
 import java.time.LocalDateTime
 
 /** A search form: a captured object whose property is read when the query runs. */
@@ -84,6 +87,17 @@ class ManualKotlinWhereTest {
     private fun codeIds(list: Collection<Coded>) = list.map { it.id }.sorted()
 
     // ------------------------------------------------------------------ 3.3 basic form, 3.5 AND / OR / NOT
+
+    @Test
+    fun literal() {
+        // @start region="literal"
+        // constants written in the lambda: literals in the HQL, no parameter
+        val q = qb.from(Order::class.java).where { it.status.toInt() == 1 && it.description == "O'Brien" }
+        assertEquals("select e0 from Order e0 where e0.status = 1 and e0.description = 'O''Brien'", q.toHql().hql())
+        assertEquals(emptyMap<String, Any>(), q.toHql().parameters())
+        // @end
+        assertEquals(ids(orders.filter { it.status.toInt() == 1 && it.description == "O'Brien" }), ids(q.toList()))
+    }
 
     @Test
     fun manyWhere() {
@@ -159,17 +173,39 @@ class ManualKotlinWhereTest {
     @Test
     fun wholeNumber() {
         // @start region="whole-number"
-        // cnt is an integer column: a decimal value is compared as it is, not cut to 2
+        // cnt is an integer column: the rows are the same as the database gives for 2.5
         val literal = qb.from(Order::class.java).where { it.cnt >= 2.5 }
         assertEquals("select e0 from Order e0 where e0.cnt >= 2.5", literal.toHql().hql())
 
         val v = 2.5
         val captured = qb.from(Order::class.java).where { it.cnt >= v }
-        assertEquals("select e0 from Order e0 where e0.cnt >= 2.5BD", captured.toHql().hql())
+        assertEquals("select e0 from Order e0 where e0.cnt >= :p1", captured.toHql().hql())
+        assertEquals(mapOf("p1" to 3), captured.toHql().parameters())          // cnt >= 2.5 is cnt >= 3
         // @end
         val expected = ids(orders.filter { it.cnt != null && it.cnt >= 2.5 })
         assertEquals(expected, ids(literal.toList()))
         assertEquals(expected, ids(captured.toList()))
+    }
+
+    @Test
+    fun decimalParameterRejected() {
+        // Hibernate 6.6 (Spring Boot 3) accepts the value when the BigDecimal type is given
+        assumeTrue(org.hibernate.Version.getVersionString().startsWith("7."))
+        val em = emf.createEntityManager()
+        try {
+            // plain Hibernate 7: a decimal for a parameter compared with an integer column is rejected,
+            // also when the BigDecimal type is given (that is why lambdaQL binds a rounded whole number)
+            val hql = "select o from Order o where o.cnt >= :p"
+            assertThrows<QueryArgumentException> {
+                em.createQuery(hql, Order::class.java).setParameter("p", BigDecimal("2.5"))
+            }
+            assertThrows<QueryArgumentException> {
+                em.createQuery(hql, Order::class.java).unwrap(org.hibernate.query.Query::class.java)
+                    .setParameter("p", BigDecimal("2.5"), BigDecimal::class.java)
+            }
+        } finally {
+            em.close()
+        }
     }
 
     // ------------------------------------------------------------------ 3.6 null rules

@@ -178,7 +178,7 @@ set o1_0.cust_name=(select c1_0.name from customers c1_0 where c1_0.id=o1_0.cust
 对于在查询中成为 inner join 的路径，DML 也会加上客户存在检查（`e0.customer.id is not null`）。上面的 `where { it.customer?.name == "Kim" }` 不可能与没有客户的订单匹配，因此是 inner join，会加上这个检查。
 对于在查询中成为 `left join` 的路径，不会加上这个检查。对没有客户的订单，子查询为 NULL，因此不会匹配 `= 'Kim'` 这样的比较。无论哪种情况，被更新的行都与 `qb.from(Order::class.java).where { 同一个 Lambda 表达式 }` 的结果相同。
 
-**`?.` 与 `||`。** 像 `it.status == 1 || it.customer?.name == "Kim"` 这样，没有客户的订单也可能使条件为真时，这些订单也会与查询完全一样成为更新对象（见 [3.10](03-where.md#310-association-paths)）。
+**`?.` 与 `||`。** 像 `it.status == 1 || it.customer?.name == "Kim"` 这样，没有客户的订单也可能使条件为真时，这些订单也会与查询完全一样成为更新对象（见 [3.13](03-where.md#313-association-paths)）。
 
 <!-- region: KotlinQueryTest.kt#update-safe-call -->
 ```kotlin

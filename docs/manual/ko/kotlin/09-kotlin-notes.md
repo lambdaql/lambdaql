@@ -214,7 +214,7 @@ assertEquals("select e0 from Order e0 where e0.active = false", inactive.toHql()
 ### Kotlin에서 쓰는 Java 엔티티(플랫폼 타입)
 
 엔티티가 Java 클래스이면 Kotlin은 그 getter를 플랫폼 타입(`Long!`)으로 봅니다.
-이 장의 예제가 모두 이 경우입니다. 경로 `it.customer?.name`은 조인한 컬럼입니다(`where`의 조인 종류는 [3.10](03-where.md#310-association-paths) 참고).
+이 장의 예제가 모두 이 경우입니다. 경로 `it.customer?.name`은 조인한 컬럼입니다(`where`의 조인 종류는 [3.13](03-where.md#313-association-paths) 참고).
 
 예제 코드: [`ManualKotlinNotesTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinNotesTest.kt)(`hidden-null-check`, `equality`, `booleans`).
 
@@ -296,7 +296,8 @@ where o1_0.customer_id is null
 
 속성이 `Double?`이면 Kotlin은 `it.total > 10.0`을 컴파일하지 않습니다.
 `it.total!! > 10.0`이라고 쓰십시오. lambdaQL은 `!!`를 무시합니다. lambdaQL은 람다 표현식을 호출하지 않으므로 NPE는 발생하지 않습니다.
-값이 NULL인 행은 반환되지 않습니다(SQL 규칙).
+
+참고) 예시에서 `total` 컬럼 값이 NULL인 행은 반환되지 않습니다.
 
 <a id="-elvis"></a>
 ### `?:`(엘비스)
@@ -350,7 +351,7 @@ assertEquals("select e0 from Coded e0 where e0.vip is null or e0.vip = false", n
 <a id="96-in-ranges-and-when"></a>
 ## 9.6 `in`, 범위와 `when`
 
-자세한 내용과 더 많은 예제: [3.9](03-where.md#39-in-with-a-captured-collection), [3.14](03-where.md#314-ranges-kotlin-only), [3.15](03-where.md#315-when-kotlin-only).
+자세한 내용과 더 많은 예제: [3.9](03-where.md#39-collections-in), [3.9.1](03-where.md#391-ranges), [3.11.1](03-where.md#3111-when).
 
 | Kotlin | HQL | 참고 |
 |---|---|---|
@@ -398,8 +399,8 @@ NULL 행을 원하면 `it.cnt == null || it.cnt !in 1..5`라고 쓰십시오.
 <a id="97-strings"></a>
 ## 9.7 문자열
 
-엔티티 값에 대한 `startsWith`, `endsWith`, `contains`(`ignoreCase` 포함)는 `like`가 됩니다([3.8](03-where.md#38-strings)).
-`lowercase`, `trim`, `length`, `isNullOrEmpty`, `isBlank`, `equals(s, ignoreCase = true)`, `substring`, 문자열 템플릿은 SQL 함수가 됩니다([3.8.1](03-where.md#381-string-functions)).
+엔티티 값에 대한 `startsWith`, `endsWith`, `contains`(`ignoreCase` 포함)는 `like`가 됩니다([3.7](03-where.md#37-strings)).
+`lowercase`, `trim`, `length`, `isNullOrEmpty`, `isBlank`, `equals(s, ignoreCase = true)`, `substring`, 문자열 템플릿은 SQL 함수가 됩니다([3.7.1](03-where.md#371-string-functions)).
 같은 의미의 SQL 함수가 없는 함수(`padStart`, `split` 등)는 lambdaQL이 람다 표현식을 읽을 때 `TranslationException`(`LQL-3008`)으로 거부합니다.
 
 | Kotlin | lambdaQL |
@@ -520,7 +521,7 @@ assertEquals("select e0 from Order e0 where e0.status = 1", inline.toHql().hql()
 | `===`, `!==` | 지원, 값 비교 |
 | enum `==` | 지원 |
 | 엔티티 `==` 엔티티 | **거부됨**(`LQL-3011`). id를 비교할 것 |
-| 값 객체(`@Embedded`) `==`, `!=` | 지원. 컬럼마다 펼침([3.10](03-where.md#310-association-paths) 참고). 크기 비교는 `LQL-3012` |
+| 값 객체(`@Embedded`) `==`, `!=` | 지원. 컬럼마다 펼침([3.13](03-where.md#313-association-paths) 참고). 크기 비교는 `LQL-3012` |
 | `+ - *`, 단항 `-` | 지원 |
 | `%` | 지원, `mod`로 출력 |
 | 정수 `/` | **주의.** 데이터베이스마다 결과가 다름(MariaDB는 `5/2`가 `2.5`, Kotlin은 `2`). lambdaQL은 `(e0.cnt / 2)`처럼 그대로 씀 |
@@ -528,7 +529,7 @@ assertEquals("select e0 from Order e0 where e0.status = 1", inline.toHql().hql()
 | `BigDecimal` `/` | 지원(Kotlin은 `divide(x, HALF_EVEN)` 사용). 결과 스케일은 DB를 따름. 다른 `divide` 형태는 거부됨 |
 | `in a..b`, `until`, `..<` | 지원([9.6](#96-in-ranges-and-when)) |
 | `x in list`, `x !in list` | 지원([9.6](#96-in-ranges-and-when)) |
-| 문자열 `+`, 문자열 템플릿 | 지원, `concat(...)`으로 출력([3.8.1](03-where.md#381-string-functions)). 참고: NULL에 대해 Kotlin은 `"null"`을, SQL은 NULL을 냄 |
+| 문자열 `+`, 문자열 템플릿 | 지원, `concat(...)`으로 출력([3.7.1](03-where.md#371-string-functions)). 참고: NULL에 대해 Kotlin은 `"null"`을, SQL은 NULL을 냄 |
 | boolean 중위 함수 `and`, `or`, `xor` | **거부됨**(`LQL-2013`). `&&`와 `\|\|`를 사용(단락 평가를 함. `and`/`or`는 하지 않음) |
 | 캡처한 배열에 대한 `arr[0]` | 캡처 값으로 취급하거나 명확한 오류 |
 | 엔티티 경로에 대한 `it.tags["k"]`, `it.lines[0]` | **거부됨** |
@@ -690,7 +691,7 @@ KC1 ~ KC5는 람다 표현식을 로드할 때 발견됩니다. 이 경우 lambd
 | KC14 | `isNaN()` | 지원하지 않음 | NaN을 저장하지 말 것. [10.5](10-rules-and-limits.md#105-kotlin-and-sql-differences) 참고 |
 | KC15 | `@JvmField` 엔티티 속성 | getter가 아닌 필드 접근 | 일반 `var` / `val` |
 | KC16 | 변형된 getter 이름: `internal` 속성, `value class`, `@get:JvmName` | getter를 JPA 속성에 매핑할 수 없음 | public 일반 속성 |
-| KC17 | 같은 의미의 SQL 함수가 없는 문자열 함수(`padStart`, `split`, `matches`) | 지원하지 않음(`LQL-3008`) | 지원하는 함수([3.8.1](03-where.md#381-string-functions))로 조건을 작성 |
+| KC17 | 같은 의미의 SQL 함수가 없는 문자열 함수(`padStart`, `split`, `matches`) | 지원하지 않음(`LQL-3008`) | 지원하는 함수([3.7.1](03-where.md#371-string-functions))로 조건을 작성 |
 | KC18 | Java 합성 속성 참조 `JOrder::price` | Kotlin 컴파일 오류 | 람다 표현식 `{ it.price }` |
 | KC19 | `Order::price.getter` 및 다른 `kotlin-reflect` API | `kotlin-reflect`를 사용하지 않음 | 람다 표현식 `{ it.price }` |
 | KC20 | 컬럼에 대한 다른 stdlib 함수(`coerceAtLeast`, `toLocalDate`, ...) | 허용 목록에 없음(`LQL-3008`) | `@SqlFunction`을 사용한 DB 함수 |

@@ -364,7 +364,7 @@ class ManualKotlinFunctionTest {
             assertThrows<NonSargableException> { qb.from(Order::class.java).where { it.cnt!! * 2 > n }.toHql() }
             // the same meaning on the value side uses the index; divide by a decimal (n / 2 is integer division)
             val moved = qb.from(Order::class.java).where { it.cnt!! > n / 2.0 }.toHql()
-            assertEquals("select e0 from Order e0 where e0.cnt > 2.5BD", moved.hql())
+            assertEquals("select e0 from Order e0 where e0.cnt > :p1", moved.hql())     // cnt > 2.5 is cnt > 2
             // arithmetic between columns cannot move, so STRICT allows it
             qb.from(Order::class.java).where { it.cnt!! * it.status > n }.toHql()
             // @end

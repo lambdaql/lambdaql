@@ -158,7 +158,7 @@ How lambdaQL reads the captured values of the inner lambda:
 | Captured in the inner lambda | Result |
 |---|---|
 | The outer entity (`o`) | A reference to the outer alias (`e0.id`) |
-| Any other value (local `val`, property, ...) | A bind parameter, as in [3.11](03-where.md#311-captured-values) |
+| Any other value (local `val`, property, ...) | A bind parameter, as in [3.4.2](03-where.md#342-captured-values) |
 
 <!-- region: ManualKotlinSubqueryTest.kt#correlated-param -->
 ```kotlin
@@ -171,7 +171,7 @@ assertEquals("select e0 from Order e0 where exists (select 1 from Item s1 where 
 assertEquals(mapOf("p1" to 10), q.toHql().parameters())
 ```
 
-**`==` in the correlation condition.** `i.order?.id == o.id` compares two `Long?` values. Two entity values are compared with the SQL meaning (see [3.6](03-where.md#36-null-rules)), so lambdaQL writes a simple `=` (`<>` for `!=`).
+**`==` in the correlation condition.** `i.order?.id == o.id` compares two `Long?` values. Two entity values are compared with the SQL meaning (see [3.12](03-where.md#312-null-rules)), so lambdaQL writes a simple `=` (`<>` for `!=`).
 The database can use an index.
 
 Example code: [`ManualKotlinSubqueryTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinSubqueryTest.kt) (`correlated-param`).

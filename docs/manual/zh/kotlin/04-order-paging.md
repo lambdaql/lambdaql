@@ -162,7 +162,7 @@ MariaDB 没有 `NULLS` 语法，因此对于不是默认值的位置，Hibernate
 | 拓宽转换：`o.status.toLong()` | 是 | 转换不出现在 HQL 中 |
 | 非布尔值上的 Elvis：`o.description ?: ""` | 是 | `coalesce(e0.description, '') asc nulls first` |
 | 不使用实体的值：`asc(1)`、捕获的值 | **会被拒绝** | 见 [4.6](#46-rules-for-the-lambda-body) |
-| 排序键值中的 `if`：`asc(if (o.isActive) 0 else 1)` | 是 | `case when`（[3.5.1](03-where.md#351-values-chosen-by-a-condition)） |
+| 排序键值中的 `if`：`asc(if (o.isActive) 0 else 1)` | 是 | `case when`（[3.11](03-where.md#311-values-chosen-by-a-condition)） |
 | 选择排序函数的 `if` | **会被拒绝**（`LQL-2023`） | 见 [4.6](#46-rules-for-the-lambda-body) |
 
 <!-- region: ManualKotlinSortTest.kt#sort-keys -->
@@ -174,6 +174,16 @@ assertEquals("select e0 from Order e0 order by e0.status asc",
     qb.from(Order::class.java).orderBy { o -> asc(o.status.toLong()) }.toHql().hql())
 val elvis = qb.from(Order::class.java).orderBy { o -> asc(o.description ?: "").asc(o.id) }
 assertEquals("select e0 from Order e0 order by coalesce(e0.description, '') asc nulls first, e0.id asc", elvis.toHql().hql())
+```
+
+排序键值中的 `if` 会变成 `case when`。
+
+<!-- region: KotlinCaseWhenTest.kt#case-sort -->
+```kotlin
+// active orders first, then by price
+val q = qb.from(Order::class.java).orderBy { o -> asc(if (o.isActive) 0 else 1).asc(o.price) }.limit(10)
+assertEquals("select e0 from Order e0 order by case when e0.active = true then 0 else 1 end asc, e0.price asc, e0.id asc",
+    q.toHql().hql())
 ```
 
 **关联路径使用 `left join`。** 在 HQL 中，普通路径 `order by o.customer.name` 在三种数据库上都会变成 inner join。没有客户的订单会消失。
@@ -247,9 +257,9 @@ assertEquals("select e0 from Order e0 order by e0.kind asc nulls first", q.toHql
 ```
 
 别名与 `where` 共用。如果 `where` 已经 join 了同一条路径，排序就使用那个 join。
-如果 `where` 以 inner join 使用这条路径，没有客户的订单已经被排除。如果 `where` 以 `left join` 使用这条路径，排序也使用那个 `left join`（见 [3.10](03-where.md#310-association-paths)）。
+如果 `where` 以 inner join 使用这条路径，没有客户的订单已经被排除。如果 `where` 以 `left join` 使用这条路径，排序也使用那个 `left join`（见 [3.13](03-where.md#313-association-paths)）。
 
-示例代码：[`ManualKotlinSortTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinSortTest.kt)（`sort-keys`、`sort-path`、`required-association`、`lob`、`enum-string-sort`）。
+示例代码：[`ManualKotlinSortTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinSortTest.kt)（`sort-keys`、`sort-path`、`required-association`、`lob`、`enum-string-sort`）、[`KotlinCaseWhenTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinCaseWhenTest.kt)（`case-sort`）。
 
 <a id="46-rules-for-the-lambda-body"></a>
 ## 4.6 Lambda 表达式主体的规则

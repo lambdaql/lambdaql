@@ -166,7 +166,7 @@ How lambdaQL reads the captured values of the inner lambda expression:
 | Captured in the inner lambda expression | Result |
 |---|---|
 | The outer entity (`o`) | A reference to the outer alias (`e0.id`) |
-| Other values (local variables, fields, ...) | Bind parameters, as in [3.11](03-where.md#311-captured-values) |
+| Other values (local variables, fields, ...) | Bind parameters, as in [3.4.2](03-where.md#342-captured-values) |
 
 <!-- region: ManualJavaSubqueryTest.java#correlated -->
 ```java
@@ -180,7 +180,7 @@ assertEquals("select e0 from Order e0"
 assertEquals(Map.of("p1", 10), q.toHql().parameters());
 ```
 
-**`==` in the correlation condition.** `i.getOrder().getId() == o.getId()` compares two `Long` objects. Two entity values are compared with SQL meaning (see [3.6](03-where.md#36-null-rules)), so lambdaQL writes a simple `=` (`<>` for `!=`).
+**`==` in the correlation condition.** `i.getOrder().getId() == o.getId()` compares two `Long` objects. Two entity values are compared with SQL meaning (see [3.12](03-where.md#312-null-rules)), so lambdaQL writes a simple `=` (`<>` for `!=`).
 The database can use an index.
 
 Example code: [`ManualJavaSubqueryTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/ManualJavaSubqueryTest.java) (`correlated`).

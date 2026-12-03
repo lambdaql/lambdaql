@@ -202,7 +202,7 @@ assertThrows(NonUniqueResultException::class.java) {
 ```
 
 价格大于 100 的订单不止一个，因此第二条语句什么都不删除。
-id 不会是 NULL，因此 `it.id == id` 成为简单的 `e0.id = :p1`（见 [3.6.2](03-where.md#362--compares-values)）。
+id 不会是 NULL，因此 `it.id == id` 成为简单的 `e0.id = :p1`（见 [3.12.2](03-where.md#3122--compares-values)）。
 
 - `executeOne()` 与 `orderBy` 或 `limit` 一起使用是错误（`IllegalStateException`）。
 - `limit` 和 `executeOne()` 目前还不支持复合键实体。

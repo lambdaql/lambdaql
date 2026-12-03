@@ -158,7 +158,7 @@ lambdaQL が内側のラムダ式のキャプチャした値を読む方法:
 | 内側のラムダ式でキャプチャしたもの | 変換の結果 |
 |---|---|
 | 外側のエンティティ（`o`） | 外側の別名への参照（`e0.id`） |
-| それ以外の値（ローカルの `val`、プロパティ、...） | [3.11](03-where.md#311-captured-values) と同じバインドパラメーター |
+| それ以外の値（ローカルの `val`、プロパティ、...） | [3.4.2](03-where.md#342-captured-values) と同じバインドパラメーター |
 
 <!-- region: ManualKotlinSubqueryTest.kt#correlated-param -->
 ```kotlin
@@ -171,7 +171,7 @@ assertEquals("select e0 from Order e0 where exists (select 1 from Item s1 where 
 assertEquals(mapOf("p1" to 10), q.toHql().parameters())
 ```
 
-**相関条件の `==`。** `i.order?.id == o.id` は 2 つの `Long?` の値を比較します。エンティティの値 2 つは SQL の意味で比較するので（[3.6](03-where.md#36-null-rules) を参照）、lambdaQL は単純な `=` を書きます（`!=` は `<>`）。
+**相関条件の `==`。** `i.order?.id == o.id` は 2 つの `Long?` の値を比較します。エンティティの値 2 つは SQL の意味で比較するので（[3.12](03-where.md#312-null-rules) を参照）、lambdaQL は単純な `=` を書きます（`!=` は `<>`）。
 データベースはインデックスを使えます。
 
 コード例: [`ManualKotlinSubqueryTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinSubqueryTest.kt)（`correlated-param`）。

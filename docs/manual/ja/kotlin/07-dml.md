@@ -184,9 +184,16 @@ assertEquals("update Order e0 set e0.price = (select sum(s1.price) from Item s1 
 | `value(o.cnt, o.cnt + 1)` | サポート（`set e0.cnt = e0.cnt + 1`） |
 | `it.cnt++`、`it.cnt--` | 拒否される（`LQL-2003`）。`+= 1` を使う |
 | `it.apply { }`、`with(it) { }`、`it.also { }` | 拒否される（`LQL-2003`）。直接代入する |
-| 値を選ぶ `if` / `when`、トグル `!it.isActive` | `case when`（[3.5.1](03-where.md#351-values-chosen-by-a-condition)） |
+| 値を選ぶ `if` / `when`、トグル `!it.isActive` | `case when`（[3.11](03-where.md#311-values-chosen-by-a-condition)） |
 | 代入するかどうかを選ぶ `if (c) it.price = x` | 拒否される（`LQL-2009`）。条件は `where` に書くか、`set()` を何回も呼ぶ |
 | ラムダ式の中のローカルの `val` | 拒否される（`LQL-2003`）。代入したカラムをもう一度読む問題を隠すことがある |
+
+<!-- region: KotlinCaseWhenTest.kt#case-set -->
+```kotlin
+// 10 % off the orders above 100
+val u = qb.update(Order::class.java).set { it.price = if (it.price > 100.0) it.price * 0.9 else it.price }.all()
+assertEquals("update Order e0 set e0.price = case when e0.price > 100.0 then (e0.price * 0.9) else e0.price end", u.toHql().hql())
+```
 
 <!-- region: KotlinCaseWhenTest.kt#set-toggle -->
 ```kotlin
@@ -202,7 +209,7 @@ val e = assertThrows(LambdaQLException::class.java) {
 assertEquals("LQL-2009", e.code())
 ```
 
-コード例: [`KotlinCaseWhenTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinCaseWhenTest.kt)（`set-toggle`）。
+コード例: [`KotlinCaseWhenTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinCaseWhenTest.kt)（`case-set`、`set-toggle`）。
 
 Kotlin について詳しくは: [9. Kotlin の注意点](09-kotlin-notes.md)。
 

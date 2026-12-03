@@ -166,7 +166,7 @@ lambdaQL が内側のラムダ式のキャプチャ値を読む方法:
 | 内側のラムダ式でキャプチャしたもの | 変換結果 |
 |---|---|
 | 外側のエンティティ（`o`） | 外側のエイリアスへの参照（`e0.id`） |
-| それ以外の値（ローカル変数、フィールド、...） | [3.11](03-where.md#311-captured-values) と同じバインドパラメーター |
+| それ以外の値（ローカル変数、フィールド、...） | [3.4.2](03-where.md#342-captured-values) と同じバインドパラメーター |
 
 <!-- region: ManualJavaSubqueryTest.java#correlated -->
 ```java
@@ -180,7 +180,7 @@ assertEquals("select e0 from Order e0"
 assertEquals(Map.of("p1", 10), q.toHql().parameters());
 ```
 
-**相関条件の `==`。** `i.getOrder().getId() == o.getId()` は 2 つの `Long` オブジェクトを比較します。エンティティの値どうしは SQL の意味で比較するので（[3.6](03-where.md#36-null-rules) を参照）、lambdaQL は単純な `=` を書きます（`!=` は `<>`）。
+**相関条件の `==`。** `i.getOrder().getId() == o.getId()` は 2 つの `Long` オブジェクトを比較します。エンティティの値どうしは SQL の意味で比較するので（[3.12](03-where.md#312-null-rules) を参照）、lambdaQL は単純な `=` を書きます（`!=` は `<>`）。
 データベースはインデックスを使えます。
 
 コード例: [`ManualJavaSubqueryTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/ManualJavaSubqueryTest.java)（`correlated`）。

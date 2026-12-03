@@ -159,7 +159,7 @@ MariaDB では、`NOT DETERMINISTIC`（デフォルト）の関数は引数が�
 | `it.description == it.custName`（エンティティの値 2 つ） | `e0.description = e0.custName` | どちらかが NULL: 返されない。NULL と NULL も同じ（SQL の意味） |
 | `it.description.equals(text)`（`String?`） | `==` と同じ | `==` と同じ |
 | `x == null`、`x != null` | `is null`、`is not null` | 2 値 |
-| `it.cnt >= 2.5`（整数のカラム、小数の値） | 書いた値のまま比較: 定数はリテラル（`e0.cnt >= 2.5`）、キャプチャした値と IN リストも小数リテラル（`e0.cnt >= 2.5BD`、`in (2.5BD, 3.0BD)`） | インデックスの範囲スキャンを維持（MariaDB で実測）。以前のように値を切り捨てて誤った行を返すことはない |
+| `it.cnt >= 2.5`（整数のカラム、小数の値） | 定数はリテラル（`e0.cnt >= 2.5`）。キャプチャ値は結果が変わらない方向に切り上げ・切り捨てた整数をバインド（`e0.cnt >= :p1`、値 3）。`=` は `1=0`、`<>` は `is not null`、IN リストの小数の要素は除く | データベースがその値と比較した結果と同じ行。値が変わっても SQL 文は同じ |
 | 値オブジェクト（`@Embedded`）全体: `it.address == addr`、`it.address != addr` | カラムごとに展開: `e0.address.city = :p1 and e0.address.zip = :p2`、否定は `<> ... or ...`。`== null` はすべてのカラムが `is null`（and）、`!= null` は `is not null`（or） | カラムごとに SQL の意味: NULL のカラムは `=` にも `<>` にも不一致。キャプチャしたオブジェクトが `null` なら一致する行なし（`WARN` レベルの `LQL-4045`） |
 | `it.id == id`（`it.id` は `Long?`、`id` はキャプチャした `Long`）、`it.id == null`: NULL になれないカラム（id、プリミティブ型、`nullable = false`、パスに関連の段階なし） | `not (e0.id is null or e0.id <> :p1)` の代わりに `e0.id = :p1`。`it.id == null` は `1=0` | カラムに NULL はない。関連を通るパス（`it.customer?.id`）はチェックを残す |
 | `!`、`&&`、`\|\|` | `NOT`、`AND`、`OR` | SQL の 3 値論理 |
@@ -225,7 +225,7 @@ Java 専用のルール R4（エンティティの値に対する `equals`）と
 その他のルール:
 
 - `x.compareTo(y) > 0` は `x > y` になります。`isBefore`、`isAfter`、`isEqual` も `<`、`>`、`=` になります。
-- ラムダ式に直接書いた定数（`const val` を含む）はリテラルです: `it.price > 100.0` は `e0.price > 100.0`、`"O'Brien"` は `'O''Brien'`。キャプチャした値と計算した値（`BigDecimal("1.5")`）はバインドパラメーターです。例外: 整数のカラムと比較する小数のキャプチャした値は小数リテラル（`2.5BD`）。
+- ラムダ式に直接書いた定数（`const val` を含む）はリテラルです: `it.price > 100.0` は `e0.price > 100.0`、`"O'Brien"` は `'O''Brien'`。キャプチャした値と計算した値（`BigDecimal("1.5")`）はバインドパラメーターです。整数のカラムと比較する小数のキャプチャ値は、結果が変わらない方向に切り上げ・切り捨てた整数でバインドします。
 - コンパイラーはときどき `!` の位置を動かします（ド・モルガン、二重否定）。それでも結果は変わりません。
   lambdaQL は各条件をちょうど 1 回ずつ残し、書いた論理を「単純化」しません。
 - Kotlin で常に真になる条件（`x > 5 || !(x > 5)`）を書いても、単純化しません。
@@ -366,7 +366,7 @@ lambdaQL は、このリストのすべての形について明確なエラー�
 
 | サポートしていない | 代わりの書き方 |
 |---|---|
-| boolean の `if (c) x else y`、`takeIf`（`LQL-2021`）、対象のある `when (subject)`（`LQL-2010`） | `&&` / `\|\|`。値を選ぶ `if`/`when` はサポート: キャプチャした値と定数だけならバインドパラメーター、エンティティの値なら `case when`（[3.5.1](03-where.md#351-values-chosen-by-a-condition)） |
+| boolean の `if (c) x else y`、`takeIf`（`LQL-2021`）、対象のある `when (subject)`（`LQL-2010`） | `&&` / `\|\|`。値を選ぶ `if`/`when` はサポート: キャプチャした値と定数だけならバインドパラメーター、エンティティの値なら `case when`（[3.11](03-where.md#311-values-chosen-by-a-condition)） |
 | （サポート: `if (c) x else false`、`if (c) true else x`、`when { a -> true; ...; else -> false }`） | それぞれ `AND`、`OR` を意味する |
 | boolean の中置関数 `and`、`or`、`xor` | `&&`、`\|\|` |
 | エンティティ `==` エンティティ（`it.customer == c`）（`LQL-3011`） | `it.customer?.id == c.id` |
@@ -385,7 +385,7 @@ lambdaQL は、このリストのすべての形について明確なエラー�
 
 | サポートしていない | 代わりの書き方 |
 |---|---|
-| 同じ意味の SQL 関数がない文字列関数（`padStart`、`split`、`LQL-3008`）。サポートする関数は [3.8.1](03-where.md#381-string-functions) | 直接比較する |
+| 同じ意味の SQL 関数がない文字列関数（`padStart`、`split`、`LQL-3008`）。サポートする関数は [3.7.1](03-where.md#371-string-functions) | 直接比較する |
 | カラムに対する `coerceAtLeast`、`toLocalDate` とその他の stdlib の関数 | 直接比較するか、DB 関数（`@SqlFunction`） |
 | 日付の関数（`YEAR(col) == 2024`） | 範囲: `it.updateAt!! >= from && it.updateAt!! < to` |
 | ジェネリックな戻り値の型（`fun <X> nvl(a: X, b: X): X`）、エンティティ、コレクション、`Unit` を返す `@SqlFunction` | 次のどれか: `Double`、`Integer`（`Int`）、`Long`、`BigDecimal`、`String`、`LocalDate`、`LocalDateTime`、`Boolean` |

@@ -14,6 +14,7 @@ import org.springframework.test.context.ActiveProfiles;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.function.Predicate;
 
@@ -96,6 +97,30 @@ class ManualJavaWhereTest {
 
     private List<Long> javaIds(Predicate<Order> p) {
         return all.stream().filter(p).map(Order::getId).sorted().toList();
+    }
+
+    @Test
+    void literal() {
+        // @start region="literal"
+        // constants written in the lambda: literals in the HQL, no parameter
+        SelectQuery<Order> q = qb.from(Order.class).where(o -> o.getStatus() == 1 && o.getDescription().equals("O'Brien"));
+        assertEquals("select e0 from Order e0 where e0.status = 1 and e0.description = 'O''Brien'", q.toHql().hql());
+        assertEquals(Map.of(), q.toHql().parameters());
+        // @end
+        assertEquals(javaIds(o -> o.getStatus() == 1 && "O'Brien".equals(o.getDescription())), ids(q.toList()));
+    }
+
+    @Test
+    void captured() {
+        // @start region="captured"
+        // values from outside the lambda: bind parameters, read again on every run
+        short status = 1;
+        String name = "O'Brien";
+        SelectQuery<Order> q = qb.from(Order.class).where(o -> o.getStatus() == status && o.getDescription().equals(name));
+        assertEquals("select e0 from Order e0 where e0.status = :p1 and e0.description = :p2", q.toHql().hql());
+        assertEquals(Map.of("p1", (short) 1, "p2", "O'Brien"), q.toHql().parameters());
+        // @end
+        assertEquals(javaIds(o -> o.getStatus() == 1 && "O'Brien".equals(o.getDescription())), ids(q.toList()));
     }
 
     @Test

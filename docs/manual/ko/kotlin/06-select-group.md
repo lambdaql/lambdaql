@@ -127,7 +127,25 @@ val afterPath = assertThrows(LambdaQLException::class.java) {
 assertEquals("LQL-2022", afterPath.code())
 ```
 
-예제 코드: [`ManualKotlinSelectTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinSelectTest.kt)(`value`, `value-path`, `value-elvis`).
+<a id="values-chosen-by-a-condition"></a>
+### 조건으로 고르는 값(`case when`)
+
+엔티티 값으로 값을 고르는 `if`와 대상이 없는 `when { }`은 `case when … end`가 됩니다([3.11](03-where.md#311-values-chosen-by-a-condition)).
+
+<!-- region: KotlinCaseWhenTest.kt#case-when-select -->
+```kotlin
+val q = qb.from(Order::class.java).select {
+    when {
+        it.price > 200.0 -> "big"
+        it.price > 100.0 -> "medium"
+        else -> "small"
+    }
+}
+assertEquals("select case when e0.price > 200.0 then 'big' when e0.price > 100.0 then 'medium' else 'small' end from Order e0",
+    q.toHql().hql())
+```
+
+예제 코드: [`ManualKotlinSelectTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinSelectTest.kt)(`value`, `value-path`, `value-elvis`), [`KotlinCaseWhenTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinCaseWhenTest.kt)(`case-when-select`).
 
 ---
 
@@ -334,7 +352,22 @@ assertEquals("LQL-3035", e.code())
 
 오류는 `select`를 호출할 때 발생합니다. 그 밖의 규칙 검사는 [6.11](#611-rules-j1-to-j8)을 참고하십시오.
 
-예제 코드: [`ManualKotlinSelectTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinSelectTest.kt)(`group-one`, `group-many`, `group-key-error`).
+<a id="keys-chosen-by-a-condition"></a>
+### 조건으로 고르는 키(`case when`)
+
+조건으로 고르는 값도 그룹 키가 될 수 있습니다. 같은 식을 `select`에도 쓰면 그룹마다 그 값이 결과에 나옵니다.
+
+<!-- region: KotlinCaseWhenTest.kt#case-group -->
+```kotlin
+// orders per price band: the when is the group key and the selected value
+val q = qb.from(Order::class.java)
+    .groupBy { if (it.price > 100.0) "big" else "small" }
+    .select { if (it.price > 100.0) "big" else "small" }
+assertEquals("select case when e0.price > 100.0 then 'big' else 'small' end from Order e0"
+    + " group by case when e0.price > 100.0 then 'big' else 'small' end", q.toHql().hql())
+```
+
+예제 코드: [`ManualKotlinSelectTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinSelectTest.kt)(`group-one`, `group-many`, `group-key-error`), [`KotlinCaseWhenTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinCaseWhenTest.kt)(`case-group`).
 
 ---
 
@@ -442,7 +475,7 @@ limit ?,?
 <a id="68-explicit-joins"></a>
 ## 6.8 명시적 조인
 
-연관 경로(`it.customer?.name`)는 to-one 연관을 자동으로 조인합니다([3.10](03-where.md#310-association-paths) 참고).
+연관 경로(`it.customer?.name`)는 to-one 연관을 자동으로 조인합니다([3.13](03-where.md#313-association-paths) 참고).
 다른 엔티티를 직접 정한 조건으로 조인하거나 조건 없이 조인하려면 `join`, `leftJoin`, `crossJoin`을 사용하십시오.
 
 | 함수 | HQL | 행 |
@@ -834,7 +867,7 @@ MariaDB와 Oracle은 진짜 `with`를 실행합니다. 컬럼 목록은 Hibernat
 
 | # | 규칙 | 상태 |
 |---|---|---|
-| J1 | `select` 람다 표현식은 **값 식 하나**나 **생성자 호출 하나**를 반환합니다. 생성자의 각 인자는 값 식입니다([3. 조건(`where`)](03-where.md)의 규칙). 엔티티 자체도 값이 될 수 있습니다([엔티티 선택](#select-entities)). 값을 고르는 `if`와 `when`은 `case when`이 됩니다([3.5.1](03-where.md#351-values-chosen-by-a-condition)). `select`에만 쓰인 연관 경로는 `left join` 별칭이 되므로 행을 잃지 않습니다. 필수 연관(`optional = false`)은 inner join입니다(A4). 같은 경로를 `where`에서 쓰면 `select`는 `where`의 조인을 사용합니다(R24). | 구현됨 |
+| J1 | `select` 람다 표현식은 **값 식 하나**나 **생성자 호출 하나**를 반환합니다. 생성자의 각 인자는 값 식입니다([3. 조건(`where`)](03-where.md)의 규칙). 엔티티 자체도 값이 될 수 있습니다([엔티티 선택](#select-entities)). 값을 고르는 `if`와 `when`은 `case when`이 됩니다([3.11](03-where.md#311-values-chosen-by-a-condition)). `select`에만 쓰인 연관 경로는 `left join` 별칭이 되므로 행을 잃지 않습니다. 필수 연관(`optional = false`)은 inner join입니다(A4). 같은 경로를 `where`에서 쓰면 `select`는 `where`의 조인을 사용합니다(R24). | 구현됨 |
 | J2 | 생성자의 경우 lambdaQL은 컬럼만 조회하고 생성자를 직접 호출합니다. `select new`는 쓰지 않습니다. `Pair`/`Triple`도 같은 방식으로 만듭니다. | 구현됨 |
 | J3 | 집계가 있으면 `select`와 `having`(그리고 `insert ... select`의 값)에서 집계가 아닌 값은 모두 `groupBy` 키여야 합니다. 그렇지 않으면 분석 시점에 오류가 발생합니다. | 구현됨. 오류는 `TranslationException`(`LQL-3035`, [11](../11-errors-and-languages.md) 참고) |
 | J4 | `sum`/`avg`/`min`/`max`는 행이 없거나 모든 값이 NULL이면 NULL을 냅니다. `count`는 0을 냅니다. 생성자 파라미터는 nullable로 쓰십시오. non-null 파라미터에 NULL이 오면 `IllegalStateException`이 발생합니다. | 구현됨 |

@@ -202,7 +202,7 @@ assertThrows(NonUniqueResultException::class.java) {
 ```
 
 The second statement deletes nothing, because more than one order has a price greater than 100.
-An id can never be NULL, so `it.id == id` becomes a simple `e0.id = :p1` (see [3.6.2](03-where.md#362--compares-values)).
+An id can never be NULL, so `it.id == id` becomes a simple `e0.id = :p1` (see [3.12.2](03-where.md#3122--compares-values)).
 
 - Using `executeOne()` with `orderBy` or `limit` is an error (`IllegalStateException`).
 - `limit` and `executeOne()` do not support entities with a composite key yet.

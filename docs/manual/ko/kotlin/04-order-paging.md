@@ -162,7 +162,7 @@ MariaDB에는 `NULLS` 구문이 없으므로, 기본값이 아닌 위치는 Hibe
 | 확대 변환: `o.status.toLong()` | 예 | 변환은 HQL에 나타나지 않음 |
 | boolean이 아닌 값의 엘비스: `o.description ?: ""` | 예 | `coalesce(e0.description, '') asc nulls first` |
 | 엔티티를 쓰지 않는 값: `asc(1)`, 캡처한 값 | **거부됨** | [4.6](#46-rules-for-the-lambda-body) 참고 |
-| 키 값 안의 `if`: `asc(if (o.isActive) 0 else 1)` | 예 | `case when`([3.5.1](03-where.md#351-values-chosen-by-a-condition)) |
+| 키 값 안의 `if`: `asc(if (o.isActive) 0 else 1)` | 예 | `case when`([3.11](03-where.md#311-values-chosen-by-a-condition)) |
 | 정렬 함수를 고르는 `if` | **거부됨**(`LQL-2023`) | [4.6](#46-rules-for-the-lambda-body) 참고 |
 
 <!-- region: ManualKotlinSortTest.kt#sort-keys -->
@@ -174,6 +174,16 @@ assertEquals("select e0 from Order e0 order by e0.status asc",
     qb.from(Order::class.java).orderBy { o -> asc(o.status.toLong()) }.toHql().hql())
 val elvis = qb.from(Order::class.java).orderBy { o -> asc(o.description ?: "").asc(o.id) }
 assertEquals("select e0 from Order e0 order by coalesce(e0.description, '') asc nulls first, e0.id asc", elvis.toHql().hql())
+```
+
+키 값 안의 `if`는 `case when`이 됩니다.
+
+<!-- region: KotlinCaseWhenTest.kt#case-sort -->
+```kotlin
+// active orders first, then by price
+val q = qb.from(Order::class.java).orderBy { o -> asc(if (o.isActive) 0 else 1).asc(o.price) }.limit(10)
+assertEquals("select e0 from Order e0 order by case when e0.active = true then 0 else 1 end asc, e0.price asc, e0.id asc",
+    q.toHql().hql())
 ```
 
 **연관 경로는 `left join`을 사용합니다.** HQL에서 단순 경로 `order by o.customer.name`은 세 데이터베이스 모두에서 inner join이 됩니다. 고객이 없는 주문은 사라집니다.
@@ -247,9 +257,9 @@ assertEquals("select e0 from Order e0 order by e0.kind asc nulls first", q.toHql
 ```
 
 별칭은 `where`와 함께 사용합니다. `where`가 같은 경로를 이미 조인했다면 정렬은 그 조인을 사용합니다.
-`where`가 이 경로를 inner join으로 썼다면 고객 없는 주문은 이미 빠져 있습니다. `where`가 `left join`으로 쓴 경로라면 정렬도 그 `left join`을 사용합니다([3.10](03-where.md#310-association-paths) 참고).
+`where`가 이 경로를 inner join으로 썼다면 고객 없는 주문은 이미 빠져 있습니다. `where`가 `left join`으로 쓴 경로라면 정렬도 그 `left join`을 사용합니다([3.13](03-where.md#313-association-paths) 참고).
 
-예제 코드: [`ManualKotlinSortTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinSortTest.kt)(`sort-keys`, `sort-path`, `required-association`, `lob`, `enum-string-sort`).
+예제 코드: [`ManualKotlinSortTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinSortTest.kt)(`sort-keys`, `sort-path`, `required-association`, `lob`, `enum-string-sort`), [`KotlinCaseWhenTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinCaseWhenTest.kt)(`case-sort`).
 
 <a id="46-rules-for-the-lambda-body"></a>
 ## 4.6 람다 표현식 본문의 규칙
