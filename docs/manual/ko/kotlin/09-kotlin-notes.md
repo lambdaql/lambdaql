@@ -70,7 +70,7 @@ assertEquals("select e0 from Order e0 where e0.status = 1 and e0.price > 100.0",
 
 <!-- sql: to-hql -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select …
 from orders o1_0
 where o1_0.status=1 and o1_0.price>100.0
@@ -254,7 +254,7 @@ assertEquals("select e0 from Order e0 where e0.customer is not null and e0.custo
 
 <!-- sql: path-literal -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select …
 from orders o1_0
 join customers c1_0 on c1_0.id=o1_0.customer_id
@@ -285,7 +285,7 @@ assertEquals("select e0 from Order e0 join e0.customer j1 where j1.name is null"
 
 <!-- sql: no-association -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select …
 from orders o1_0
 where o1_0.customer_id is null
@@ -388,9 +388,10 @@ val anyOf = qb.from(Order::class.java).where { when { it.status.toInt() == 3 -> 
 assertEquals("select e0 from Order e0 where e0.status = 3 or e0.price > 200.0", anyOf.toHql().hql())
 ```
 
-**nullable 대상에는 null 가드가 붙지 않습니다**. Kotlin은 `null in 1..5`를 false로, `null !in 1..5`를 true로 정의합니다.
-lambdaQL은 가드를 추가하지 않습니다. NULL 대상은 `in`에서도 반환되지 않고 `!in`에서도 반환되지 **않습니다**(SQL 규칙).
+**플랫폼 타입 대상에는 null 가드가 붙지 않습니다**. Kotlin은 `null in 1..5`를 false로, `null !in 1..5`를 true로 정의합니다.
+Java 엔티티의 `Integer` 속성(`it.cnt`)은 플랫폼 타입이라 Kotlin이 null 검사 없이 비교 두 개로 컴파일하고, lambdaQL도 가드를 추가하지 않습니다. NULL 대상은 `in`에서도 반환되지 않고 `!in`에서도 반환되지 **않습니다**(SQL 규칙).
 NULL 행을 원하면 `it.cnt == null || it.cnt !in 1..5`라고 쓰십시오.
+`?.`로 얻은 `Int?` 대상(`it.customer?.grade in 1..5`)에는 Kotlin이 null 검사를 써 넣으므로 `!in`에서 NULL 행이 결과에 나옵니다([3.9.1](03-where.md#391-ranges)).
 
 캡처한 컬렉션에 대한 `!in`도 같습니다. 위 예제의 `x not in (:p1)`은 NULL 행을 반환하지 않습니다(SQL 의미).
 

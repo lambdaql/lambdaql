@@ -54,7 +54,7 @@ where (e0.status = 1 or j1.name = 'Kim') and e0.price > :p1
 
 <!-- sql: overview-first -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select …
 from orders o1_0
 left join customers c1_0 on c1_0.id=o1_0.customer_id

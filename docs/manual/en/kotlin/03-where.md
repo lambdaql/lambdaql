@@ -48,7 +48,7 @@ val orders: List<Order> = q.toList()
 
 <!-- sql: to-hql -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select …
 from orders o1_0
 where o1_0.status=1 and o1_0.price>100.0
@@ -70,7 +70,7 @@ assertEquals("select e0 from Order e0 where e0.status = 1 and e0.active = true",
 
 <!-- sql: many-where -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select …
 from orders o1_0
 where o1_0.status=1 and o1_0.active=true
@@ -307,6 +307,21 @@ val longer = qb.from(Order::class.java).where { it.description!!.length > 3 }
 assertEquals("select e0 from Order e0 where length(e0.description) > 3", longer.toHql().hql())
 ```
 
+**SQL by database**
+
+<!-- sql: str-length -->
+```sql
+-- H2, MariaDB, MySQL, PostgreSQL
+select …
+from orders o1_0
+where character_length(o1_0.description)>3
+
+-- Oracle
+select …
+from orders o1_0
+where length(o1_0.description)>3
+```
+
 <!-- region: KotlinStringFunctionTest.kt#empty-blank -->
 ```kotlin
 val empty = qb.from(Order::class.java).where { it.description!!.isEmpty() }
@@ -318,6 +333,21 @@ assertEquals("select e0 from Order e0 where e0.description is null or length(e0.
 
 val blank = qb.from(Order::class.java).where { it.description!!.isBlank() }
 assertEquals("select e0 from Order e0 where length(trim(e0.description)) = 0", blank.toHql().hql())
+```
+
+**SQL by database**
+
+<!-- sql: str-blank -->
+```sql
+-- H2, MariaDB, MySQL, PostgreSQL
+select …
+from orders o1_0
+where character_length(trim(BOTH from o1_0.description))=0
+
+-- Oracle
+select …
+from orders o1_0
+where length(trim(BOTH from o1_0.description))=0
 ```
 
 <!-- region: KotlinStringFunctionTest.kt#ignore-case -->
@@ -341,6 +371,39 @@ val replaced = qb.from(Order::class.java).where { it.description!!.replace("-", 
 assertEquals("select e0 from Order e0 where replace(e0.description, '-', '_') = 'lee_01'", replaced.toHql().hql())
 ```
 
+**SQL by database**
+
+<!-- sql: str-substring -->
+```sql
+-- H2, MariaDB, MySQL
+select …
+from orders o1_0
+where substring(o1_0.description,1,3)='lee'
+
+-- PostgreSQL, Oracle
+select …
+from orders o1_0
+where substr(o1_0.description,1,3)='lee'
+```
+
+<!-- sql: str-index-of -->
+```sql
+-- H2, MariaDB, MySQL
+select …
+from orders o1_0
+where (locate('-',o1_0.description)-1)=3
+
+-- PostgreSQL
+select …
+from orders o1_0
+where (position('-' in o1_0.description)-1)=3
+
+-- Oracle
+select …
+from orders o1_0
+where (instr(o1_0.description,'-')-1)=3
+```
+
 String templates and `+` become `concat(...)`. A value that is not a string is converted with `str(x)`.
 
 <!-- region: KotlinStringFunctionTest.kt#template -->
@@ -351,6 +414,21 @@ assertEquals("select e0 from Order e0 where concat(:p1, e0.description, '!') = '
 
 val labels = qb.from(Order::class.java).where { it.status.toInt() == 2 }.select { it.description + "#" + it.status }
 assertEquals("select concat(e0.description, '#', str(e0.status)) from Order e0 where e0.status = 2", labels.toHql().hql())
+```
+
+**SQL by database**
+
+<!-- sql: str-concat -->
+```sql
+-- H2, PostgreSQL, Oracle
+select …
+from orders o1_0
+where (?||o1_0.description||'!')='A-PARK!'
+
+-- MariaDB, MySQL
+select …
+from orders o1_0
+where concat(?,o1_0.description,'!')='A-PARK!'
 ```
 
 A template that uses only captured values is built as a string in Kotlin and bound.
@@ -456,7 +534,7 @@ assertEquals("select e0 from Order e0 where e0.id not in (:p1)", notInList.toHql
 
 <!-- sql: not-in -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select …
 from orders o1_0
 where o1_0.id not in (?,?)
@@ -470,7 +548,7 @@ assertEquals("select e0 from Order e0 where e0.status in (:p1)", q.toHql().hql()
 
 `statuses` is a captured `listOf<Short>(1, 3)`.
 
-`!in` becomes `not in`. A column that can be NULL also gets a simple `not in` (SQL meaning).
+`!in` becomes `not in`.
 Rows whose value is NULL do not match `not in`, and lambdaQL logs `LQL-5009` at `DEBUG` level. Kotlin's `!in` is true for a NULL value, so to keep such rows, write a null check, as in `it.description == null || it.description !in descs`.
 
 | Case | Result |
@@ -481,7 +559,7 @@ Rows whose value is NULL do not match `not in`, and lambdaQL logs `LQL-5009` at 
 | Empty collection | `in` is FALSE, `!in` is TRUE (Hibernate writes `1=0` / `1=1`) |
 | 1,500 elements | Works as one statement on H2, MariaDB and Oracle 23ai (older Oracle versions have a limit of 1,000. Not verified) |
 | The collection is an entity collection: `item in it.items` | **Rejected**. Use an `exists()` subquery ([5. Subqueries](05-subquery.md)) |
-| A collection or array built inside the lambda: `it.cnt in listOf(1, 2)`, `setOf(...)`, `arrayOf(...)` | Supported. Like a captured collection, it is built in Kotlin and bound when the query runs |
+| A collection or array built inside the lambda: `it.cnt in listOf(1, 2)`, `setOf(...)`, `arrayOf(...)`, `intArrayOf(...)` | Supported. Like a captured collection, it is built in Kotlin and bound when the query runs |
 
 A collection built inside the lambda gives the same SQL as a captured collection.
 
@@ -547,25 +625,25 @@ assertEquals("select e0 from Order e0 where e0.description >= 'a' and e0.descrip
 | `!in` | Yes. The comparisons are reversed and joined with `or` |
 | Captured bounds (`lo..hi`) | Yes. Bind parameters |
 | Ranges of dates and times and other `Comparable` values (`LocalDate`, `LocalDateTime`, `BigDecimal`), a captured range (`val period = from..to`) | Yes. Two comparisons |
-| A nullable subject (`Int?`) | No (`LQL-3008`) |
+| A nullable subject (`Int?`, a value from `?.`) | Yes, with the null check written by Kotlin (`x is not null and …`) |
 | `downTo`, `step` | Yes. The values are expanded and bound as `in (:p1)` |
 
 **A subject that can be NULL.** An `Integer` property of a Java entity (`cnt`) is a platform type, so the compiler compiles it into two comparisons. lambdaQL does **not** add a null guard.
-An `Int?` subject from `?.` is compiled into a range object, so it is rejected. Write it as two comparisons.
+An `Int?` subject from `?.` gets a null check written by Kotlin, so `in` and `!in` both give the same result as Kotlin. `null !in 1..5` is true, so with `!in`, orders without a customer or with a NULL grade are in the result too.
 
 Note: in the example, rows where the `cnt` column is NULL are not returned.
 
-<!-- region: ManualKotlinWhereTest.kt#range-rejected -->
+<!-- region: ManualKotlinWhereTest.kt#range-nullable -->
 ```kotlin
-// a range of a nullable subject is a range object: not translated
-val nullable = assertThrows<LambdaQLException> {
-    qb.from(Order::class.java).where { it.customer?.grade in 1..5 }.toHql()
-}
-assertTrue(nullable.message!!.startsWith("[LQL-3008]"))
+// a nullable subject (it.customer?.grade): Kotlin writes the null check, so in and !in keep the Kotlin meaning
+val inRange = qb.from(Order::class.java).where { it.customer?.grade in 1..5 }
+assertEquals("select e0 from Order e0 join e0.customer j1 where j1.grade is not null and 1 <= j1.grade and j1.grade <= 5",
+    inRange.toHql().hql())
 
-// write the two comparisons instead
-val q = qb.from(Order::class.java).where { it.customer?.grade != null && it.customer!!.grade!! >= 1 && it.customer!!.grade!! <= 5 }
-assertEquals("select e0 from Order e0 join e0.customer j1 where j1.grade is not null and j1.grade >= 1 and j1.grade <= 5", q.toHql().hql())
+// null !in 1..5 is true: an order without a customer, or with a NULL grade, matches
+val outside = qb.from(Order::class.java).where { it.customer?.grade !in 1..5 }
+assertEquals("select e0 from Order e0 left join e0.customer j1 where j1.grade is null or 1 > j1.grade or j1.grade > 5",
+    outside.toHql().hql())
 ```
 
 **Ranges of dates and times.** Ranges of `LocalDate`, `LocalDateTime` and similar types also become two comparisons. `..<` leaves out the end.
@@ -597,7 +675,7 @@ val own = qb.from(Order::class.java).where { it.updateAt.isBetween(from, to) }
 assertEquals("select e0 from Order e0 where e0.updateAt >= :p1 and e0.updateAt <= :p2", own.toHql().hql())
 ```
 
-Example code: [`ManualKotlinWhereTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinWhereTest.kt) (`ranges`, `range-rejected`), [`KotlinTimeCompareTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinTimeCompareTest.kt) (`range`, `own-extension`).
+Example code: [`ManualKotlinWhereTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinWhereTest.kt) (`ranges`, `range-nullable`), [`KotlinTimeCompareTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinTimeCompareTest.kt) (`range`, `own-extension`).
 
 <a id="310-and-or-not"></a>
 ## 3.10 AND, OR, NOT
@@ -900,16 +978,14 @@ assertEquals("select e0 from Order e0 where e0.price > :p1", some.toHql().hql())
 
 <!-- sql: captured-null-guard -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select …
 from orders o1_0
 ```
 
-**SQL by database**
-
 <!-- sql: captured-null-guard#2 -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select …
 from orders o1_0
 where o1_0.price>?
@@ -999,7 +1075,7 @@ assertEquals("select e0 from Order e0 join e0.customer j1 where j1.name = :p1", 
 
 <!-- sql: inner-join -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select …
 from orders o1_0
 join customers c1_0 on c1_0.id=o1_0.customer_id
@@ -1030,7 +1106,7 @@ assertEquals("select e0 from Order e0 left join e0.customer j1 where e0.status =
 
 <!-- sql: safe-call-or -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select …
 from orders o1_0
 left join customers c1_0 on c1_0.id=o1_0.customer_id
@@ -1051,7 +1127,7 @@ assertEquals("select e0 from Order e0 left join e0.customer j1 where j1.name is 
 
 <!-- sql: safe-call-null -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select …
 from orders o1_0
 left join customers c1_0 on c1_0.id=o1_0.customer_id
@@ -1083,18 +1159,16 @@ The first SQL below comes from the second form, written with `!!`. The second SQ
 
 <!-- sql: null-guard -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select …
 from orders o1_0
 left join customers c1_0 on c1_0.id=o1_0.customer_id
 where c1_0.id is null or c1_0.name=?
 ```
 
-**SQL by database**
-
 <!-- sql: null-guard#2 -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select …
 from orders o1_0
 join customers c1_0 on c1_0.id=o1_0.customer_id
@@ -1144,7 +1218,7 @@ assertEquals("select e0 from Order e0 where e0.customer is null", q.toHql().hql(
 
 <!-- sql: no-association -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select …
 from orders o1_0
 where o1_0.customer_id is null
@@ -1196,7 +1270,6 @@ See [11. Errors and languages](../11-errors-and-languages.md).
 | A lambda inside the lambda | `ids.any { id -> id == it.id }` | Use `in` ([3.9](#39-collections-in)) or a subquery |
 | String functions that have no SQL function of the same meaning and other stdlib functions (`LQL-3008`). For the supported functions, see [3.7.1](#371-string-functions) | `it.description!!.padStart(5)`, `split(",")` | Compare directly |
 | A `when` compiled to a `switch` (`LQL-2010`) | `when (it.status.toInt()) { 1, 2 -> true; else -> false }` | Comparisons joined with `\|\|` ([3.11.1](#3111-when)) |
-| A range on a nullable subject (`LQL-3008`) | `it.customer?.grade in 1..5` | Write two comparisons ([3.9.1](#391-ranges)) |
 | Your own non-inline extension function | `it.isOpen()` | Make it an `inline fun` or write the condition directly |
 | Other methods of the entity | `it.calcSomething()` | Use properties only |
 | An entity collection path | `it.items.size > 0` | An `exists()` subquery |

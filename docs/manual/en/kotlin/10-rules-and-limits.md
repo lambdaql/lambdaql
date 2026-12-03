@@ -212,7 +212,7 @@ This is a short version, in Kotlin forms, of the rule table in the design (secti
 | R15 | `?:` | `coalesce(a, b)` for values. Boolean elvis in a condition becomes `(x is not null and x = true)`. Boolean elvis as a value is rejected (KC21) |
 | R16 | Association join | Replaced by R24 |
 | R17 | `===`, `!==` | Value equality, like `==` |
-| R18 | Ranges `in a..b`, `until`, `..<`, `!in` | `a <= x and x < b + 1` (constants), `:p1 <= x and x <= :p2` (captured values, date and time ranges, captured ranges), `a > x or x >= b + 1` (`!in`). No automatic null guard. A nullable subject is rejected |
+| R18 | Ranges `in a..b`, `until`, `..<`, `!in` | `a <= x and x < b + 1` (constants), `:p1 <= x and x <= :p2` (captured values, date and time ranges, captured ranges), `a > x or x >= b + 1` (`!in`). No automatic null guard for a platform-type subject. An `Int?` subject includes the null check written by Kotlin (`x is not null and …`) |
 | R19 | Collections `x in c`, `x !in c` (captured `c`) | `x in (:p)`, `x not in (:p)` (SQL meaning). Null element: error. Empty collection: FALSE / TRUE |
 | R20 | `when { }` without a subject, with branches that end with `true`/`false` | `OR` of the conditions. `when (subject)` with a subject is rejected (`LQL-2010`) |
 | R21 | Kotlin string functions | `startsWith`, `endsWith` and `contains` (also with `ignoreCase`) are `like`. `lowercase`, `trim`, `length`, `substring`, `indexOf`, `replace` and templates are HQL standard functions (positions are moved by 1). `isEmpty`, `isNullOrEmpty`, `isBlank`, `isNullOrBlank` and `equals(ignoreCase = true)` are conditions. `equals(text)` is the same as `==` |

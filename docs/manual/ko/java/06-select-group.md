@@ -46,7 +46,7 @@
 | `Item` | `order`, `price`, `qty` |
 
 `price`는 `double`, `status`는 `short`, `Customer.id`는 `int`입니다. 예제 데이터에는 고객이 없는 주문이 하나 있습니다.
-이 장의 예제는 H2, MariaDB, Oracle에서 Java로 같은 계산을 한 결과와 같은 값을 반환합니다.
+이 장의 예제는 H2, MariaDB, MySQL, PostgreSQL, Oracle에서 Java로 같은 계산을 한 결과와 같은 값을 반환합니다.
 
 예제는 다음 결과 타입을 사용합니다.
 
@@ -83,7 +83,7 @@ assertEquals("select e0.price from Order e0 where e0.status = 1 order by e0.pric
 
 <!-- sql: value -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select o1_0.price
 from orders o1_0
 where o1_0.status=1
@@ -138,7 +138,7 @@ assertEquals("select e0.id, j1.name, e0.price from Order e0 left join e0.custome
 
 <!-- sql: record -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select o1_0.id,c1_0.name,o1_0.price
 from orders o1_0
 left join customers c1_0 on c1_0.id=o1_0.customer_id
@@ -207,7 +207,7 @@ assertEquals("select count(*), avg(e0.price) from Order e0 where e0.status = 1",
 
 <!-- sql: total -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select count(*),avg(o1_0.price)
 from orders o1_0
 where o1_0.status=1
@@ -272,7 +272,7 @@ assertEquals("select e0.customer.id, e0.status, count(*) from Order e0 where e0.
 
 <!-- sql: group-many -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select o1_0.customer_id,o1_0.status,count(*)
 from orders o1_0
 where o1_0.customer_id is not null
@@ -335,7 +335,7 @@ assertEquals("select e0.customer.id, count(*), sum(e0.price) from Order e0 group
 
 <!-- sql: group-by -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select o1_0.customer_id,count(*),sum(o1_0.price)
 from orders o1_0
 group by o1_0.customer_id
@@ -378,7 +378,7 @@ List<Double> prices = q.toSet().stream().toList();
 
 <!-- sql: distinct -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select distinct o1_0.price
 from orders o1_0
 order by o1_0.price desc
@@ -408,14 +408,14 @@ List<Double> page = paged.toList();
 
 <!-- sql: value-page -->
 ```sql
--- H2, Oracle
+-- H2, PostgreSQL, Oracle
 select o1_0.price
 from orders o1_0
 order by o1_0.price desc,o1_0.id
 offset ? rows
 fetch first ? rows only
 
--- MariaDB
+-- MariaDB, MySQL
 select o1_0.price
 from orders o1_0
 order by o1_0.price desc,o1_0.id
@@ -442,7 +442,7 @@ limit ?,?
 `where((o, c) -> ...)`, `orderBy((o, c) -> asc(c.getName()).desc(o.getPrice()))`, `select((o, c) -> ...)`입니다.
 조인한 엔티티의 별칭은 `e1`, `e2`입니다.
 
-아래 예제는 H2, MariaDB, Oracle에서 Java로 같은 계산을 한 결과와 같은 행을 반환합니다.
+아래 예제는 H2, MariaDB, MySQL, PostgreSQL, Oracle에서 Java로 같은 계산을 한 결과와 같은 행을 반환합니다.
 
 <!-- region: JoinQueryTest.java#join -->
 ```java
@@ -756,7 +756,7 @@ assertEquals("select e0.customerId, e0.cnt, e0.total from (select d0.customer.id
 ```
 
 이 예제에서 `Stat`은 `record Stat(Integer customerId, Long cnt, Double total)`입니다.
-결과 행과 `count()`는 H2, MariaDB, Oracle에서 Java로 같은 계산을 한 결과와 같습니다.
+결과 행과 `count()`는 H2, MariaDB, MySQL, PostgreSQL, Oracle에서 Java로 같은 계산을 한 결과와 같습니다.
 
 - 안쪽 쿼리의 별칭은 `d0`(조인은 `dj1`, ...), 바깥 쿼리의 별칭은 `e0`입니다.
 - 레코드 컴포넌트마다 컬럼 이름이 정해집니다: `as customerId`, `as cnt`, `as total`.

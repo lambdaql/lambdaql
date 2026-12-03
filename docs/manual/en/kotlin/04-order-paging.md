@@ -200,13 +200,13 @@ assertEquals("select e0 from Order e0 left join e0.customer j1 order by j1.name 
 
 <!-- sql: sort-path -->
 ```sql
--- H2, MariaDB
+-- H2, MariaDB, MySQL
 select …
 from orders o1_0
 left join customers c1_0 on c1_0.id=o1_0.customer_id
 order by c1_0.name,o1_0.id
 
--- Oracle
+-- PostgreSQL, Oracle
 select …
 from orders o1_0
 left join customers c1_0 on c1_0.id=o1_0.customer_id
@@ -334,18 +334,16 @@ assertEquals("select e0 from Order e0 where e0.active = true", q.toHql().hql())
 
 <!-- sql: page-only -->
 ```sql
--- H2, Oracle
+-- H2, PostgreSQL, Oracle
 select …
 from orders o1_0
 where o1_0.active=true
-order by o1_0.id
 fetch first ? rows only
 
--- MariaDB
+-- MariaDB, MySQL
 select …
 from orders o1_0
 where o1_0.active=true
-order by o1_0.id
 limit ?
 ```
 
@@ -430,13 +428,13 @@ assertEquals("select e0 from Order e0 where e0.active = true order by e0.descrip
 
 <!-- sql: sort-spec -->
 ```sql
--- H2, MariaDB
+-- H2, MariaDB, MySQL
 select …
 from orders o1_0
 where o1_0.active=true
 order by o1_0.description desc,o1_0.id
 
--- Oracle
+-- PostgreSQL, Oracle
 select …
 from orders o1_0
 where o1_0.active=true
@@ -478,12 +476,12 @@ The result rows of `reversed()` are in exactly the reverse of the original order
 
 <!-- sql: sort-spec-reversed -->
 ```sql
--- H2, MariaDB
+-- H2, MariaDB, MySQL
 select …
 from orders o1_0
 order by o1_0.description desc,o1_0.id desc
 
--- Oracle
+-- PostgreSQL, Oracle
 select …
 from orders o1_0
 order by o1_0.description desc nulls last,o1_0.id desc

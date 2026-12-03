@@ -212,7 +212,7 @@ MariaDB では、`NOT DETERMINISTIC`（デフォルト）の関数は引数が�
 | R15 | `?:` | 値では `coalesce(a, b)`。条件の中の boolean のエルビスは `(x is not null and x = true)` になる。値として使う boolean のエルビスは拒否される（KC21） |
 | R16 | 関連の結合 | R24 に置き換えられた |
 | R17 | `===`、`!==` | `==` と同じく値の等価性 |
-| R18 | 範囲 `in a..b`、`until`、`..<`、`!in` | `a <= x and x < b + 1`（定数）、`:p1 <= x and x <= :p2`（キャプチャした値、日付・時刻の範囲、キャプチャした範囲）、`a > x or x >= b + 1`（`!in`）。自動の null ガードなし。nullable な対象は拒否 |
+| R18 | 範囲 `in a..b`、`until`、`..<`、`!in` | `a <= x and x < b + 1`（定数）、`:p1 <= x and x <= :p2`（キャプチャした値、日付・時刻の範囲、キャプチャした範囲）、`a > x or x >= b + 1`（`!in`）。プラットフォーム型の対象には自動の null ガードなし。`Int?` の対象は Kotlin が書いた null チェックを含む（`x is not null and …`） |
 | R19 | コレクション `x in c`、`x !in c`（キャプチャした `c`） | `x in (:p)`、`x not in (:p)`（SQL の意味）。null の要素: エラー。空のコレクション: FALSE / TRUE |
 | R20 | `true`/`false` で終わる分岐を持つ、対象のない `when { }` | 条件の `OR`。対象のある `when (subject)` は拒否（`LQL-2010`） |
 | R21 | Kotlin の文字列関数 | `startsWith`、`endsWith`、`contains`（`ignoreCase` を含む）は `like`。`lowercase`、`trim`、`length`、`substring`、`indexOf`、`replace`、テンプレートは HQL の標準関数（位置は 1 ずつずらす）。`isEmpty`、`isNullOrEmpty`、`isBlank`、`isNullOrBlank`、`equals(ignoreCase = true)` は条件。`equals(text)` は `==` と同じ |

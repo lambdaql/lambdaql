@@ -111,6 +111,29 @@ class SqlByDatabaseTest {
         ex("fk-literal", qb.from(Order.class).where(o -> o.getCustomer().getId() == 5));
         ex("null-guard-name-null", qb.from(Order.class).where(o -> o.getCustomer() == null || o.getCustomer().getName() == null));
 
+        // ---- string functions (D74), time comparisons (D75, D77), collections made in the lambda (D76), decimal values (D80)
+        ex("str-lower", qb.from(Order.class).where(o -> o.getDescription().toLowerCase().equals("park")));
+        ex("str-trim", qb.from(Order.class).where(o -> o.getDescription().trim().equals("Kim")));
+        ex("str-length", qb.from(Order.class).where(o -> o.getDescription().length() > 3));
+        ex("str-empty", qb.from(Order.class).where(o -> o.getDescription().isEmpty()));
+        ex("str-blank", qb.from(Order.class).where(o -> o.getDescription().isBlank()));
+        String nameIc = "Park";
+        ex("str-ignore-case", qb.from(Order.class).where(o -> o.getDescription().equalsIgnoreCase(nameIc)));
+        ex("str-substring", qb.from(Order.class).where(o -> o.getDescription().substring(0, 3).equals("lee")));
+        ex("str-index-of", qb.from(Order.class).where(o -> o.getDescription().indexOf("-") == 3));
+        ex("str-replace", qb.from(Order.class).where(o -> o.getDescription().replace("-", "_").equals("lee_01")));
+        String prefix = "A-";
+        ex("str-concat", qb.from(Order.class).where(o -> (prefix + o.getDescription() + "!").equals("A-PARK!")));
+        record("str-concat-select", qb.from(Order.class).where(o -> o.getStatus() == 2).select(o -> o.getDescription() + "#" + o.getStatus()).toHql(),
+                () -> qb.from(Order.class).where(o -> o.getStatus() == 2).select(o -> o.getDescription() + "#" + o.getStatus()).toList());
+        java.time.LocalDateTime since = java.time.LocalDateTime.of(2026, 2, 1, 0, 0);
+        java.time.LocalDateTime until = java.time.LocalDateTime.of(2026, 3, 1, 0, 0);
+        ex("time-is-after", qb.from(Order.class).where(o -> o.getUpdateAt().isAfter(since)));
+        ex("time-between", qb.from(Order.class).where(o -> org.lambdaql.Cond.between(o.getUpdateAt(), since, until)));
+        ex("in-made-in-lambda", qb.from(Order.class).where(o -> List.of(1, 2).contains(o.getCnt())));
+        double half = 2.5;
+        ex("whole-number", qb.from(Order.class).where(o -> o.getCnt() >= half));
+
         // ---- SortQueryTest
         ex("sort-basic", qb.from(Order.class).where(o -> o.isActive()).orderBy(o -> desc(o.getPrice()).asc(o.getId())));
         ex("sort-nulls", qb.from(Order.class).orderBy(o -> asc(o.getDescription()).asc(o.getId())));

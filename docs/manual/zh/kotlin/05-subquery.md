@@ -57,7 +57,7 @@ assertEquals("select e0 from Order e0 where exists (select 1 from Item s1 where 
 
 <!-- sql: sub-exists -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select …
 from orders o1_0
 where exists(select 1 from items i1_0 where i1_0.order_id=o1_0.id and i1_0.qty>10)
@@ -84,7 +84,7 @@ assertEquals("select e0 from Order e0 where e0.status = 1 or not exists (select 
 
 <!-- sql: sub-not-exists -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select …
 from orders o1_0
 where o1_0.status=1 or not exists(select 1 from items i1_0 where i1_0.order_id=o1_0.id)
@@ -133,7 +133,7 @@ assertEquals("select e0 from Order e0 where e0.status not in (select s1.grade fr
 
 <!-- sql: sub-not-in -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select …
 from orders o1_0
 where o1_0.status not in (select c2_0.grade from customers c2_0)
@@ -193,7 +193,7 @@ assertEquals("select e0 from Order e0 where e0.price > (select avg(s1.price) fro
 
 <!-- sql: sub-scalar -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select …
 from orders o1_0
 where o1_0.price>(select avg(o2_0.price) from orders o2_0)
@@ -222,7 +222,7 @@ assertEquals("select e0 from Order e0 where (select count(s1) from Item s1 where
 
 <!-- sql: sub-count -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select …
 from orders o1_0
 where (select count(i1_0.id) from items i1_0 where i1_0.order_id=o1_0.id)>=2

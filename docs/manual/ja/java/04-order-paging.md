@@ -30,7 +30,7 @@ List<Order> rows = page.toList();
 - lambdaQL はソートのラムダ式を呼び出さず、バイトコードの opcode を解析します。ソート関数は順序を記述するだけです。ソートのラムダ式の外で呼び出すと `IllegalStateException`（`LQL-4046`）が発生します。
 
 `assertEquals` の文字列が、lambdaQL が作る HQL です。
-この章の例は、H2、MariaDB、Oracle で、同じソートを Java で行った結果と同じ順序で行を返します。
+この章の例は、H2、MariaDB、MySQL、PostgreSQL、Oracle で、同じソートを Java で行った結果と同じ順序で行を返します。
 `price`（`double`）、`status`（`short`）、`id` は NULL になりえないので、HQL に `nulls` の部分はありません。NULL になりうるキー（`description`、`updateAt`、顧客の `name`）には `nulls first` または `nulls last` が付きます（[4.4](#44-null-ordering-is-the-same-on-every-database) を参照）。
 
 <!-- region: SortQueryTest.java#sort-basic -->
@@ -47,7 +47,7 @@ assertEquals("select e0 from Order e0 where e0.active = true order by e0.price d
 
 <!-- sql: sort-basic -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select …
 from orders o1_0
 where o1_0.active=true
@@ -90,17 +90,15 @@ assertEquals("select e0 from Order e0 order by e0.price desc",
 
 <!-- sql: sort-key -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select …
 from orders o1_0
 order by o1_0.price
 ```
 
-**データベースごとの SQL**
-
 <!-- sql: sort-key#2 -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select …
 from orders o1_0
 order by o1_0.price desc
@@ -158,18 +156,16 @@ assertEquals("select e0 from Order e0 order by e0.description desc nulls first, 
 
 <!-- sql: sort-nulls -->
 ```sql
--- H2, MariaDB
+-- H2, MariaDB, MySQL
 select …
 from orders o1_0
 order by o1_0.description,o1_0.id
 
--- Oracle
+-- PostgreSQL, Oracle
 select …
 from orders o1_0
 order by o1_0.description asc nulls first,o1_0.id
 ```
-
-**データベースごとの SQL**
 
 <!-- sql: sort-nulls#2 -->
 ```sql
@@ -178,18 +174,16 @@ select …
 from orders o1_0
 order by o1_0.description asc nulls last,o1_0.id
 
--- MariaDB
+-- MariaDB, MySQL
 select …
 from orders o1_0
 order by case when (o1_0.description) is null then 1 else 0 end,o1_0.description,o1_0.id
 
--- Oracle
+-- PostgreSQL, Oracle
 select …
 from orders o1_0
 order by o1_0.description,o1_0.id
 ```
-
-**データベースごとの SQL**
 
 <!-- sql: sort-nulls#3 -->
 ```sql
@@ -198,12 +192,12 @@ select …
 from orders o1_0
 order by o1_0.description desc nulls first,o1_0.id
 
--- MariaDB
+-- MariaDB, MySQL
 select …
 from orders o1_0
 order by case when (o1_0.description) is null then 0 else 1 end,o1_0.description desc,o1_0.id
 
--- Oracle
+-- PostgreSQL, Oracle
 select …
 from orders o1_0
 order by o1_0.description desc,o1_0.id
@@ -240,18 +234,16 @@ OrderedSelectQuery<Order> q = qb.from(Order.class)
 
 <!-- sql: sort-dynamic -->
 ```sql
--- H2, MariaDB
+-- H2, MariaDB, MySQL
 select …
 from orders o1_0
 order by o1_0.description desc,o1_0.id
 
--- Oracle
+-- PostgreSQL, Oracle
 select …
 from orders o1_0
 order by o1_0.description desc nulls last,o1_0.id
 ```
-
-**データベースごとの SQL**
 
 <!-- sql: sort-dynamic#2 -->
 ```sql
@@ -260,12 +252,12 @@ select …
 from orders o1_0
 order by o1_0.description asc nulls last,o1_0.id
 
--- MariaDB
+-- MariaDB, MySQL
 select …
 from orders o1_0
 order by case when (o1_0.description) is null then 1 else 0 end,o1_0.description,o1_0.id
 
--- Oracle
+-- PostgreSQL, Oracle
 select …
 from orders o1_0
 order by o1_0.description,o1_0.id
@@ -361,13 +353,13 @@ assertEquals("select e0 from Order e0 left join e0.customer j1 order by j1.name 
 
 <!-- sql: sort-path -->
 ```sql
--- H2, MariaDB
+-- H2, MariaDB, MySQL
 select …
 from orders o1_0
 left join customers c1_0 on c1_0.id=o1_0.customer_id
 order by c1_0.name,o1_0.id
 
--- Oracle
+-- PostgreSQL, Oracle
 select …
 from orders o1_0
 left join customers c1_0 on c1_0.id=o1_0.customer_id
@@ -435,14 +427,14 @@ assertEquals("select e0 from Order e0 join e0.customer j1 where j1.name = :p1"
 
 <!-- sql: sort-path-where -->
 ```sql
--- H2, MariaDB
+-- H2, MariaDB, MySQL
 select …
 from orders o1_0
 join customers c1_0 on c1_0.id=o1_0.customer_id
 where c1_0.name=?
 order by c1_0.name desc,o1_0.price desc
 
--- Oracle
+-- PostgreSQL, Oracle
 select …
 from orders o1_0
 join customers c1_0 on c1_0.id=o1_0.customer_id
@@ -526,14 +518,14 @@ List<Order> rows = page.toList();
 
 <!-- sql: sort-page -->
 ```sql
--- H2, Oracle
+-- H2, PostgreSQL, Oracle
 select …
 from orders o1_0
 order by o1_0.status,o1_0.id
 offset ? rows
 fetch first ? rows only
 
--- MariaDB
+-- MariaDB, MySQL
 select …
 from orders o1_0
 order by o1_0.status,o1_0.id
@@ -565,18 +557,16 @@ assertEquals("select e0 from Order e0 where e0.active = true", q.hql());
 
 <!-- sql: page-only -->
 ```sql
--- H2, Oracle
+-- H2, PostgreSQL, Oracle
 select …
 from orders o1_0
 where o1_0.active=true
-order by o1_0.id
 fetch first ? rows only
 
--- MariaDB
+-- MariaDB, MySQL
 select …
 from orders o1_0
 where o1_0.active=true
-order by o1_0.id
 limit ?
 ```
 
@@ -648,13 +638,13 @@ assertEquals("select e0 from Order e0 where e0.active = true order by e0.descrip
 
 <!-- sql: sort-spec -->
 ```sql
--- H2, MariaDB
+-- H2, MariaDB, MySQL
 select …
 from orders o1_0
 where o1_0.active=true
 order by o1_0.description desc,o1_0.id
 
--- Oracle
+-- PostgreSQL, Oracle
 select …
 from orders o1_0
 where o1_0.active=true
@@ -683,7 +673,7 @@ assertEquals("select e0 from Order e0 order by e0.status asc, e0.id desc",
 
 <!-- sql: sort-spec-then -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select …
 from orders o1_0
 order by o1_0.status,o1_0.price desc
@@ -704,12 +694,12 @@ assertEquals("select e0 from Order e0 order by e0.description desc nulls last, e
 
 <!-- sql: sort-spec-reversed -->
 ```sql
--- H2, MariaDB
+-- H2, MariaDB, MySQL
 select …
 from orders o1_0
 order by o1_0.description desc,o1_0.id desc
 
--- Oracle
+-- PostgreSQL, Oracle
 select …
 from orders o1_0
 order by o1_0.description desc nulls last,o1_0.id desc

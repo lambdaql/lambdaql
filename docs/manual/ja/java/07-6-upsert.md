@@ -40,6 +40,15 @@ values (excluded.id,excluded.price)
 insert into archive(id,price)
 values (100,2.0) on duplicate key update price=values(price)
 
+-- MySQL
+insert into archive(id,price)
+values (100,2.0) as excluded(id,price) on duplicate key update price=excluded.price
+
+-- PostgreSQL
+insert into archive as a1_0(id,price)
+values (100,2.0) on conflict(id) do update
+set price=excluded.price
+
 -- Oracle
 merge into archive a1_0 using (select 100 id,2.0 price) excluded on (a1_0.id=excluded.id) when matched then update
 set a1_0.price=excluded.price when not matched then insert (id,price)
@@ -83,6 +92,15 @@ values (excluded.id,excluded.price)
 insert into archive(id,price)
 values (100,5.0) on duplicate key update price=(archive.price+5.0)
 
+-- MySQL
+insert into archive(id,price)
+values (100,5.0) as excluded(id,price) on duplicate key update price=(archive.price+5.0)
+
+-- PostgreSQL
+insert into archive as a1_0(id,price)
+values (100,5.0) on conflict(id) do update
+set price=(a1_0.price+5.0)
+
 -- Oracle
 merge into archive a1_0 using (select 100 id,5.0 price) excluded on (a1_0.id=excluded.id) when matched then update
 set a1_0.price=(a1_0.price+5.0) when not matched then insert (id,price)
@@ -117,8 +135,13 @@ int second = qb.insert(Archive.class).values(a -> { a.setId(300L); a.setPrice(2.
 
 <!-- sql: insert-ignore -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, Oracle
 insert into archive(id,price)
+select 300,1.0
+where not exists(select 1 from archive a2_0 where a2_0.id=300)
+
+-- PostgreSQL
+insert into archive as a1_0(id,price)
 select 300,1.0
 where not exists(select 1 from archive a2_0 where a2_0.id=300)
 ```

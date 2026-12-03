@@ -168,6 +168,96 @@ from orders o1_0
 left join customers c1_0 on c1_0.id=o1_0.customer_id
 where c1_0.id is null or (c1_0.id is not null and c1_0.name is null)
 
+-- @example str-lower
+-- HQL: select e0 from Order e0 where lower(e0.description) = 'park'
+select …
+from orders o1_0
+where lower(o1_0.description)='park'
+
+-- @example str-trim
+-- HQL: select e0 from Order e0 where trim(e0.description) = 'Kim'
+select …
+from orders o1_0
+where trim(BOTH from o1_0.description)='Kim'
+
+-- @example str-length
+-- HQL: select e0 from Order e0 where length(e0.description) > 3
+select …
+from orders o1_0
+where character_length(o1_0.description)>3
+
+-- @example str-empty
+-- HQL: select e0 from Order e0 where length(e0.description) = 0
+select …
+from orders o1_0
+where character_length(o1_0.description)=0
+
+-- @example str-blank
+-- HQL: select e0 from Order e0 where length(trim(e0.description)) = 0
+select …
+from orders o1_0
+where character_length(trim(BOTH from o1_0.description))=0
+
+-- @example str-ignore-case
+-- HQL: select e0 from Order e0 where lower(e0.description) = lower(:p1)
+select …
+from orders o1_0
+where lower(o1_0.description)=lower(?)
+
+-- @example str-substring
+-- HQL: select e0 from Order e0 where substring(e0.description, 1, 3) = 'lee'
+select …
+from orders o1_0
+where substr(o1_0.description,1,3)='lee'
+
+-- @example str-index-of
+-- HQL: select e0 from Order e0 where (locate('-', e0.description) - 1) = 3
+select …
+from orders o1_0
+where (position('-' in o1_0.description)-1)=3
+
+-- @example str-replace
+-- HQL: select e0 from Order e0 where replace(e0.description, '-', '_') = 'lee_01'
+select …
+from orders o1_0
+where replace(o1_0.description,'-','_')='lee_01'
+
+-- @example str-concat
+-- HQL: select e0 from Order e0 where concat(:p1, e0.description, '!') = 'A-PARK!'
+select …
+from orders o1_0
+where (?||o1_0.description||'!')='A-PARK!'
+
+-- @example str-concat-select
+-- HQL: select concat(e0.description, '#', str(e0.status)) from Order e0 where e0.status = 2
+select …
+from orders o1_0
+where o1_0.status=2
+
+-- @example time-is-after
+-- HQL: select e0 from Order e0 where e0.updateAt > :p1
+select …
+from orders o1_0
+where o1_0.update_at>?
+
+-- @example time-between
+-- HQL: select e0 from Order e0 where :p1 <= e0.updateAt and e0.updateAt <= :p2
+select …
+from orders o1_0
+where ?<=o1_0.update_at and o1_0.update_at<=?
+
+-- @example in-made-in-lambda
+-- HQL: select e0 from Order e0 where e0.cnt in (:p1)
+select …
+from orders o1_0
+where o1_0.cnt in (?,?)
+
+-- @example whole-number
+-- HQL: select e0 from Order e0 where e0.cnt >= :p1
+select …
+from orders o1_0
+where o1_0.cnt>=?
+
 -- @example sort-basic
 -- HQL: select e0 from Order e0 where e0.active = true order by e0.price desc, e0.id asc
 select …

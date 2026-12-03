@@ -87,7 +87,11 @@ public final class HostEvaluator {
         Object array = java.lang.reflect.Array.newInstance(classOf(a.type().getElementType()), a.items().size());
         for (int k = 0; k < a.items().size(); k++) {
             Expr item = a.items().get(k);
-            if (item != null) java.lang.reflect.Array.set(array, k, eval(item, captured));
+            if (item == null) continue;
+            Object value = eval(item, captured);
+            // a primitive array takes the exact wrapper type: 1 for a short[] is an Integer in the bytecode
+            if (a.type().getElementType().getSort() != Type.OBJECT) value = toPrimitive(value, a.type().getElementType());
+            java.lang.reflect.Array.set(array, k, value);
         }
         return array;
     }

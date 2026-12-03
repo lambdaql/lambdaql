@@ -39,7 +39,7 @@ lambdaQL 根据参数个数区分这两种写法。
 
 示例使用[示例实体](02-getting-started.md#example-entities)。`price` 是 `double`，`status` 是 `short`，`Customer.id` 是 `int`，`Customer.grade` 是 `Integer`。
 示例数据中有等级 5、2、NULL，以及一个没有客户的订单。
-本章示例在 H2、MariaDB、Oracle 上返回的行，与在 Java 中用同一条件过滤的结果相同。
+本章示例在 H2、MariaDB、MySQL、PostgreSQL、Oracle 上返回的行，与在 Java 中用同一条件过滤的结果相同。
 
 ## 5.2 EXISTS
 
@@ -58,7 +58,7 @@ assertEquals("select e0 from Order e0 where exists (select 1 from Item s1 where 
 
 <!-- sql: sub-exists -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select …
 from orders o1_0
 where exists(select 1 from items i1_0 where i1_0.order_id=o1_0.id and i1_0.qty>10)
@@ -85,7 +85,7 @@ assertEquals("select e0 from Order e0 where e0.status = 1 or not exists (select 
 
 <!-- sql: sub-not-exists -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select …
 from orders o1_0
 where o1_0.status=1 or not exists(select 1 from items i1_0 where i1_0.order_id=o1_0.id)
@@ -110,7 +110,7 @@ assertEquals("select e0 from Order e0 where e0.customer.id in"
 
 <!-- sql: sub-in -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select …
 from orders o1_0
 where o1_0.customer_id in (select c2_0.id from customers c2_0 where c2_0.grade is not null and c2_0.grade>3)
@@ -142,7 +142,7 @@ SelectQuery<Order> withoutNull = qb.from(Order.class)
 
 <!-- sql: sub-not-in -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select …
 from orders o1_0
 where o1_0.status not in (select c2_0.grade from customers c2_0)
@@ -203,7 +203,7 @@ assertEquals("select e0 from Order e0 where e0.price > (select avg(s1.price) fro
 
 <!-- sql: sub-scalar -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select …
 from orders o1_0
 where o1_0.price>(select avg(o2_0.price) from orders o2_0)
@@ -231,7 +231,7 @@ assertEquals("select e0 from Order e0 where (select count(s1) from Item s1 where
 
 <!-- sql: sub-count -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select …
 from orders o1_0
 where (select count(i1_0.id) from items i1_0 where i1_0.order_id=o1_0.id)>=2
@@ -260,12 +260,12 @@ assertThrows(LambdaQLException.class, () -> qb.from(Order.class)
 
 <!-- sql: sub-top-one -->
 ```sql
--- H2, Oracle
+-- H2, PostgreSQL, Oracle
 select …
 from orders o1_0
 where o1_0.id=(select o2_0.id from orders o2_0 where o2_0.customer_id=o1_0.customer_id order by o2_0.price desc,o2_0.id fetch first 1 rows only)
 
--- MariaDB
+-- MariaDB, MySQL
 select …
 from orders o1_0
 where o1_0.id=(select o2_0.id from orders o2_0 where o2_0.customer_id=o1_0.customer_id order by o2_0.price desc,o2_0.id limit 1)
@@ -300,7 +300,7 @@ assertEquals("select e0 from Customer e0 where exists (select 1 from Order s1 wh
 
 <!-- sql: sub-nested -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select …
 from customers c1_0
 where exists(select 1 from orders o1_0 where o1_0.customer_id=c1_0.id and exists(select 1 from items i1_0 where i1_0.order_id=o1_0.id and i1_0.qty>10))

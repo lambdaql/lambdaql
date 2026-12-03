@@ -89,7 +89,7 @@ val prices: List<Double> = q.toList()
 
 <!-- sql: value -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select o1_0.price
 from orders o1_0
 where o1_0.status=1
@@ -170,7 +170,7 @@ assertEquals("select e0.id, e0.status, e0.active from Order e0", triples.toHql()
 
 <!-- sql: record -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select o1_0.id,c1_0.name,o1_0.price
 from orders o1_0
 left join customers c1_0 on c1_0.id=o1_0.customer_id
@@ -245,7 +245,7 @@ val t: Total? = q.one().orElse(null)
 
 <!-- sql: total -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select count(*),avg(o1_0.price)
 from orders o1_0
 where o1_0.status=1
@@ -318,7 +318,7 @@ assertEquals("select e0.customer.id, e0.status, count(*) from Order e0 group by 
 
 <!-- sql: group-many -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select o1_0.customer_id,o1_0.status,count(*)
 from orders o1_0
 where o1_0.customer_id is not null
@@ -425,7 +425,7 @@ val prices = q.toSet()
 
 <!-- sql: distinct -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select distinct o1_0.price
 from orders o1_0
 order by o1_0.price desc
@@ -454,14 +454,14 @@ assertEquals("select e0.price from Order e0 order by e0.price desc, e0.id asc", 
 
 <!-- sql: value-page -->
 ```sql
--- H2, Oracle
+-- H2, PostgreSQL, Oracle
 select o1_0.price
 from orders o1_0
 order by o1_0.price desc,o1_0.id
 offset ? rows
 fetch first ? rows only
 
--- MariaDB
+-- MariaDB, MySQL
 select o1_0.price
 from orders o1_0
 order by o1_0.price desc,o1_0.id

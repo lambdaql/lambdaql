@@ -212,7 +212,7 @@ lambdaQL 会记录 **WARN**（`LQL-5001`）。例外：在 Oracle 上存在相�
 | R15 | `?:` | 值中为 `coalesce(a, b)`。条件中的布尔 elvis 变为 `(x is not null and x = true)`。作为值的布尔 elvis 会被拒绝（KC21） |
 | R16 | 关联 join | 已被 R24 取代 |
 | R17 | `===`、`!==` | 与 `==` 一样是值相等 |
-| R18 | 区间 `in a..b`、`until`、`..<`、`!in` | `a <= x and x < b + 1`（常量）、`:p1 <= x and x <= :p2`（捕获值、日期·时间区间、捕获的区间）、`a > x or x >= b + 1`（`!in`）。不会自动添加 null 保护。可空主体会被拒绝 |
+| R18 | 区间 `in a..b`、`until`、`..<`、`!in` | `a <= x and x < b + 1`（常量）、`:p1 <= x and x <= :p2`（捕获值、日期·时间区间、捕获的区间）、`a > x or x >= b + 1`（`!in`）。平台类型主体不会自动添加 null 保护。`Int?` 主体包含 Kotlin 写入的 null 检查（`x is not null and …`） |
 | R19 | 集合 `x in c`、`x !in c`（捕获的 `c`） | `x in (:p)`、`x not in (:p)`（SQL 语义）。null 元素：报错。空集合：FALSE / TRUE |
 | R20 | 分支以 `true`/`false` 结尾、没有主体的 `when { }` | 条件的 `OR`。带主体的 `when (subject)` 会被拒绝（`LQL-2010`） |
 | R21 | Kotlin 字符串函数 | `startsWith`、`endsWith`、`contains`（包括 `ignoreCase`）为 `like`。`lowercase`、`trim`、`length`、`substring`、`indexOf`、`replace`、模板为 HQL 标准函数（位置平移 1）。`isEmpty`、`isNullOrEmpty`、`isBlank`、`isNullOrBlank`、`equals(ignoreCase = true)` 为条件。`equals(text)` 与 `==` 相同 |

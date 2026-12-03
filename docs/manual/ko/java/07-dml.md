@@ -93,7 +93,7 @@ assertEquals("update Order e0 set e0.description = 'done' where e0.status = 2", 
 
 <!-- sql: update-value -->
 ```sql
--- H2, MariaDB
+-- H2, MariaDB, MySQL, PostgreSQL
 update orders o1_0
 set description='done'
 where o1_0.status=2

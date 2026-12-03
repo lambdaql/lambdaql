@@ -485,19 +485,24 @@ class ManualKotlinWhereTest {
     }
 
     @Test
-    fun rangeRejected() {
-        // @start region="range-rejected"
-        // a range of a nullable subject is a range object: not translated
-        val nullable = assertThrows<LambdaQLException> {
-            qb.from(Order::class.java).where { it.customer?.grade in 1..5 }.toHql()
-        }
-        assertTrue(nullable.message!!.startsWith("[LQL-3008]"))
+    fun nullableRange() {
+        // @start region="range-nullable"
+        // a nullable subject (it.customer?.grade): Kotlin writes the null check, so in and !in keep the Kotlin meaning
+        val inRange = qb.from(Order::class.java).where { it.customer?.grade in 1..5 }
+        assertEquals("select e0 from Order e0 join e0.customer j1 where j1.grade is not null and 1 <= j1.grade and j1.grade <= 5",
+            inRange.toHql().hql())
 
-        // write the two comparisons instead
-        val q = qb.from(Order::class.java).where { it.customer?.grade != null && it.customer!!.grade!! >= 1 && it.customer!!.grade!! <= 5 }
-        assertEquals("select e0 from Order e0 join e0.customer j1 where j1.grade is not null and j1.grade >= 1 and j1.grade <= 5", q.toHql().hql())
+        // null !in 1..5 is true: an order without a customer, or with a NULL grade, matches
+        val outside = qb.from(Order::class.java).where { it.customer?.grade !in 1..5 }
+        assertEquals("select e0 from Order e0 left join e0.customer j1 where j1.grade is null or 1 > j1.grade or j1.grade > 5",
+            outside.toHql().hql())
         // @end
-        assertEquals(ids(orders.filter { it.customer?.grade != null && it.customer!!.grade!! in 1..5 }), ids(q.toList()))
+        assertEquals(ids(orders.filter { it.customer?.grade in 1..5 }), ids(inRange.toList()))
+        assertEquals(ids(orders.filter { it.customer?.grade !in 1..5 }), ids(outside.toList()))
+        // a captured range is read when the query runs
+        val band = 1..3
+        val captured = qb.from(Order::class.java).where { it.customer?.grade in band }
+        assertEquals(ids(orders.filter { it.customer?.grade in band }), ids(captured.toList()))
     }
 
     @Test

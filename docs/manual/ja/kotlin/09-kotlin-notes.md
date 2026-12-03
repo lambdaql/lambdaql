@@ -70,7 +70,7 @@ assertEquals("select e0 from Order e0 where e0.status = 1 and e0.price > 100.0",
 
 <!-- sql: to-hql -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select …
 from orders o1_0
 where o1_0.status=1 and o1_0.price>100.0
@@ -254,7 +254,7 @@ assertEquals("select e0 from Order e0 where e0.customer is not null and e0.custo
 
 <!-- sql: path-literal -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select …
 from orders o1_0
 join customers c1_0 on c1_0.id=o1_0.customer_id
@@ -285,7 +285,7 @@ assertEquals("select e0 from Order e0 join e0.customer j1 where j1.name is null"
 
 <!-- sql: no-association -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select …
 from orders o1_0
 where o1_0.customer_id is null
@@ -388,9 +388,10 @@ val anyOf = qb.from(Order::class.java).where { when { it.status.toInt() == 3 -> 
 assertEquals("select e0 from Order e0 where e0.status = 3 or e0.price > 200.0", anyOf.toHql().hql())
 ```
 
-**nullable な対象には null ガードが付きません**。Kotlin は `null in 1..5` を false、`null !in 1..5` を true と定義しています。
-lambdaQL はガードを追加しません。NULL の対象は、`in` でも返されず、`!in` でも返され **ません**（SQL のルール）。
+**プラットフォーム型の対象には null ガードが付きません**。Kotlin は `null in 1..5` を false、`null !in 1..5` を true と定義しています。
+Java のエンティティの `Integer` プロパティ（`it.cnt`）はプラットフォーム型なので、Kotlin は null チェックなしで 2 つの比較にコンパイルし、lambdaQL もガードを追加しません。NULL の対象は、`in` でも返されず、`!in` でも返され **ません**（SQL のルール）。
 NULL の行が欲しいなら、`it.cnt == null || it.cnt !in 1..5` と書いてください。
+`?.` で得た `Int?` の対象（`it.customer?.grade in 1..5`）には Kotlin が null チェックを書き込むので、`!in` では NULL の行が結果に含まれます（[3.9.1](03-where.md#391-ranges)）。
 
 キャプチャしたコレクションに対する `!in` も同じです。上の例の `x not in (:p1)` は NULL の行を返しません（SQL の意味）。
 

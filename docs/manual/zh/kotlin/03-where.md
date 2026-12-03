@@ -48,7 +48,7 @@ val orders: List<Order> = q.toList()
 
 <!-- sql: to-hql -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select …
 from orders o1_0
 where o1_0.status=1 and o1_0.price>100.0
@@ -70,7 +70,7 @@ assertEquals("select e0 from Order e0 where e0.status = 1 and e0.active = true",
 
 <!-- sql: many-where -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select …
 from orders o1_0
 where o1_0.status=1 and o1_0.active=true
@@ -307,6 +307,21 @@ val longer = qb.from(Order::class.java).where { it.description!!.length > 3 }
 assertEquals("select e0 from Order e0 where length(e0.description) > 3", longer.toHql().hql())
 ```
 
+**各数据库的 SQL**
+
+<!-- sql: str-length -->
+```sql
+-- H2, MariaDB, MySQL, PostgreSQL
+select …
+from orders o1_0
+where character_length(o1_0.description)>3
+
+-- Oracle
+select …
+from orders o1_0
+where length(o1_0.description)>3
+```
+
 <!-- region: KotlinStringFunctionTest.kt#empty-blank -->
 ```kotlin
 val empty = qb.from(Order::class.java).where { it.description!!.isEmpty() }
@@ -318,6 +333,21 @@ assertEquals("select e0 from Order e0 where e0.description is null or length(e0.
 
 val blank = qb.from(Order::class.java).where { it.description!!.isBlank() }
 assertEquals("select e0 from Order e0 where length(trim(e0.description)) = 0", blank.toHql().hql())
+```
+
+**各数据库的 SQL**
+
+<!-- sql: str-blank -->
+```sql
+-- H2, MariaDB, MySQL, PostgreSQL
+select …
+from orders o1_0
+where character_length(trim(BOTH from o1_0.description))=0
+
+-- Oracle
+select …
+from orders o1_0
+where length(trim(BOTH from o1_0.description))=0
 ```
 
 <!-- region: KotlinStringFunctionTest.kt#ignore-case -->
@@ -341,6 +371,39 @@ val replaced = qb.from(Order::class.java).where { it.description!!.replace("-", 
 assertEquals("select e0 from Order e0 where replace(e0.description, '-', '_') = 'lee_01'", replaced.toHql().hql())
 ```
 
+**各数据库的 SQL**
+
+<!-- sql: str-substring -->
+```sql
+-- H2, MariaDB, MySQL
+select …
+from orders o1_0
+where substring(o1_0.description,1,3)='lee'
+
+-- PostgreSQL, Oracle
+select …
+from orders o1_0
+where substr(o1_0.description,1,3)='lee'
+```
+
+<!-- sql: str-index-of -->
+```sql
+-- H2, MariaDB, MySQL
+select …
+from orders o1_0
+where (locate('-',o1_0.description)-1)=3
+
+-- PostgreSQL
+select …
+from orders o1_0
+where (position('-' in o1_0.description)-1)=3
+
+-- Oracle
+select …
+from orders o1_0
+where (instr(o1_0.description,'-')-1)=3
+```
+
 字符串模板和 `+` 会变为 `concat(...)`。非字符串的值用 `str(x)` 转换。
 
 <!-- region: KotlinStringFunctionTest.kt#template -->
@@ -351,6 +414,21 @@ assertEquals("select e0 from Order e0 where concat(:p1, e0.description, '!') = '
 
 val labels = qb.from(Order::class.java).where { it.status.toInt() == 2 }.select { it.description + "#" + it.status }
 assertEquals("select concat(e0.description, '#', str(e0.status)) from Order e0 where e0.status = 2", labels.toHql().hql())
+```
+
+**各数据库的 SQL**
+
+<!-- sql: str-concat -->
+```sql
+-- H2, PostgreSQL, Oracle
+select …
+from orders o1_0
+where (?||o1_0.description||'!')='A-PARK!'
+
+-- MariaDB, MySQL
+select …
+from orders o1_0
+where concat(?,o1_0.description,'!')='A-PARK!'
 ```
 
 只使用捕获值的模板会在 Kotlin 中构建字符串后绑定。
@@ -456,7 +534,7 @@ assertEquals("select e0 from Order e0 where e0.id not in (:p1)", notInList.toHql
 
 <!-- sql: not-in -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select …
 from orders o1_0
 where o1_0.id not in (?,?)
@@ -470,7 +548,7 @@ assertEquals("select e0 from Order e0 where e0.status in (:p1)", q.toHql().hql()
 
 `statuses` 是捕获的 `listOf<Short>(1, 3)`。
 
-`!in` 变为 `not in`。可能为 NULL 的列也只生成简单的 `not in`（SQL 语义）。
+`!in` 变为 `not in`。  
 值为 NULL 的行不匹配 `not in`，lambdaQL 以 `DEBUG` 级别记录 `LQL-5009`。Kotlin 的 `!in` 对 NULL 值为 true，因此要保留这些行，请像 `it.description == null || it.description !in descs` 这样写出 null 检查。
 
 | 情况 | 结果 |
@@ -481,7 +559,7 @@ assertEquals("select e0 from Order e0 where e0.status in (:p1)", q.toHql().hql()
 | 空集合 | `in` 为 FALSE，`!in` 为 TRUE（Hibernate 生成 `1=0` / `1=1`） |
 | 1,500 个元素 | 在 H2、MariaDB 和 Oracle 23ai 上用一条语句即可运行（较旧的 Oracle 版本有 1,000 个的限制；未验证） |
 | 集合是实体集合：`item in it.items` | **拒绝**。请使用 `exists()` 子查询（[5. 子查询](05-subquery.md)） |
-| 在 Lambda 表达式内部创建的集合和数组：`it.cnt in listOf(1, 2)`、`setOf(...)`、`arrayOf(...)` | 支持。与捕获的集合一样，在查询执行时于 Kotlin 中创建并绑定 |
+| 在 Lambda 表达式内部创建的集合和数组：`it.cnt in listOf(1, 2)`、`setOf(...)`、`arrayOf(...)`、`intArrayOf(...)` | 支持。与捕获的集合一样，在查询执行时于 Kotlin 中创建并绑定 |
 
 在 Lambda 表达式内部创建的集合也生成与捕获集合相同的 SQL。
 
@@ -547,25 +625,25 @@ assertEquals("select e0 from Order e0 where e0.description >= 'a' and e0.descrip
 | `!in` | 是。反转比较并用 `or` 连接 |
 | 捕获值作边界（`lo..hi`） | 是。绑定参数 |
 | 日期·时间及其他 `Comparable` 的区间（`LocalDate`、`LocalDateTime`、`BigDecimal`）、捕获的区间（`val period = from..to`） | 是。两个比较 |
-| 可空主体（`Int?`） | 否（`LQL-3008`） |
+| 可空主体（`Int?`、通过 `?.` 得到的值） | 是。包含 Kotlin 写入的 null 检查（`x is not null and …`） |
 | `downTo`、`step` | 是。展开值并以 `in (:p1)` 绑定 |
 
 **可能为 NULL 的主体。** Java 实体的 `Integer` 属性（`cnt`）是平台类型，编译器把它编译为两个比较。lambdaQL **不会**添加 null 守卫。
-通过 `?.` 得到的 `Int?` 主体会被编译为区间对象，因此会被拒绝。请写成两个比较。
+通过 `?.` 得到的 `Int?` 主体由 Kotlin 写入 null 检查，因此 `in` 和 `!in` 的结果都与 Kotlin 相同。`null !in 1..5` 为真，所以使用 `!in` 时，没有客户或等级为 NULL 的订单也会出现在结果中。
 
 注：示例中 `cnt` 列的值为 NULL 的行不会返回。
 
-<!-- region: ManualKotlinWhereTest.kt#range-rejected -->
+<!-- region: ManualKotlinWhereTest.kt#range-nullable -->
 ```kotlin
-// a range of a nullable subject is a range object: not translated
-val nullable = assertThrows<LambdaQLException> {
-    qb.from(Order::class.java).where { it.customer?.grade in 1..5 }.toHql()
-}
-assertTrue(nullable.message!!.startsWith("[LQL-3008]"))
+// a nullable subject (it.customer?.grade): Kotlin writes the null check, so in and !in keep the Kotlin meaning
+val inRange = qb.from(Order::class.java).where { it.customer?.grade in 1..5 }
+assertEquals("select e0 from Order e0 join e0.customer j1 where j1.grade is not null and 1 <= j1.grade and j1.grade <= 5",
+    inRange.toHql().hql())
 
-// write the two comparisons instead
-val q = qb.from(Order::class.java).where { it.customer?.grade != null && it.customer!!.grade!! >= 1 && it.customer!!.grade!! <= 5 }
-assertEquals("select e0 from Order e0 join e0.customer j1 where j1.grade is not null and j1.grade >= 1 and j1.grade <= 5", q.toHql().hql())
+// null !in 1..5 is true: an order without a customer, or with a NULL grade, matches
+val outside = qb.from(Order::class.java).where { it.customer?.grade !in 1..5 }
+assertEquals("select e0 from Order e0 left join e0.customer j1 where j1.grade is null or 1 > j1.grade or j1.grade > 5",
+    outside.toHql().hql())
 ```
 
 **日期和时间的区间。** `LocalDate`、`LocalDateTime` 等的区间也会变为两个比较。`..<` 不包含终点。
@@ -597,7 +675,7 @@ val own = qb.from(Order::class.java).where { it.updateAt.isBetween(from, to) }
 assertEquals("select e0 from Order e0 where e0.updateAt >= :p1 and e0.updateAt <= :p2", own.toHql().hql())
 ```
 
-示例代码：[`ManualKotlinWhereTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinWhereTest.kt)（`ranges`、`range-rejected`）、[`KotlinTimeCompareTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinTimeCompareTest.kt)（`range`、`own-extension`）。
+示例代码：[`ManualKotlinWhereTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinWhereTest.kt)（`ranges`、`range-nullable`）、[`KotlinTimeCompareTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinTimeCompareTest.kt)（`range`、`own-extension`）。
 
 <a id="310-and-or-not"></a>
 ## 3.10 AND、OR、NOT
@@ -900,16 +978,14 @@ assertEquals("select e0 from Order e0 where e0.price > :p1", some.toHql().hql())
 
 <!-- sql: captured-null-guard -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select …
 from orders o1_0
 ```
 
-**各数据库的 SQL**
-
 <!-- sql: captured-null-guard#2 -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select …
 from orders o1_0
 where o1_0.price>?
@@ -999,7 +1075,7 @@ assertEquals("select e0 from Order e0 join e0.customer j1 where j1.name = :p1", 
 
 <!-- sql: inner-join -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select …
 from orders o1_0
 join customers c1_0 on c1_0.id=o1_0.customer_id
@@ -1030,7 +1106,7 @@ assertEquals("select e0 from Order e0 left join e0.customer j1 where e0.status =
 
 <!-- sql: safe-call-or -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select …
 from orders o1_0
 left join customers c1_0 on c1_0.id=o1_0.customer_id
@@ -1051,7 +1127,7 @@ assertEquals("select e0 from Order e0 left join e0.customer j1 where j1.name is 
 
 <!-- sql: safe-call-null -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select …
 from orders o1_0
 left join customers c1_0 on c1_0.id=o1_0.customer_id
@@ -1083,18 +1159,16 @@ assertEquals("select e0 from Order e0 join e0.customer j1 where e0.customer is n
 
 <!-- sql: null-guard -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select …
 from orders o1_0
 left join customers c1_0 on c1_0.id=o1_0.customer_id
 where c1_0.id is null or c1_0.name=?
 ```
 
-**各数据库的 SQL**
-
 <!-- sql: null-guard#2 -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select …
 from orders o1_0
 join customers c1_0 on c1_0.id=o1_0.customer_id
@@ -1144,7 +1218,7 @@ assertEquals("select e0 from Order e0 where e0.customer is null", q.toHql().hql(
 
 <!-- sql: no-association -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select …
 from orders o1_0
 where o1_0.customer_id is null
@@ -1196,7 +1270,6 @@ assertEquals("select e0 from Item e0 where e0.qty > 0 and e0.price > (2.0 * e0.q
 | Lambda 表达式中的 Lambda 表达式 | `ids.any { id -> id == it.id }` | 使用 `in`（[3.9](#39-collections-in)）或子查询 |
 | 没有同等含义 SQL 函数的字符串函数和其他标准库函数（`LQL-3008`）。支持的函数见 [3.7.1](#371-string-functions) | `it.description!!.padStart(5)`、`split(",")` | 直接比较 |
 | 编译为 `switch` 的 `when`（`LQL-2010`） | `when (it.status.toInt()) { 1, 2 -> true; else -> false }` | 用 `\|\|` 连接的比较（[3.11.1](#3111-when)） |
-| 可空主体的区间（`LQL-3008`） | `it.customer?.grade in 1..5` | 写成两个比较（[3.9.1](#391-ranges)） |
 | 自己写的非 inline 扩展函数 | `it.isOpen()` | 改为 `inline fun`，或直接写出条件 |
 | 实体上的其他方法 | `it.calcSomething()` | 只使用属性 |
 | 实体集合路径 | `it.items.size > 0` | `exists()` 子查询 |

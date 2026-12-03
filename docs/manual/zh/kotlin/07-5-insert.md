@@ -26,8 +26,12 @@ val error = assertThrows(LambdaQLException::class.java) {
 
 <!-- sql: insert -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, Oracle
 insert into archive(id,price,customer_name)
+values (100,9.5,'Kim')
+
+-- PostgreSQL
+insert into archive as a1_0(id,price,customer_name)
 values (100,9.5,'Kim')
 ```
 
@@ -79,8 +83,12 @@ assertEquals("insert into Archive (id, price) values (:p1, :p2), (:p3, :p4)", i.
 
 <!-- sql: insert-list -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, Oracle
 insert into archive(id,price)
+values (?,?), (?,?)
+
+-- PostgreSQL
+insert into archive as a1_0(id,price)
 values (?,?), (?,?)
 ```
 
@@ -131,8 +139,15 @@ assertEquals("insert into Archive (id, price, customerName) select e0.id, e0.pri
 
 <!-- sql: insert-select -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, Oracle
 insert into archive(id,price,customer_name)
+select o1_0.id,o1_0.price,c1_0.name
+from orders o1_0
+left join customers c1_0 on c1_0.id=o1_0.customer_id
+where o1_0.status=1
+
+-- PostgreSQL
+insert into archive as a1_0(id,price,customer_name)
 select o1_0.id,o1_0.price,c1_0.name
 from orders o1_0
 left join customers c1_0 on c1_0.id=o1_0.customer_id
@@ -189,8 +204,16 @@ assertEquals("insert into Summary (customerId, total, cnt) select e0.customer.id
 
 <!-- sql: insert-group -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, Oracle
 insert into summary(customer_id,total,cnt)
+select o1_0.customer_id,sum(o1_0.price),count(*)
+from orders o1_0
+where o1_0.customer_id is not null
+group by o1_0.customer_id
+having count(*)>=2
+
+-- PostgreSQL
+insert into summary as s1_0(customer_id,total,cnt)
 select o1_0.customer_id,sum(o1_0.price),count(*)
 from orders o1_0
 where o1_0.customer_id is not null

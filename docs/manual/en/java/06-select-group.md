@@ -46,7 +46,7 @@ The examples use these entities (see [2. Getting started](02-getting-started.md#
 | `Item` | `order`, `price`, `qty` |
 
 `price` is a `double`, `status` is a `short`, and `Customer.id` is an `int`. The example data has one order without a customer.
-The examples in this chapter return the same values on H2, MariaDB and Oracle as the same computation done in Java.
+The examples in this chapter return the same values on H2, MariaDB, MySQL, PostgreSQL and Oracle as the same computation done in Java.
 
 The examples use these result types:
 
@@ -83,7 +83,7 @@ assertEquals("select e0.price from Order e0 where e0.status = 1 order by e0.pric
 
 <!-- sql: value -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select o1_0.price
 from orders o1_0
 where o1_0.status=1
@@ -138,7 +138,7 @@ assertEquals("select e0.id, j1.name, e0.price from Order e0 left join e0.custome
 
 <!-- sql: record -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select o1_0.id,c1_0.name,o1_0.price
 from orders o1_0
 left join customers c1_0 on c1_0.id=o1_0.customer_id
@@ -207,7 +207,7 @@ assertEquals("select count(*), avg(e0.price) from Order e0 where e0.status = 1",
 
 <!-- sql: total -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select count(*),avg(o1_0.price)
 from orders o1_0
 where o1_0.status=1
@@ -272,7 +272,7 @@ assertEquals("select e0.customer.id, e0.status, count(*) from Order e0 where e0.
 
 <!-- sql: group-many -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select o1_0.customer_id,o1_0.status,count(*)
 from orders o1_0
 where o1_0.customer_id is not null
@@ -335,7 +335,7 @@ assertEquals("select e0.customer.id, count(*), sum(e0.price) from Order e0 group
 
 <!-- sql: group-by -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select o1_0.customer_id,count(*),sum(o1_0.price)
 from orders o1_0
 group by o1_0.customer_id
@@ -378,7 +378,7 @@ List<Double> prices = q.toSet().stream().toList();
 
 <!-- sql: distinct -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select distinct o1_0.price
 from orders o1_0
 order by o1_0.price desc
@@ -408,14 +408,14 @@ List<Double> page = paged.toList();
 
 <!-- sql: value-page -->
 ```sql
--- H2, Oracle
+-- H2, PostgreSQL, Oracle
 select o1_0.price
 from orders o1_0
 order by o1_0.price desc,o1_0.id
 offset ? rows
 fetch first ? rows only
 
--- MariaDB
+-- MariaDB, MySQL
 select o1_0.price
 from orders o1_0
 order by o1_0.price desc,o1_0.id
@@ -442,7 +442,7 @@ After a join, every lambda expression takes all entities in join order:
 `where((o, c) -> ...)`, `orderBy((o, c) -> asc(c.getName()).desc(o.getPrice()))`, `select((o, c) -> ...)`.
 The aliases of the joined entities are `e1`, `e2`.
 
-The examples below return the same rows on H2, MariaDB and Oracle as the same computation done in Java.
+The examples below return the same rows on H2, MariaDB, MySQL, PostgreSQL and Oracle as the same computation done in Java.
 
 <!-- region: JoinQueryTest.java#join -->
 ```java
@@ -756,7 +756,7 @@ assertEquals("select e0.customerId, e0.cnt, e0.total from (select d0.customer.id
 ```
 
 In this example, `Stat` is `record Stat(Integer customerId, Long cnt, Double total)`.
-The result rows and `count()` are the same on H2, MariaDB and Oracle as the same computation done in Java.
+The result rows and `count()` are the same on H2, MariaDB, MySQL, PostgreSQL and Oracle as the same computation done in Java.
 
 - The alias of the inner query is `d0` (joins are `dj1`, ...), and the alias of the outer query is `e0`.
 - Each record component gives a column name: `as customerId`, `as cnt`, `as total`.

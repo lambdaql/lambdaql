@@ -337,7 +337,25 @@ public final class Decoder implements Opcodes {
                     for (int k = 0; k < count; k++) items.add(null);
                     stack.add(new Expr.ArrayOf(Type.getType("[" + Type.getObjectType(((TypeInsnNode) n).desc).getDescriptor()), items));
                 }
-                case AASTORE -> {
+                case NEWARRAY -> {
+                    // an array of a primitive type, for example Kotlin intArrayOf(1, 2) (ROADMAP D81): the size must be a constant
+                    Expr size = popExpr(stack, line);
+                    if (!(size instanceof Expr.Const c) || !(c.value() instanceof Integer count)) throw error(line, LqlMessage.ARRAY_SIZE_NOT_CONSTANT);
+                    String element = switch (((IntInsnNode) n).operand) {
+                        case Opcodes.T_BOOLEAN -> "Z";
+                        case Opcodes.T_CHAR -> "C";
+                        case Opcodes.T_FLOAT -> "F";
+                        case Opcodes.T_DOUBLE -> "D";
+                        case Opcodes.T_BYTE -> "B";
+                        case Opcodes.T_SHORT -> "S";
+                        case Opcodes.T_INT -> "I";
+                        default -> "J";
+                    };
+                    List<Expr> items = new ArrayList<>();
+                    for (int k = 0; k < count; k++) items.add(null);
+                    stack.add(new Expr.ArrayOf(Type.getType("[" + element), items));
+                }
+                case AASTORE, IASTORE, LASTORE, FASTORE, DASTORE, BASTORE, CASTORE, SASTORE -> {
                     Expr value = popExpr(stack, line), index = popExpr(stack, line), array = popExpr(stack, line);
                     if (!(array instanceof Expr.ArrayOf arr) || !(index instanceof Expr.Const c) || !(c.value() instanceof Integer k)) {
                         throw error(line, LqlMessage.ARRAY_INDEX_NOT_CONSTANT);

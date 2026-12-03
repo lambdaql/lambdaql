@@ -240,7 +240,7 @@ List<Order> orders = query.toList();
 
 <!-- sql: to-hql -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select …
 from orders o1_0
 where o1_0.status=1 and o1_0.price>100.0
@@ -276,7 +276,7 @@ List<Order> orders = query.toList();
 
 <!-- sql: start-captured -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select …
 from orders o1_0
 where o1_0.status=? and o1_0.price>=?
@@ -300,7 +300,7 @@ assertEquals("select e0 from Order e0 where e0.active = true and (e0.status = 1 
 
 <!-- sql: start-many-where -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select …
 from orders o1_0
 where o1_0.active=true and (o1_0.status=1 or o1_0.status=2)
@@ -339,7 +339,7 @@ assertEquals("select e0 from Order e0 join e0.customer j1 where j1.name = :p1", 
 
 <!-- sql: inner-join -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select …
 from orders o1_0
 join customers c1_0 on c1_0.id=o1_0.customer_id
@@ -368,7 +368,7 @@ null ガード（`o.getCustomer() == null || ...`）を書くと、顧客のな�
 
 「`where` の後」とは、`qb.from(...)` と `where(...)` で得られるクエリ（型は `SelectQuery`）のことです。このマニュアルではこれを **where 段階** と呼びます。`where` なしで、`qb.from(...)` のすぐ後にこれらの関数を呼ぶこともできます。
 
-次の例は [例で使うエンティティ](#example-entities) を使い、H2、MariaDB、Oracle で同じ結果になります。
+次の例は [例で使うエンティティ](#example-entities) を使い、H2、MariaDB、MySQL、PostgreSQL、Oracle で同じ結果になります。
 `price` は `double` なのでソートに `nulls` の部分がなく、`Order` には enum の `kind` があります。
 
 <a id="first"></a>
@@ -392,35 +392,31 @@ Optional<Order> none = qb.from(Order.class).where(o -> o.getStatus() == 9).first
 
 <!-- sql: first -->
 ```sql
--- H2, Oracle
+-- H2, PostgreSQL, Oracle
 select …
 from orders o1_0
 order by o1_0.price,o1_0.id
 fetch first ? rows only
 
--- MariaDB
+-- MariaDB, MySQL
 select …
 from orders o1_0
 order by o1_0.price,o1_0.id
 limit ?
 ```
 
-**データベースごとの SQL**
-
 <!-- sql: first#2 -->
 ```sql
--- H2, Oracle
+-- H2, PostgreSQL, Oracle
 select …
 from orders o1_0
 where o1_0.active=true
-order by o1_0.id
 fetch first ? rows only
 
--- MariaDB
+-- MariaDB, MySQL
 select …
 from orders o1_0
 where o1_0.active=true
-order by o1_0.id
 limit ?
 ```
 
@@ -445,13 +441,13 @@ assertThrows(NonUniqueResultException.class, () -> qb.from(Order.class).where(o 
 
 <!-- sql: one -->
 ```sql
--- H2, Oracle
+-- H2, PostgreSQL, Oracle
 select …
 from orders o1_0
 where o1_0.id=?
 fetch first ? rows only
 
--- MariaDB
+-- MariaDB, MySQL
 select …
 from orders o1_0
 where o1_0.id=?
@@ -478,7 +474,7 @@ List<Order> page = active.orderBy(o -> desc(o.getPrice())).limit(2).toList();
 
 <!-- sql: count -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select count(o1_0.id)
 from orders o1_0
 where o1_0.active=true
@@ -532,13 +528,13 @@ boolean anyStatus9 = qb.from(Order.class).where(o -> o.getStatus() == 9).exists(
 
 <!-- sql: exists -->
 ```sql
--- H2, Oracle
+-- H2, PostgreSQL, Oracle
 select 1
 from orders o1_0
 where o1_0.kind='RUSH'
 fetch first ? rows only
 
--- MariaDB
+-- MariaDB, MySQL
 select 1
 from orders o1_0
 where o1_0.kind='RUSH'

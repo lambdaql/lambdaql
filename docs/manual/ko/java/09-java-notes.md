@@ -265,7 +265,7 @@ public static class OrderService {
 
 <!-- sql: this-capture -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select …
 from orders o1_0
 where o1_0.status=?

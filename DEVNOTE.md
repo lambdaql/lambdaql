@@ -315,6 +315,7 @@ export LQL_DB_PASSWORD="$(docker inspect lql-oracle --format '{{range .Config.En
 | 람다 안에서 만든 컬렉션(`List.of`, `Arrays.asList`, Kotlin `listOf`·`setOf`·`arrayOf`)과 Kotlin 배열의 `in` | 2026-11-26 구현, 다섯 DB 테스트 | 예(`InListTest`, `KotlinInListTest`) | D76 |
 | 범위: Java `Cond.between(x, from, to)`, Kotlin 날짜·`Comparable` 범위 `in from..to`·`from..<to`(캡처한 범위 포함) | 2026-11-26 구현, 다섯 DB 테스트 | 예(`TimeCompareTest`, `KotlinTimeCompareTest`) | D77 |
 | 정수 컬럼과 비교하는 소수 캡처 값: 연산자에 맞춰 올림·내림한 정수를 바인딩(`=`는 `1=0`, `<>`는 `is not null`, IN은 소수 요소 제외). 값이 바뀌어도 SQL 문장은 같음 | 2026-12-01 구현, 다섯 DB 테스트 | 예(`SqlMeaningTest`) | D80 |
+| Kotlin nullable 대상의 범위(`it.customer?.grade in 1..5`, Kotlin의 null 검사 포함), 람다 안의 기본형 배열(`intArrayOf` 등) | 2026-12-03 구현 | 예(`ManualKotlinWhereTest`, `KotlinInListTest`) | D81 |
 | 분석 캐시(EntityManagerFactory별 공유) | 구현됨 | – | D47 |
 | Spring Data JPA 모듈(`LambdaQlExecutor<T>`, `Sort`, `Pageable`, DML 단축 메서드, 자동 구성) | 구현됨, 다섯 DB·Spring Boot 3.5.16·4.1.2 테스트. DML에는 호출자 트랜잭션 필요 | 예(`spring-data-jpa/src/test/kotlin`, 2026-11-23) | D34, D39, M12 |
 

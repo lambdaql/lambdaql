@@ -43,13 +43,13 @@ List<Order> orders = qb.from(Order.class)
 
 <!-- sql: to-hql -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select …
 from orders o1_0
 where o1_0.status=1 and o1_0.price>100.0
 ```
 
-이 장의 예제는 H2, MariaDB, Oracle에서 Java로 같은 필터를 적용한 결과와 같은 행을 반환합니다.
+이 장의 예제는 H2, MariaDB, MySQL, PostgreSQL, Oracle에서 Java로 같은 필터를 적용한 결과와 같은 행을 반환합니다.
 
 `toHql()`은 쿼리를 실행하지 않고 HQL과 파라미터를 돌려줍니다. `assertEquals`의 문자열이 lambdaQL이 만드는 HQL입니다.
 <!-- region: SelectQueryTest.java#to-hql -->
@@ -74,17 +74,15 @@ assertEquals(Map.of("p1", 100.0), q2.parameters());
 
 <!-- sql: to-hql -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select …
 from orders o1_0
 where o1_0.status=1 and o1_0.price>100.0
 ```
 
-**데이터베이스별 SQL**
-
 <!-- sql: to-hql#2 -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select …
 from orders o1_0
 where o1_0.status=1 and o1_0.price>?
@@ -104,7 +102,7 @@ assertEquals("select e0 from Order e0 where (e0.status = 1 or e0.status = 3) and
 
 <!-- sql: where-many -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select …
 from orders o1_0
 where (o1_0.status=1 or o1_0.status=3) and o1_0.active=true
@@ -285,7 +283,7 @@ assertEquals("select e0 from Order e0 where e0.description = 'O''Brien'", q.hql(
 
 <!-- sql: string-literal -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select …
 from orders o1_0
 where o1_0.description='O''Brien'
@@ -361,6 +359,21 @@ SelectQuery<Order> longer = qb.from(Order.class).where(o -> o.getDescription().l
 assertEquals("select e0 from Order e0 where length(e0.description) > 3", longer.toHql().hql());
 ```
 
+**데이터베이스별 SQL**
+
+<!-- sql: str-length -->
+```sql
+-- H2, MariaDB, MySQL, PostgreSQL
+select …
+from orders o1_0
+where character_length(o1_0.description)>3
+
+-- Oracle
+select …
+from orders o1_0
+where length(o1_0.description)>3
+```
+
 <!-- region: StringFunctionTest.java#empty-blank -->
 ```java
 SelectQuery<Order> empty = qb.from(Order.class).where(o -> o.getDescription().isEmpty());
@@ -368,6 +381,21 @@ assertEquals("select e0 from Order e0 where length(e0.description) = 0", empty.t
 
 SelectQuery<Order> blank = qb.from(Order.class).where(o -> o.getDescription().isBlank());
 assertEquals("select e0 from Order e0 where length(trim(e0.description)) = 0", blank.toHql().hql());
+```
+
+**데이터베이스별 SQL**
+
+<!-- sql: str-blank -->
+```sql
+-- H2, MariaDB, MySQL, PostgreSQL
+select …
+from orders o1_0
+where character_length(trim(BOTH from o1_0.description))=0
+
+-- Oracle
+select …
+from orders o1_0
+where length(trim(BOTH from o1_0.description))=0
 ```
 
 <!-- region: StringFunctionTest.java#ignore-case -->
@@ -386,11 +414,46 @@ SelectQuery<Order> q = qb.from(Order.class).where(o -> o.getDescription().substr
 assertEquals("select e0 from Order e0 where substring(e0.description, 1, 3) = 'lee'", q.toHql().hql());
 ```
 
+**데이터베이스별 SQL**
+
+<!-- sql: str-substring -->
+```sql
+-- H2, MariaDB, MySQL
+select …
+from orders o1_0
+where substring(o1_0.description,1,3)='lee'
+
+-- PostgreSQL, Oracle
+select …
+from orders o1_0
+where substr(o1_0.description,1,3)='lee'
+```
+
 <!-- region: StringFunctionTest.java#index-of -->
 ```java
 // Java gives -1 when not found and SQL locate gives 0, so 1 is taken away
 SelectQuery<Order> q = qb.from(Order.class).where(o -> o.getDescription().indexOf("-") == 3);
 assertEquals("select e0 from Order e0 where (locate('-', e0.description) - 1) = 3", q.toHql().hql());
+```
+
+**데이터베이스별 SQL**
+
+<!-- sql: str-index-of -->
+```sql
+-- H2, MariaDB, MySQL
+select …
+from orders o1_0
+where (locate('-',o1_0.description)-1)=3
+
+-- PostgreSQL
+select …
+from orders o1_0
+where (position('-' in o1_0.description)-1)=3
+
+-- Oracle
+select …
+from orders o1_0
+where (instr(o1_0.description,'-')-1)=3
 ```
 
 <!-- region: StringFunctionTest.java#replace -->
@@ -410,6 +473,21 @@ assertEquals("select e0 from Order e0 where concat(:p1, e0.description, '!') = '
 // a number is converted with str()
 ValueQuery<String> labels = qb.from(Order.class).where(o -> o.getStatus() == 2).select(o -> o.getDescription() + "#" + o.getStatus());
 assertEquals("select concat(e0.description, '#', str(e0.status)) from Order e0 where e0.status = 2", labels.toHql().hql());
+```
+
+**데이터베이스별 SQL**
+
+<!-- sql: str-concat -->
+```sql
+-- H2, PostgreSQL, Oracle
+select …
+from orders o1_0
+where (?||o1_0.description||'!')='A-PARK!'
+
+-- MariaDB, MySQL
+select …
+from orders o1_0
+where concat(?,o1_0.description,'!')='A-PARK!'
 ```
 
 캡처 값만 이어 붙이면 Java에서 문자열을 만들어 바인딩합니다.
@@ -478,17 +556,15 @@ assertEquals("select e0 from Order e0 where e0.active = false",       // primiti
 
 <!-- sql: boolean -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select …
 from orders o1_0
 where o1_0.active=true
 ```
 
-**데이터베이스별 SQL**
-
 <!-- sql: boolean#2 -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select …
 from orders o1_0
 where o1_0.active=false
@@ -541,7 +617,7 @@ assertEquals("select e0 from Order e0 where e0.status in (:p1)", q.hql());
 
 <!-- sql: in -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select …
 from orders o1_0
 where o1_0.status in (?,?)
@@ -566,17 +642,15 @@ assertEquals("select e0 from Order e0 where e0.description not in (:p1)",
 
 <!-- sql: not-in -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select …
 from orders o1_0
 where o1_0.id not in (?,?)
 ```
 
-**데이터베이스별 SQL**
-
 <!-- sql: not-in#2 -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select …
 from orders o1_0
 where o1_0.description not in (?,?)
@@ -763,17 +837,15 @@ assertEquals("select e0 from Order e0 where e0.description = :p1", q2.hql());
 
 <!-- sql: null-safe -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select …
 from orders o1_0
 where o1_0.description=?
 ```
 
-**데이터베이스별 SQL**
-
 <!-- sql: null-safe#2 -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select …
 from orders o1_0
 where o1_0.description=?
@@ -897,16 +969,14 @@ assertEquals(Map.of("p1", 100.0), q2.parameters());
 
 <!-- sql: captured-null-guard -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select …
 from orders o1_0
 ```
 
-**데이터베이스별 SQL**
-
 <!-- sql: captured-null-guard#2 -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select …
 from orders o1_0
 where o1_0.price>?
@@ -998,7 +1068,7 @@ assertEquals("select e0 from Order e0 join e0.customer j1 where j1.name = :p1", 
 
 <!-- sql: inner-join -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select …
 from orders o1_0
 join customers c1_0 on c1_0.id=o1_0.customer_id
@@ -1030,18 +1100,16 @@ assertEquals("select e0 from Order e0 join e0.customer j1 where e0.customer is n
 
 <!-- sql: null-guard -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select …
 from orders o1_0
 left join customers c1_0 on c1_0.id=o1_0.customer_id
 where c1_0.id is null or c1_0.name=?
 ```
 
-**데이터베이스별 SQL**
-
 <!-- sql: null-guard#2 -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select …
 from orders o1_0
 join customers c1_0 on c1_0.id=o1_0.customer_id
@@ -1067,7 +1135,7 @@ assertEquals("select e0 from Order e0 where e0.customer is null", q.hql());
 
 <!-- sql: no-association -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select …
 from orders o1_0
 where o1_0.customer_id is null
@@ -1084,7 +1152,7 @@ assertEquals("select e0 from Order e0 where e0.customer.id = 1", q.hql());
 
 <!-- sql: fk-path -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select …
 from orders o1_0
 where o1_0.customer_id=1

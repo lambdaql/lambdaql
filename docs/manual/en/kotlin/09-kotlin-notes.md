@@ -70,7 +70,7 @@ assertEquals("select e0 from Order e0 where e0.status = 1 and e0.price > 100.0",
 
 <!-- sql: to-hql -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select …
 from orders o1_0
 where o1_0.status=1 and o1_0.price>100.0
@@ -254,7 +254,7 @@ assertEquals("select e0 from Order e0 where e0.customer is not null and e0.custo
 
 <!-- sql: path-literal -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select …
 from orders o1_0
 join customers c1_0 on c1_0.id=o1_0.customer_id
@@ -285,7 +285,7 @@ assertEquals("select e0 from Order e0 join e0.customer j1 where j1.name is null"
 
 <!-- sql: no-association -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select …
 from orders o1_0
 where o1_0.customer_id is null
@@ -388,9 +388,10 @@ val anyOf = qb.from(Order::class.java).where { when { it.status.toInt() == 3 -> 
 assertEquals("select e0 from Order e0 where e0.status = 3 or e0.price > 200.0", anyOf.toHql().hql())
 ```
 
-**A nullable subject gets no null guard**. Kotlin defines `null in 1..5` as false and `null !in 1..5` as true.
-lambdaQL does not add a guard. A NULL subject is returned neither by `in` nor by `!in` (SQL rule).
+**A platform-type subject gets no null guard**. Kotlin defines `null in 1..5` as false and `null !in 1..5` as true.
+An `Integer` property of a Java entity (`it.cnt`) is a platform type, so Kotlin compiles it into two comparisons without a null check, and lambdaQL does not add a guard either. A NULL subject is returned neither by `in` nor by `!in` (SQL rule).
 If you want the NULL rows, write `it.cnt == null || it.cnt !in 1..5`.
+An `Int?` subject from `?.` (`it.customer?.grade in 1..5`) gets a null check written by Kotlin, so NULL rows are in the result of `!in` ([3.9.1](03-where.md#391-ranges)).
 
 The same is true for `!in` on a captured collection. `x not in (:p1)` in the example above does not return NULL rows (SQL meaning).
 

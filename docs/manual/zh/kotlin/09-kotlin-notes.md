@@ -70,7 +70,7 @@ assertEquals("select e0 from Order e0 where e0.status = 1 and e0.price > 100.0",
 
 <!-- sql: to-hql -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select …
 from orders o1_0
 where o1_0.status=1 and o1_0.price>100.0
@@ -254,7 +254,7 @@ assertEquals("select e0 from Order e0 where e0.customer is not null and e0.custo
 
 <!-- sql: path-literal -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select …
 from orders o1_0
 join customers c1_0 on c1_0.id=o1_0.customer_id
@@ -285,7 +285,7 @@ assertEquals("select e0 from Order e0 join e0.customer j1 where j1.name is null"
 
 <!-- sql: no-association -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select …
 from orders o1_0
 where o1_0.customer_id is null
@@ -388,9 +388,10 @@ val anyOf = qb.from(Order::class.java).where { when { it.status.toInt() == 3 -> 
 assertEquals("select e0 from Order e0 where e0.status = 3 or e0.price > 200.0", anyOf.toHql().hql())
 ```
 
-**可空主体不会加 null 保护**。Kotlin 定义 `null in 1..5` 为 false，`null !in 1..5` 为 true。
-lambdaQL 不添加保护。NULL 主体既不会被 `in` 返回，**也**不会被 `!in` 返回（SQL 规则）。
+**平台类型主体不会加 null 保护**。Kotlin 定义 `null in 1..5` 为 false，`null !in 1..5` 为 true。
+Java 实体的 `Integer` 属性（`it.cnt`）是平台类型，Kotlin 不做 null 检查，把它编译为两个比较，lambdaQL 也不添加保护。NULL 主体既不会被 `in` 返回，**也**不会被 `!in` 返回（SQL 规则）。
 需要 NULL 行时，请写 `it.cnt == null || it.cnt !in 1..5`。
+通过 `?.` 得到的 `Int?` 主体（`it.customer?.grade in 1..5`）由 Kotlin 写入 null 检查，因此使用 `!in` 时 NULL 行会出现在结果中（[3.9.1](03-where.md#391-ranges)）。
 
 对捕获集合使用 `!in` 也一样。上面示例中的 `x not in (:p1)` 不返回 NULL 行（SQL 语义）。
 

@@ -86,6 +86,14 @@ class KotlinInListTest {
         assertEquals(kotlinIds { it.description in arrayOf("a", "c") }, ids(made.toList()))
         val primitive = qb.from(Order::class.java).where { it.cnt!! in counts }
         assertEquals(kotlinIds { it.cnt!! in counts }, ids(primitive.toList()))
+        // an array of a primitive type made in the lambda
+        val literal = qb.from(Order::class.java).where { it.cnt!! in intArrayOf(2, 4) }
+        assertEquals("select e0 from Order e0 where e0.cnt in (:p1)", literal.toHql().hql())
+        assertEquals(kotlinIds { it.cnt!! in intArrayOf(2, 4) }, ids(literal.toList()))
+        val longs = qb.from(Order::class.java).where { it.id!! in longArrayOf(-1L, -2L) }
+        assertEquals(emptyList<Long?>(), ids(longs.toList()))
+        val shorts = qb.from(Order::class.java).where { it.status in shortArrayOf(1, 3) }
+        assertEquals(kotlinIds { it.status in shortArrayOf(1, 3) }, ids(shorts.toList()))
     }
 
     /** Minimal Spring context: the datasource chosen by application-test.yaml and the test entities. */

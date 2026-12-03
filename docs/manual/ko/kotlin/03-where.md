@@ -48,7 +48,7 @@ val orders: List<Order> = q.toList()
 
 <!-- sql: to-hql -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select …
 from orders o1_0
 where o1_0.status=1 and o1_0.price>100.0
@@ -70,7 +70,7 @@ assertEquals("select e0 from Order e0 where e0.status = 1 and e0.active = true",
 
 <!-- sql: many-where -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select …
 from orders o1_0
 where o1_0.status=1 and o1_0.active=true
@@ -308,6 +308,21 @@ val longer = qb.from(Order::class.java).where { it.description!!.length > 3 }
 assertEquals("select e0 from Order e0 where length(e0.description) > 3", longer.toHql().hql())
 ```
 
+**데이터베이스별 SQL**
+
+<!-- sql: str-length -->
+```sql
+-- H2, MariaDB, MySQL, PostgreSQL
+select …
+from orders o1_0
+where character_length(o1_0.description)>3
+
+-- Oracle
+select …
+from orders o1_0
+where length(o1_0.description)>3
+```
+
 <!-- region: KotlinStringFunctionTest.kt#empty-blank -->
 ```kotlin
 val empty = qb.from(Order::class.java).where { it.description!!.isEmpty() }
@@ -319,6 +334,21 @@ assertEquals("select e0 from Order e0 where e0.description is null or length(e0.
 
 val blank = qb.from(Order::class.java).where { it.description!!.isBlank() }
 assertEquals("select e0 from Order e0 where length(trim(e0.description)) = 0", blank.toHql().hql())
+```
+
+**데이터베이스별 SQL**
+
+<!-- sql: str-blank -->
+```sql
+-- H2, MariaDB, MySQL, PostgreSQL
+select …
+from orders o1_0
+where character_length(trim(BOTH from o1_0.description))=0
+
+-- Oracle
+select …
+from orders o1_0
+where length(trim(BOTH from o1_0.description))=0
 ```
 
 <!-- region: KotlinStringFunctionTest.kt#ignore-case -->
@@ -342,6 +372,39 @@ val replaced = qb.from(Order::class.java).where { it.description!!.replace("-", 
 assertEquals("select e0 from Order e0 where replace(e0.description, '-', '_') = 'lee_01'", replaced.toHql().hql())
 ```
 
+**데이터베이스별 SQL**
+
+<!-- sql: str-substring -->
+```sql
+-- H2, MariaDB, MySQL
+select …
+from orders o1_0
+where substring(o1_0.description,1,3)='lee'
+
+-- PostgreSQL, Oracle
+select …
+from orders o1_0
+where substr(o1_0.description,1,3)='lee'
+```
+
+<!-- sql: str-index-of -->
+```sql
+-- H2, MariaDB, MySQL
+select …
+from orders o1_0
+where (locate('-',o1_0.description)-1)=3
+
+-- PostgreSQL
+select …
+from orders o1_0
+where (position('-' in o1_0.description)-1)=3
+
+-- Oracle
+select …
+from orders o1_0
+where (instr(o1_0.description,'-')-1)=3
+```
+
 문자열 템플릿과 `+`는 `concat(...)`이 됩니다. 문자열이 아닌 값은 `str(x)`로 바꿉니다.
 
 <!-- region: KotlinStringFunctionTest.kt#template -->
@@ -352,6 +415,21 @@ assertEquals("select e0 from Order e0 where concat(:p1, e0.description, '!') = '
 
 val labels = qb.from(Order::class.java).where { it.status.toInt() == 2 }.select { it.description + "#" + it.status }
 assertEquals("select concat(e0.description, '#', str(e0.status)) from Order e0 where e0.status = 2", labels.toHql().hql())
+```
+
+**데이터베이스별 SQL**
+
+<!-- sql: str-concat -->
+```sql
+-- H2, PostgreSQL, Oracle
+select …
+from orders o1_0
+where (?||o1_0.description||'!')='A-PARK!'
+
+-- MariaDB, MySQL
+select …
+from orders o1_0
+where concat(?,o1_0.description,'!')='A-PARK!'
 ```
 
 캡처 값만 쓰는 템플릿은 Kotlin에서 문자열을 만들어 바인딩합니다.
@@ -457,7 +535,7 @@ assertEquals("select e0 from Order e0 where e0.id not in (:p1)", notInList.toHql
 
 <!-- sql: not-in -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select …
 from orders o1_0
 where o1_0.id not in (?,?)
@@ -471,7 +549,7 @@ assertEquals("select e0 from Order e0 where e0.status in (:p1)", q.toHql().hql()
 
 `statuses`는 캡처한 `listOf<Short>(1, 3)`입니다.
 
-`!in`은 `not in`이 됩니다. NULL이 될 수 있는 컬럼도 단순한 `not in`입니다(SQL 의미).
+`!in`은 `not in`이 됩니다.  
 값이 NULL인 행은 `not in`에 일치하지 않으며, lambdaQL은 `LQL-5009`를 `DEBUG` 수준으로 기록합니다. Kotlin의 `!in`은 NULL 값에 대해 true이므로, 이런 행을 유지하려면 `it.description == null || it.description !in descs`처럼 null 검사를 작성하십시오.
 
 | 경우 | 결과 |
@@ -482,7 +560,7 @@ assertEquals("select e0 from Order e0 where e0.status in (:p1)", q.toHql().hql()
 | 빈 컬렉션 | `in`은 FALSE, `!in`은 TRUE(Hibernate는 `1=0` / `1=1`을 씀) |
 | 요소 1,500개 | H2, MariaDB, Oracle 23ai에서 문장 하나로 동작함(이전 Oracle 버전은 1,000개 제한이 있음. 미검증) |
 | 컬렉션이 엔티티 컬렉션: `item in it.items` | **거부됨**. `exists()` 서브쿼리를 사용하십시오([5. 서브쿼리](05-subquery.md)) |
-| 람다 표현식 안에서 만든 컬렉션과 배열: `it.cnt in listOf(1, 2)`, `setOf(...)`, `arrayOf(...)` | 지원. 캡처한 컬렉션처럼 쿼리가 실행될 때 Kotlin에서 만들어 바인딩 |
+| 람다 표현식 안에서 만든 컬렉션과 배열: `it.cnt in listOf(1, 2)`, `setOf(...)`, `arrayOf(...)`, `intArrayOf(...)` | 지원. 캡처한 컬렉션처럼 쿼리가 실행될 때 Kotlin에서 만들어 바인딩 |
 
 람다 표현식 안에서 만든 컬렉션도 캡처한 컬렉션과 같은 SQL이 됩니다.
 
@@ -548,25 +626,25 @@ assertEquals("select e0 from Order e0 where e0.description >= 'a' and e0.descrip
 | `!in` | 예. 비교를 뒤집어 `or`로 이음 |
 | 캡처 값 경계(`lo..hi`) | 예. 바인드 파라미터 |
 | 날짜·시간과 그 밖의 `Comparable` 범위(`LocalDate`, `LocalDateTime`, `BigDecimal`), 캡처한 범위(`val period = from..to`) | 예. 비교 두 개 |
-| nullable 대상(`Int?`) | 아니요(`LQL-3008`) |
+| nullable 대상(`Int?`, `?.`로 얻은 값) | 예. Kotlin이 쓴 null 검사를 포함(`x is not null and …`) |
 | `downTo`, `step` | 예. 값을 펼쳐 `in (:p1)`로 바인딩 |
 
 **NULL일 수 있는 대상.** Java 엔티티의 `Integer` 속성(`cnt`)은 플랫폼 타입이라 컴파일러가 비교 두 개로 컴파일합니다. lambdaQL은 null 가드를 추가하지 **않습니다**.
-`?.`로 얻은 `Int?` 대상은 범위 객체로 컴파일되므로 거부됩니다. 비교 두 개로 쓰십시오.
+`?.`로 얻은 `Int?` 대상에는 Kotlin이 null 검사를 써 넣으므로, `in`과 `!in` 모두 Kotlin과 같은 결과가 나옵니다. `null !in 1..5`는 참이므로 `!in`에서는 고객이 없거나 등급이 NULL인 주문도 결과에 나옵니다.
 
 참고) 예시에서 `cnt` 컬럼 값이 NULL인 행은 반환되지 않습니다.
 
-<!-- region: ManualKotlinWhereTest.kt#range-rejected -->
+<!-- region: ManualKotlinWhereTest.kt#range-nullable -->
 ```kotlin
-// a range of a nullable subject is a range object: not translated
-val nullable = assertThrows<LambdaQLException> {
-    qb.from(Order::class.java).where { it.customer?.grade in 1..5 }.toHql()
-}
-assertTrue(nullable.message!!.startsWith("[LQL-3008]"))
+// a nullable subject (it.customer?.grade): Kotlin writes the null check, so in and !in keep the Kotlin meaning
+val inRange = qb.from(Order::class.java).where { it.customer?.grade in 1..5 }
+assertEquals("select e0 from Order e0 join e0.customer j1 where j1.grade is not null and 1 <= j1.grade and j1.grade <= 5",
+    inRange.toHql().hql())
 
-// write the two comparisons instead
-val q = qb.from(Order::class.java).where { it.customer?.grade != null && it.customer!!.grade!! >= 1 && it.customer!!.grade!! <= 5 }
-assertEquals("select e0 from Order e0 join e0.customer j1 where j1.grade is not null and j1.grade >= 1 and j1.grade <= 5", q.toHql().hql())
+// null !in 1..5 is true: an order without a customer, or with a NULL grade, matches
+val outside = qb.from(Order::class.java).where { it.customer?.grade !in 1..5 }
+assertEquals("select e0 from Order e0 left join e0.customer j1 where j1.grade is null or 1 > j1.grade or j1.grade > 5",
+    outside.toHql().hql())
 ```
 
 **날짜와 시간의 범위.** `LocalDate`, `LocalDateTime` 같은 범위도 비교 두 개가 됩니다. `..<`는 끝을 뺍니다.
@@ -598,7 +676,7 @@ val own = qb.from(Order::class.java).where { it.updateAt.isBetween(from, to) }
 assertEquals("select e0 from Order e0 where e0.updateAt >= :p1 and e0.updateAt <= :p2", own.toHql().hql())
 ```
 
-예제 코드: [`ManualKotlinWhereTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinWhereTest.kt)(`ranges`, `range-rejected`), [`KotlinTimeCompareTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinTimeCompareTest.kt)(`range`, `own-extension`).
+예제 코드: [`ManualKotlinWhereTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinWhereTest.kt)(`ranges`, `range-nullable`), [`KotlinTimeCompareTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinTimeCompareTest.kt)(`range`, `own-extension`).
 
 <a id="310-and-or-not"></a>
 ## 3.10 AND, OR, NOT
@@ -901,16 +979,14 @@ assertEquals("select e0 from Order e0 where e0.price > :p1", some.toHql().hql())
 
 <!-- sql: captured-null-guard -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select …
 from orders o1_0
 ```
 
-**데이터베이스별 SQL**
-
 <!-- sql: captured-null-guard#2 -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select …
 from orders o1_0
 where o1_0.price>?
@@ -1000,7 +1076,7 @@ assertEquals("select e0 from Order e0 join e0.customer j1 where j1.name = :p1", 
 
 <!-- sql: inner-join -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select …
 from orders o1_0
 join customers c1_0 on c1_0.id=o1_0.customer_id
@@ -1031,7 +1107,7 @@ assertEquals("select e0 from Order e0 left join e0.customer j1 where e0.status =
 
 <!-- sql: safe-call-or -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select …
 from orders o1_0
 left join customers c1_0 on c1_0.id=o1_0.customer_id
@@ -1052,7 +1128,7 @@ assertEquals("select e0 from Order e0 left join e0.customer j1 where j1.name is 
 
 <!-- sql: safe-call-null -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select …
 from orders o1_0
 left join customers c1_0 on c1_0.id=o1_0.customer_id
@@ -1084,18 +1160,16 @@ assertEquals("select e0 from Order e0 join e0.customer j1 where e0.customer is n
 
 <!-- sql: null-guard -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select …
 from orders o1_0
 left join customers c1_0 on c1_0.id=o1_0.customer_id
 where c1_0.id is null or c1_0.name=?
 ```
 
-**데이터베이스별 SQL**
-
 <!-- sql: null-guard#2 -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select …
 from orders o1_0
 join customers c1_0 on c1_0.id=o1_0.customer_id
@@ -1145,7 +1219,7 @@ assertEquals("select e0 from Order e0 where e0.customer is null", q.toHql().hql(
 
 <!-- sql: no-association -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select …
 from orders o1_0
 where o1_0.customer_id is null
@@ -1197,7 +1271,6 @@ lambdaQL은 분석에 실패하면 코드 `[LQL-xxxx]`와 소스 줄 번호가 �
 | 람다 표현식 안의 람다 표현식 | `ids.any { id -> id == it.id }` | `in`([3.9](#39-collections-in))이나 서브쿼리 사용 |
 | 같은 의미의 SQL 함수가 없는 문자열 함수와 다른 stdlib 함수(`LQL-3008`). 지원하는 함수는 [3.7.1](#371-string-functions) | `it.description!!.padStart(5)`, `split(",")` | 직접 비교 |
 | `switch`로 컴파일되는 `when`(`LQL-2010`) | `when (it.status.toInt()) { 1, 2 -> true; else -> false }` | `\|\|`로 이은 비교([3.11.1](#3111-when)) |
-| nullable 대상의 범위(`LQL-3008`) | `it.customer?.grade in 1..5` | 두 비교로 작성([3.9.1](#391-ranges)) |
 | 직접 만든 non-inline 확장 함수 | `it.isOpen()` | `inline fun`으로 만들거나 조건을 직접 작성 |
 | 엔티티의 다른 메서드 | `it.calcSomething()` | 속성만 사용 |
 | 엔티티 컬렉션 경로 | `it.items.size > 0` | `exists()` 서브쿼리 |

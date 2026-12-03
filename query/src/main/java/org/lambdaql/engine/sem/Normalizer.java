@@ -382,6 +382,27 @@ public final class Normalizer {
                 Expr x = inv.args().get(0);
                 return Pred.and(cmp(CmpOp.LE, from, x, false), cmp(open ? CmpOp.LT : CmpOp.LE, x, to, false));
             }
+            // Kotlin x in 1..5 on a nullable Int or Long: the compiler writes x != null && IntRange(1, 5).contains(x).
+            // contains becomes from <= x and x <= to; the null check stays as it is (x is not null), so !in keeps the
+            // Kotlin meaning (null !in 1..5 is true). A captured range is read with getFirst()/getLast() (ROADMAP D81)
+            if (!m.isStatic() && m.name().equals("contains") && inv.args().size() == 1 && !usesEntity(inv.receiver())
+                    && (m.owner().equals("kotlin/ranges/IntRange") || m.owner().equals("kotlin/ranges/LongRange"))) {
+                boolean isLong = m.owner().equals("kotlin/ranges/LongRange");
+                Expr range = inv.receiver();
+                while (range instanceof Expr.Convert c) range = c.operand();
+                Expr from, to;
+                if (range instanceof Expr.NewObject o && o.args().size() == 2) {
+                    from = o.args().get(0);
+                    to = o.args().get(1);
+                } else {
+                    String owner = isLong ? "kotlin/ranges/LongProgression" : "kotlin/ranges/IntProgression";
+                    String desc = isLong ? "()J" : "()I";
+                    from = new Expr.Invoke(range, new MethodRef(owner, "getFirst", desc, false, false), List.of());
+                    to = new Expr.Invoke(range, new MethodRef(owner, "getLast", desc, false, false), List.of());
+                }
+                Expr x = inv.args().get(0);
+                return Pred.and(cmp(CmpOp.LE, from, x, false), cmp(CmpOp.LE, x, to, false));
+            }
             // a.isAfter(b), a.isBefore(b), a.isEqual(b) on java.time values: a > b, a < b, a = b (ROADMAP D75)
             if (!m.isStatic() && inv.args().size() == 1 && m.owner().startsWith("java/time/")
                     && m.returnType() == Type.BOOLEAN_TYPE && (usesEntity(inv.receiver()) || usesEntity(inv.args().get(0)))) {

@@ -46,7 +46,7 @@
 | `Item` | `order`、`price`、`qty` |
 
 `price` は `double`、`status` は `short`、`Customer.id` は `int` です。例のデータには、顧客のない注文が 1 つあります。
-この章の例は、H2、MariaDB、Oracle で、同じ計算を Java で行った結果と同じ値を返します。
+この章の例は、H2、MariaDB、MySQL、PostgreSQL、Oracle で、同じ計算を Java で行った結果と同じ値を返します。
 
 例では次の結果の型を使います。
 
@@ -83,7 +83,7 @@ assertEquals("select e0.price from Order e0 where e0.status = 1 order by e0.pric
 
 <!-- sql: value -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select o1_0.price
 from orders o1_0
 where o1_0.status=1
@@ -138,7 +138,7 @@ assertEquals("select e0.id, j1.name, e0.price from Order e0 left join e0.custome
 
 <!-- sql: record -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select o1_0.id,c1_0.name,o1_0.price
 from orders o1_0
 left join customers c1_0 on c1_0.id=o1_0.customer_id
@@ -207,7 +207,7 @@ assertEquals("select count(*), avg(e0.price) from Order e0 where e0.status = 1",
 
 <!-- sql: total -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select count(*),avg(o1_0.price)
 from orders o1_0
 where o1_0.status=1
@@ -272,7 +272,7 @@ assertEquals("select e0.customer.id, e0.status, count(*) from Order e0 where e0.
 
 <!-- sql: group-many -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select o1_0.customer_id,o1_0.status,count(*)
 from orders o1_0
 where o1_0.customer_id is not null
@@ -335,7 +335,7 @@ assertEquals("select e0.customer.id, count(*), sum(e0.price) from Order e0 group
 
 <!-- sql: group-by -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select o1_0.customer_id,count(*),sum(o1_0.price)
 from orders o1_0
 group by o1_0.customer_id
@@ -378,7 +378,7 @@ List<Double> prices = q.toSet().stream().toList();
 
 <!-- sql: distinct -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select distinct o1_0.price
 from orders o1_0
 order by o1_0.price desc
@@ -408,14 +408,14 @@ List<Double> page = paged.toList();
 
 <!-- sql: value-page -->
 ```sql
--- H2, Oracle
+-- H2, PostgreSQL, Oracle
 select o1_0.price
 from orders o1_0
 order by o1_0.price desc,o1_0.id
 offset ? rows
 fetch first ? rows only
 
--- MariaDB
+-- MariaDB, MySQL
 select o1_0.price
 from orders o1_0
 order by o1_0.price desc,o1_0.id
@@ -442,7 +442,7 @@ limit ?,?
 `where((o, c) -> ...)`、`orderBy((o, c) -> asc(c.getName()).desc(o.getPrice()))`、`select((o, c) -> ...)` です。
 結合したエンティティのエイリアスは `e1`、`e2` です。
 
-下の例は、H2、MariaDB、Oracle で、同じ計算を Java で行った結果と同じ行を返します。
+下の例は、H2、MariaDB、MySQL、PostgreSQL、Oracle で、同じ計算を Java で行った結果と同じ行を返します。
 
 <!-- region: JoinQueryTest.java#join -->
 ```java
@@ -756,7 +756,7 @@ assertEquals("select e0.customerId, e0.cnt, e0.total from (select d0.customer.id
 ```
 
 この例で `Stat` は `record Stat(Integer customerId, Long cnt, Double total)` です。
-結果の行と `count()` は、H2、MariaDB、Oracle で、同じ計算を Java で行った結果と同じです。
+結果の行と `count()` は、H2、MariaDB、MySQL、PostgreSQL、Oracle で、同じ計算を Java で行った結果と同じです。
 
 - 内側のクエリのエイリアスは `d0`（結合は `dj1`、...）、外側のクエリのエイリアスは `e0` です。
 - record のコンポーネントごとにカラム名が決まります: `as customerId`、`as cnt`、`as total`。

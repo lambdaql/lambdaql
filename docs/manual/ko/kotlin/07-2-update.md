@@ -27,7 +27,7 @@ val changed = u.execute()                      // number of updated rows
 
 <!-- sql: update -->
 ```sql
--- H2, MariaDB
+-- H2, MariaDB, MySQL, PostgreSQL
 update orders o1_0
 set status=?,price=(o1_0.price*2.0)
 where o1_0.status=1
@@ -141,7 +141,7 @@ assertEquals("update Order e0 set e0.custName = (select s1.name from Customer s1
 
 <!-- sql: update-path -->
 ```sql
--- H2
+-- H2, PostgreSQL
 update orders o1_0
 set cust_name='K'
 where (select c1_0.name from customers c1_0 where c1_0.id=o1_0.customer_id)='Kim' and o1_0.customer_id is not null
@@ -151,23 +151,30 @@ update orders
 set cust_name='K'
 where (select c1_0.name from customers c1_0 where c1_0.id=orders.customer_id)='Kim' and customer_id is not null
 
+-- MySQL
+update orders o1_0
+set cust_name='K'
+where (select * from (select c1_0.name from customers c1_0 where c1_0.id=o1_0.customer_id) _sub_)='Kim' and o1_0.customer_id is not null
+
 -- Oracle
 update orders o1_0
 set o1_0.cust_name='K'
 where (select c1_0.name from customers c1_0 where c1_0.id=o1_0.customer_id)='Kim' and o1_0.customer_id is not null
 ```
 
-**데이터베이스별 SQL**
-
 <!-- sql: update-path#2 -->
 ```sql
--- H2
+-- H2, PostgreSQL
 update orders o1_0
 set cust_name=(select c1_0.name from customers c1_0 where c1_0.id=o1_0.customer_id)
 
 -- MariaDB
 update orders
 set cust_name=(select c1_0.name from customers c1_0 where c1_0.id=orders.customer_id)
+
+-- MySQL
+update orders o1_0
+set cust_name=(select * from (select c1_0.name from customers c1_0 where c1_0.id=o1_0.customer_id) _sub_)
 
 -- Oracle
 update orders o1_0
@@ -194,7 +201,7 @@ assertEquals("update Order e0 set e0.status = :p1"
 
 <!-- sql: update-safe-call -->
 ```sql
--- H2
+-- H2, PostgreSQL
 update orders o1_0
 set status=?
 where o1_0.status=1 or (select c1_0.name from customers c1_0 where c1_0.id=o1_0.customer_id)='Kim'
@@ -203,6 +210,11 @@ where o1_0.status=1 or (select c1_0.name from customers c1_0 where c1_0.id=o1_0.
 update orders
 set status=?
 where status=1 or (select c1_0.name from customers c1_0 where c1_0.id=orders.customer_id)='Kim'
+
+-- MySQL
+update orders o1_0
+set status=?
+where o1_0.status=1 or (select * from (select c1_0.name from customers c1_0 where c1_0.id=o1_0.customer_id) _sub_)='Kim'
 
 -- Oracle
 update orders o1_0
@@ -287,7 +299,7 @@ assertEquals("update versioned VOrder e0 set e0.status = 2 where e0.id = 1L", u.
 
 <!-- sql: update-versioned -->
 ```sql
--- H2, MariaDB
+-- H2, MariaDB, MySQL, PostgreSQL
 update v_orders v1_0
 set status=2,version=(v1_0.version+1)
 where v1_0.id=1
@@ -387,7 +399,7 @@ assertEquals("update Order e0 set e0.description = 'top' where e0.id in (select 
 
 <!-- sql: update-limit -->
 ```sql
--- H2
+-- H2, PostgreSQL
 update orders o1_0
 set description='top'
 where o1_0.id in (select t1_0.c0 from (select o2_0.id from orders o2_0 join customers c1_0 on c1_0.id=o2_0.customer_id where c1_0.name='Kim' order by o2_0.price desc,o2_0.id fetch first 1 rows only) t1_0(c0))
@@ -396,6 +408,11 @@ where o1_0.id in (select t1_0.c0 from (select o2_0.id from orders o2_0 join cust
 update orders o1_0
 set description='top'
 where o1_0.id in (select * from (select t1_0.c0 from (select * from (select o2_0.id c0 from orders o2_0 join customers c1_0 on c1_0.id=o2_0.customer_id where c1_0.name='Kim' order by o2_0.price desc,o2_0.id limit 1) _sub_) t1_0) _sub_)
+
+-- MySQL
+update orders o1_0
+set description='top'
+where o1_0.id in (select * from (select t1_0.c0 from (select * from (select o2_0.id from orders o2_0 join customers c1_0 on c1_0.id=o2_0.customer_id where c1_0.name='Kim' order by o2_0.price desc,o2_0.id limit 1) _sub_) t1_0(c0)) _sub_)
 
 -- Oracle
 update orders o1_0

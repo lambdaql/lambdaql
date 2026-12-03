@@ -48,7 +48,7 @@ val orders: List<Order> = q.toList()
 
 <!-- sql: to-hql -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select …
 from orders o1_0
 where o1_0.status=1 and o1_0.price>100.0
@@ -70,7 +70,7 @@ assertEquals("select e0 from Order e0 where e0.status = 1 and e0.active = true",
 
 <!-- sql: many-where -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select …
 from orders o1_0
 where o1_0.status=1 and o1_0.active=true
@@ -307,6 +307,21 @@ val longer = qb.from(Order::class.java).where { it.description!!.length > 3 }
 assertEquals("select e0 from Order e0 where length(e0.description) > 3", longer.toHql().hql())
 ```
 
+**データベースごとの SQL**
+
+<!-- sql: str-length -->
+```sql
+-- H2, MariaDB, MySQL, PostgreSQL
+select …
+from orders o1_0
+where character_length(o1_0.description)>3
+
+-- Oracle
+select …
+from orders o1_0
+where length(o1_0.description)>3
+```
+
 <!-- region: KotlinStringFunctionTest.kt#empty-blank -->
 ```kotlin
 val empty = qb.from(Order::class.java).where { it.description!!.isEmpty() }
@@ -318,6 +333,21 @@ assertEquals("select e0 from Order e0 where e0.description is null or length(e0.
 
 val blank = qb.from(Order::class.java).where { it.description!!.isBlank() }
 assertEquals("select e0 from Order e0 where length(trim(e0.description)) = 0", blank.toHql().hql())
+```
+
+**データベースごとの SQL**
+
+<!-- sql: str-blank -->
+```sql
+-- H2, MariaDB, MySQL, PostgreSQL
+select …
+from orders o1_0
+where character_length(trim(BOTH from o1_0.description))=0
+
+-- Oracle
+select …
+from orders o1_0
+where length(trim(BOTH from o1_0.description))=0
 ```
 
 <!-- region: KotlinStringFunctionTest.kt#ignore-case -->
@@ -341,6 +371,39 @@ val replaced = qb.from(Order::class.java).where { it.description!!.replace("-", 
 assertEquals("select e0 from Order e0 where replace(e0.description, '-', '_') = 'lee_01'", replaced.toHql().hql())
 ```
 
+**データベースごとの SQL**
+
+<!-- sql: str-substring -->
+```sql
+-- H2, MariaDB, MySQL
+select …
+from orders o1_0
+where substring(o1_0.description,1,3)='lee'
+
+-- PostgreSQL, Oracle
+select …
+from orders o1_0
+where substr(o1_0.description,1,3)='lee'
+```
+
+<!-- sql: str-index-of -->
+```sql
+-- H2, MariaDB, MySQL
+select …
+from orders o1_0
+where (locate('-',o1_0.description)-1)=3
+
+-- PostgreSQL
+select …
+from orders o1_0
+where (position('-' in o1_0.description)-1)=3
+
+-- Oracle
+select …
+from orders o1_0
+where (instr(o1_0.description,'-')-1)=3
+```
+
 文字列テンプレートと `+` は `concat(...)` になります。文字列でない値は `str(x)` で変換します。
 
 <!-- region: KotlinStringFunctionTest.kt#template -->
@@ -351,6 +414,21 @@ assertEquals("select e0 from Order e0 where concat(:p1, e0.description, '!') = '
 
 val labels = qb.from(Order::class.java).where { it.status.toInt() == 2 }.select { it.description + "#" + it.status }
 assertEquals("select concat(e0.description, '#', str(e0.status)) from Order e0 where e0.status = 2", labels.toHql().hql())
+```
+
+**データベースごとの SQL**
+
+<!-- sql: str-concat -->
+```sql
+-- H2, PostgreSQL, Oracle
+select …
+from orders o1_0
+where (?||o1_0.description||'!')='A-PARK!'
+
+-- MariaDB, MySQL
+select …
+from orders o1_0
+where concat(?,o1_0.description,'!')='A-PARK!'
 ```
 
 キャプチャした値だけを使うテンプレートは、Kotlin で文字列を作ってバインドします。
@@ -456,7 +534,7 @@ assertEquals("select e0 from Order e0 where e0.id not in (:p1)", notInList.toHql
 
 <!-- sql: not-in -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select …
 from orders o1_0
 where o1_0.id not in (?,?)
@@ -470,7 +548,7 @@ assertEquals("select e0 from Order e0 where e0.status in (:p1)", q.toHql().hql()
 
 `statuses` はキャプチャした `listOf<Short>(1, 3)` です。
 
-`!in` は `not in` になります。NULL になりうるカラムでも単純な `not in` です（SQL の意味）。
+`!in` は `not in` になります。  
 値が NULL の行は `not in` に一致せず、lambdaQL は `LQL-5009` を `DEBUG` レベルでログに出します。Kotlin の `!in` は NULL の値に対して true なので、このような行を残すには `it.description == null || it.description !in descs` のように null チェックを書いてください。
 
 | 場合 | 結果 |
@@ -481,7 +559,7 @@ assertEquals("select e0 from Order e0 where e0.status in (:p1)", q.toHql().hql()
 | 空のコレクション | `in` は FALSE、`!in` は TRUE（Hibernate は `1=0` / `1=1` を書く） |
 | 要素 1,500 個 | H2、MariaDB、Oracle 23ai で 1 つの文として動く（以前の Oracle のバージョンには 1,000 個の制限がある。未検証） |
 | コレクションがエンティティのコレクション: `item in it.items` | **拒否される**。`exists()` サブクエリを使う（[5. サブクエリ](05-subquery.md)） |
-| ラムダ式の中で作ったコレクションと配列: `it.cnt in listOf(1, 2)`、`setOf(...)`、`arrayOf(...)` | サポート。キャプチャしたコレクションと同じように、クエリの実行時に Kotlin で作ってバインド |
+| ラムダ式の中で作ったコレクションと配列: `it.cnt in listOf(1, 2)`、`setOf(...)`、`arrayOf(...)`、`intArrayOf(...)` | サポート。キャプチャしたコレクションと同じように、クエリの実行時に Kotlin で作ってバインド |
 
 ラムダ式の中で作ったコレクションも、キャプチャしたコレクションと同じ SQL になります。
 
@@ -547,25 +625,25 @@ assertEquals("select e0 from Order e0 where e0.description >= 'a' and e0.descrip
 | `!in` | はい。比較を反転して `or` でつなぐ |
 | キャプチャした値の境界（`lo..hi`） | はい。バインドパラメーター |
 | 日付・時刻とその他の `Comparable` の範囲（`LocalDate`、`LocalDateTime`、`BigDecimal`）、キャプチャした範囲（`val period = from..to`） | はい。2 つの比較 |
-| nullable な対象（`Int?`） | いいえ（`LQL-3008`） |
+| nullable な対象（`Int?`、`?.` で得た値） | はい。Kotlin が書いた null チェックを含む（`x is not null and …`） |
 | `downTo`、`step` | はい。値を展開して `in (:p1)` でバインド |
 
 **NULL になりうる対象。** Java のエンティティの `Integer` プロパティ（`cnt`）はプラットフォーム型なので、コンパイラーは 2 つの比較にコンパイルします。lambdaQL は null ガードを追加**しません**。
-`?.` で得た `Int?` の対象は、範囲オブジェクトにコンパイルされるので拒否されます。2 つの比較で書いてください。
+`?.` で得た `Int?` の対象には Kotlin が null チェックを書き込むので、`in` と `!in` のどちらも Kotlin と同じ結果になります。`null !in 1..5` は真なので、`!in` では顧客のない注文や等級が NULL の注文も結果に含まれます。
 
 参考）例では `cnt` カラムの値が NULL の行は返されません。
 
-<!-- region: ManualKotlinWhereTest.kt#range-rejected -->
+<!-- region: ManualKotlinWhereTest.kt#range-nullable -->
 ```kotlin
-// a range of a nullable subject is a range object: not translated
-val nullable = assertThrows<LambdaQLException> {
-    qb.from(Order::class.java).where { it.customer?.grade in 1..5 }.toHql()
-}
-assertTrue(nullable.message!!.startsWith("[LQL-3008]"))
+// a nullable subject (it.customer?.grade): Kotlin writes the null check, so in and !in keep the Kotlin meaning
+val inRange = qb.from(Order::class.java).where { it.customer?.grade in 1..5 }
+assertEquals("select e0 from Order e0 join e0.customer j1 where j1.grade is not null and 1 <= j1.grade and j1.grade <= 5",
+    inRange.toHql().hql())
 
-// write the two comparisons instead
-val q = qb.from(Order::class.java).where { it.customer?.grade != null && it.customer!!.grade!! >= 1 && it.customer!!.grade!! <= 5 }
-assertEquals("select e0 from Order e0 join e0.customer j1 where j1.grade is not null and j1.grade >= 1 and j1.grade <= 5", q.toHql().hql())
+// null !in 1..5 is true: an order without a customer, or with a NULL grade, matches
+val outside = qb.from(Order::class.java).where { it.customer?.grade !in 1..5 }
+assertEquals("select e0 from Order e0 left join e0.customer j1 where j1.grade is null or 1 > j1.grade or j1.grade > 5",
+    outside.toHql().hql())
 ```
 
 **日付と時刻の範囲。** `LocalDate`、`LocalDateTime` などの範囲も 2 つの比較になります。`..<` は終わりを含みません。
@@ -597,7 +675,7 @@ val own = qb.from(Order::class.java).where { it.updateAt.isBetween(from, to) }
 assertEquals("select e0 from Order e0 where e0.updateAt >= :p1 and e0.updateAt <= :p2", own.toHql().hql())
 ```
 
-コード例: [`ManualKotlinWhereTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinWhereTest.kt)（`ranges`、`range-rejected`）、[`KotlinTimeCompareTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinTimeCompareTest.kt)（`range`、`own-extension`）。
+コード例: [`ManualKotlinWhereTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinWhereTest.kt)（`ranges`、`range-nullable`）、[`KotlinTimeCompareTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinTimeCompareTest.kt)（`range`、`own-extension`）。
 
 <a id="310-and-or-not"></a>
 ## 3.10 AND, OR, NOT
@@ -900,16 +978,14 @@ assertEquals("select e0 from Order e0 where e0.price > :p1", some.toHql().hql())
 
 <!-- sql: captured-null-guard -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select …
 from orders o1_0
 ```
 
-**データベースごとの SQL**
-
 <!-- sql: captured-null-guard#2 -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select …
 from orders o1_0
 where o1_0.price>?
@@ -999,7 +1075,7 @@ assertEquals("select e0 from Order e0 join e0.customer j1 where j1.name = :p1", 
 
 <!-- sql: inner-join -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select …
 from orders o1_0
 join customers c1_0 on c1_0.id=o1_0.customer_id
@@ -1030,7 +1106,7 @@ assertEquals("select e0 from Order e0 left join e0.customer j1 where e0.status =
 
 <!-- sql: safe-call-or -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select …
 from orders o1_0
 left join customers c1_0 on c1_0.id=o1_0.customer_id
@@ -1051,7 +1127,7 @@ assertEquals("select e0 from Order e0 left join e0.customer j1 where j1.name is 
 
 <!-- sql: safe-call-null -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select …
 from orders o1_0
 left join customers c1_0 on c1_0.id=o1_0.customer_id
@@ -1083,18 +1159,16 @@ assertEquals("select e0 from Order e0 join e0.customer j1 where e0.customer is n
 
 <!-- sql: null-guard -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select …
 from orders o1_0
 left join customers c1_0 on c1_0.id=o1_0.customer_id
 where c1_0.id is null or c1_0.name=?
 ```
 
-**データベースごとの SQL**
-
 <!-- sql: null-guard#2 -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select …
 from orders o1_0
 join customers c1_0 on c1_0.id=o1_0.customer_id
@@ -1144,7 +1218,7 @@ assertEquals("select e0 from Order e0 where e0.customer is null", q.toHql().hql(
 
 <!-- sql: no-association -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select …
 from orders o1_0
 where o1_0.customer_id is null
@@ -1196,7 +1270,6 @@ lambdaQL は解析に失敗すると、コード `[LQL-xxxx]` とソースの行
 | ラムダ式の中のラムダ式 | `ids.any { id -> id == it.id }` | `in`（[3.9](#39-collections-in)）かサブクエリを使う |
 | 同じ意味の SQL 関数がない文字列関数と他の stdlib の関数（`LQL-3008`）。サポートする関数は [3.7.1](#371-string-functions) | `it.description!!.padStart(5)`、`split(",")` | 直接比較する |
 | `switch` にコンパイルされる `when`（`LQL-2010`） | `when (it.status.toInt()) { 1, 2 -> true; else -> false }` | `\|\|` でつないだ比較（[3.11.1](#3111-when)） |
-| nullable な対象の範囲（`LQL-3008`） | `it.customer?.grade in 1..5` | 2 つの比較で書く（[3.9.1](#391-ranges)） |
 | 自分で作った inline でない拡張関数 | `it.isOpen()` | `inline fun` にするか、条件を直接書く |
 | エンティティの他のメソッド | `it.calcSomething()` | プロパティだけを使う |
 | エンティティのコレクションのパス | `it.items.size > 0` | `exists()` サブクエリ |

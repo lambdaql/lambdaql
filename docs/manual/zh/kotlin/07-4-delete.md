@@ -21,26 +21,28 @@ assertEquals("delete from Order e0 where (select s1.name from Customer s1 where 
 
 <!-- sql: delete -->
 ```sql
--- H2, Oracle
+-- H2, PostgreSQL, Oracle
 delete from orders o1_0
 where o1_0.status=3
 
--- MariaDB
+-- MariaDB, MySQL
 delete o1_0 from orders o1_0
 where o1_0.status=3
 ```
 
-**各数据库的 SQL**
-
 <!-- sql: delete#2 -->
 ```sql
--- H2, Oracle
+-- H2, PostgreSQL, Oracle
 delete from orders o1_0
 where (select c1_0.name from customers c1_0 where c1_0.id=o1_0.customer_id) is null and o1_0.customer_id is not null
 
 -- MariaDB
 delete from orders
 where (select c1_0.name from customers c1_0 where c1_0.id=orders.customer_id) is null and customer_id is not null
+
+-- MySQL
+delete o1_0 from orders o1_0
+where (select * from (select c1_0.name from customers c1_0 where c1_0.id=o1_0.customer_id) _sub_) is null and o1_0.customer_id is not null
 ```
 
 MariaDB 写成 `delete o1_0 from orders o1_0`。H2 和 Oracle 写成 `delete from orders o1_0`。
@@ -90,13 +92,17 @@ val deleted = d.execute()
 
 <!-- sql: dml-subquery -->
 ```sql
--- H2, Oracle
+-- H2, PostgreSQL, Oracle
 delete from orders o1_0
 where not exists(select 1 from items i1_0 where i1_0.order_id=o1_0.id)
 
 -- MariaDB
 delete from orders
 where not exists(select 1 from items i1_0 where i1_0.order_id=orders.id)
+
+-- MySQL
+delete o1_0 from orders o1_0
+where not exists(select * from (select 1 from items i1_0 where i1_0.order_id=o1_0.id) _sub_)
 ```
 
 与所有 JPA 批量语句一样，删除不会执行 JPA 的 `cascade` 或 `orphanRemoval`，也不会反映到已加载的实体上。
@@ -158,13 +164,17 @@ val deleted = d.execute()
 
 <!-- sql: delete-limit -->
 ```sql
--- H2
+-- H2, PostgreSQL
 delete from orders o1_0
 where o1_0.id in (select t1_0.c0 from (select o2_0.id from orders o2_0 where o2_0.status=1 order by o2_0.price,o2_0.id fetch first 1 rows only) t1_0(c0))
 
 -- MariaDB
 delete o1_0 from orders o1_0
 where o1_0.id in (select * from (select t1_0.c0 from (select * from (select o2_0.id c0 from orders o2_0 where o2_0.status=1 order by o2_0.price,o2_0.id limit 1) _sub_) t1_0) _sub_)
+
+-- MySQL
+delete o1_0 from orders o1_0
+where o1_0.id in (select * from (select t1_0.c0 from (select * from (select o2_0.id from orders o2_0 where o2_0.status=1 order by o2_0.price,o2_0.id limit 1) _sub_) t1_0(c0)) _sub_)
 
 -- Oracle
 delete from orders o1_0

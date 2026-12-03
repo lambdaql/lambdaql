@@ -46,7 +46,7 @@
 | `Item` | `order`、`price`、`qty` |
 
 `price` 是 `double`，`status` 是 `short`，`Customer.id` 是 `int`。示例数据中有一个没有客户的订单。
-本章的示例在 H2、MariaDB、Oracle 上返回的值，与在 Java 中做同样计算的结果相同。
+本章的示例在 H2、MariaDB、MySQL、PostgreSQL、Oracle 上返回的值，与在 Java 中做同样计算的结果相同。
 
 示例使用以下结果类型。
 
@@ -83,7 +83,7 @@ assertEquals("select e0.price from Order e0 where e0.status = 1 order by e0.pric
 
 <!-- sql: value -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select o1_0.price
 from orders o1_0
 where o1_0.status=1
@@ -138,7 +138,7 @@ assertEquals("select e0.id, j1.name, e0.price from Order e0 left join e0.custome
 
 <!-- sql: record -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select o1_0.id,c1_0.name,o1_0.price
 from orders o1_0
 left join customers c1_0 on c1_0.id=o1_0.customer_id
@@ -207,7 +207,7 @@ assertEquals("select count(*), avg(e0.price) from Order e0 where e0.status = 1",
 
 <!-- sql: total -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select count(*),avg(o1_0.price)
 from orders o1_0
 where o1_0.status=1
@@ -272,7 +272,7 @@ assertEquals("select e0.customer.id, e0.status, count(*) from Order e0 where e0.
 
 <!-- sql: group-many -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select o1_0.customer_id,o1_0.status,count(*)
 from orders o1_0
 where o1_0.customer_id is not null
@@ -335,7 +335,7 @@ assertEquals("select e0.customer.id, count(*), sum(e0.price) from Order e0 group
 
 <!-- sql: group-by -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select o1_0.customer_id,count(*),sum(o1_0.price)
 from orders o1_0
 group by o1_0.customer_id
@@ -378,7 +378,7 @@ List<Double> prices = q.toSet().stream().toList();
 
 <!-- sql: distinct -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select distinct o1_0.price
 from orders o1_0
 order by o1_0.price desc
@@ -408,14 +408,14 @@ List<Double> page = paged.toList();
 
 <!-- sql: value-page -->
 ```sql
--- H2, Oracle
+-- H2, PostgreSQL, Oracle
 select o1_0.price
 from orders o1_0
 order by o1_0.price desc,o1_0.id
 offset ? rows
 fetch first ? rows only
 
--- MariaDB
+-- MariaDB, MySQL
 select o1_0.price
 from orders o1_0
 order by o1_0.price desc,o1_0.id
@@ -442,7 +442,7 @@ limit ?,?
 即 `where((o, c) -> ...)`、`orderBy((o, c) -> asc(c.getName()).desc(o.getPrice()))`、`select((o, c) -> ...)`。
 被连接实体的别名是 `e1`、`e2`。
 
-下面的示例在 H2、MariaDB、Oracle 上返回的行，与在 Java 中做同样计算的结果相同。
+下面的示例在 H2、MariaDB、MySQL、PostgreSQL、Oracle 上返回的行，与在 Java 中做同样计算的结果相同。
 
 <!-- region: JoinQueryTest.java#join -->
 ```java
@@ -756,7 +756,7 @@ assertEquals("select e0.customerId, e0.cnt, e0.total from (select d0.customer.id
 ```
 
 此示例中 `Stat` 是 `record Stat(Integer customerId, Long cnt, Double total)`。
-结果行和 `count()` 在 H2、MariaDB、Oracle 上与在 Java 中做同样计算的结果相同。
+结果行和 `count()` 在 H2、MariaDB、MySQL、PostgreSQL、Oracle 上与在 Java 中做同样计算的结果相同。
 
 - 内层查询的别名是 `d0`（连接为 `dj1` 等），外层查询的别名是 `e0`。
 - 每个 record 组件确定一个列名：`as customerId`、`as cnt`、`as total`。

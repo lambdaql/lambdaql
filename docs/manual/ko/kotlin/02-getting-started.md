@@ -250,7 +250,7 @@ val orders: List<Order> = q.toList()
 
 <!-- sql: to-hql -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select …
 from orders o1_0
 where o1_0.status=1 and o1_0.price>100.0
@@ -288,7 +288,7 @@ assertEquals("select e0 from Order e0 where e0.status = :p1 and e0.price >= :p2"
 
 <!-- sql: start-captured -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select …
 from orders o1_0
 where o1_0.status=? and o1_0.price>=?
@@ -311,7 +311,7 @@ assertEquals("select e0 from Order e0 where e0.active = true and (e0.status = 1 
 
 <!-- sql: start-many-where -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select …
 from orders o1_0
 where o1_0.active=true and (o1_0.status=1 or o1_0.status=2)
@@ -350,7 +350,7 @@ assertEquals("select e0 from Order e0 join e0.customer j1 where j1.name = :p1", 
 
 <!-- sql: inner-join -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select …
 from orders o1_0
 join customers c1_0 on c1_0.id=o1_0.customer_id
@@ -410,18 +410,16 @@ assertEquals("select e0 from Order e0 where e0.active = true", active.limit(1).t
 
 <!-- sql: first#2 -->
 ```sql
--- H2, Oracle
+-- H2, PostgreSQL, Oracle
 select …
 from orders o1_0
 where o1_0.active=true
-order by o1_0.id
 fetch first ? rows only
 
--- MariaDB
+-- MariaDB, MySQL
 select …
 from orders o1_0
 where o1_0.active=true
-order by o1_0.id
 limit ?
 ```
 
@@ -449,13 +447,13 @@ assertThrows<NonUniqueResultException> { qb.from(Order::class.java).where { it.i
 
 <!-- sql: one -->
 ```sql
--- H2, Oracle
+-- H2, PostgreSQL, Oracle
 select …
 from orders o1_0
 where o1_0.id=?
 fetch first ? rows only
 
--- MariaDB
+-- MariaDB, MySQL
 select …
 from orders o1_0
 where o1_0.id=?
@@ -484,7 +482,7 @@ val rows: List<Order> = page.toList()
 
 <!-- sql: count -->
 ```sql
--- H2, MariaDB, Oracle (same)
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
 select count(o1_0.id)
 from orders o1_0
 where o1_0.active=true

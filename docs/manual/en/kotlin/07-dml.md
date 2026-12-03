@@ -92,7 +92,7 @@ The `status` of the example entity is a `short`, so the condition is written as 
 
 <!-- sql: update-value -->
 ```sql
--- H2, MariaDB
+-- H2, MariaDB, MySQL, PostgreSQL
 update orders o1_0
 set description='done'
 where o1_0.status=2
