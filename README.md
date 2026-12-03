@@ -277,7 +277,47 @@ val page: Page<Member> = repository.findAll({ it.isActive }, PageRequest.of(0, 2
 
 ## Getting started
 
-Add the dependency and write the first query: [Java](docs/manual/en/java/02-getting-started.md) | [Kotlin](docs/manual/en/kotlin/02-getting-started.md).
+The artifacts are on Maven Central (groupId `io.github.lambdaql`).
+
+| Artifact | Use it when |
+|---|---|
+| `lambdaql` | JPA (Hibernate 6.6 or 7.4) without Spring |
+| `lambdaql-spring-boot-starter-boot4` | Spring Boot 4 |
+| `lambdaql-spring-boot-starter-boot3` | Spring Boot 3 |
+| `lambdaql-spring-data-jpa` | Spring Data JPA without Spring Boot |
+
+The Spring artifacts bring in `lambdaql` too.
+
+Gradle (Groovy DSL):
+
+```groovy
+dependencies {
+    implementation 'io.github.lambdaql:lambdaql:1.0.0'
+    // or, with Spring Boot 4
+    implementation 'io.github.lambdaql:lambdaql-spring-boot-starter-boot4:1.0.0'
+}
+```
+
+Gradle (Kotlin DSL):
+
+```kotlin
+dependencies {
+    implementation("io.github.lambdaql:lambdaql:1.0.0")
+}
+```
+
+Maven:
+
+```xml
+<dependency>
+  <groupId>io.github.lambdaql</groupId>
+  <artifactId>lambdaql</artifactId>
+  <version>1.0.0</version>
+</dependency>
+```
+
+Then write the first query: [Java](docs/manual/en/java/02-getting-started.md) | [Kotlin](docs/manual/en/kotlin/02-getting-started.md).
+For the Spring setup, see [12. Spring Data JPA](docs/manual/en/java/12-spring-data-jpa.md) and [13. Spring Boot 3 and 4](docs/manual/en/13-spring-boot-versions.md).
 For the whole manual, see the [manual home](docs/manual/en/README.md).
 
 ## License

@@ -71,7 +71,7 @@ repositories {
 }
 
 dependencies {
-    implementation 'io.github.lambdaql:lambdaql:0.0.2'
+    implementation 'io.github.lambdaql:lambdaql:1.0.0'
 }
 ```
 
@@ -81,7 +81,7 @@ Maven:
 <dependency>
   <groupId>io.github.lambdaql</groupId>
   <artifactId>lambdaql</artifactId>
-  <version>0.0.2</version>
+  <version>1.0.0</version>
 </dependency>
 ```
 
