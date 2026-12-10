@@ -349,12 +349,13 @@ Oracle에는 바인드 값 65,535개라는 엄격한 한도가 있습니다(ORA-
 <a id="transactions"></a>
 ### 트랜잭션
 
-벌크 문장에는 트랜잭션이 필요합니다. lambdaQL이 트랜잭션을 여는 경우는 `EntityManagerFactory` 생성자를 쓴 빌더뿐입니다.
+벌크 문장에는 트랜잭션이 필요합니다. lambdaQL이 트랜잭션을 여는 경우는 `EntityManagerFactory` 생성자를 쓴 빌더의 문장 실행과 트랜잭션 핸들(`qb.begin()`)입니다.
 
 | 빌더 | 트랜잭션 |
 |---|---|
 | `QueryBuilder(entityManagerFactory)` | `execute()`와 `executeOne()`이 자체 트랜잭션을 열고 커밋합니다. 오류가 나면 롤백합니다 |
 | `EntityManager`를 쓰는 빌더: `QueryBuilder(entityManager)`, Spring의 `QueryBuilder` 빈, 리포지토리 실행기 | 호출자의 트랜잭션(`@Transactional`, 또는 그 `EntityManager`의 활성 트랜잭션). 트랜잭션이 없으면 SQL을 보내기 전에 `TransactionRequiredException`으로 실패합니다(Java). Spring 리포지토리 호출에서는 `InvalidDataAccessApiUsageException`이 됩니다([12.6](12-spring-data-jpa.md#126-transactions-and-exceptions) 참고) |
+| 트랜잭션 핸들: `qb.begin().use { tx -> ... }` | 핸들의 트랜잭션. 여러 문장을 한 트랜잭션으로 묶고, `commit()`하지 않으면 모두 롤백합니다([14. 트랜잭션 핸들](14-transactions.md)) |
 
 <a id="the-persistence-context-is-not-updated"></a>
 ### 영속성 컨텍스트 미반영

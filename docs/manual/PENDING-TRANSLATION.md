@@ -34,6 +34,36 @@
 6. 11장: `LQL-4054` 행과 범위, 예외 표의 `UnsupportedOperationException` 행, `TranslationException` 예에서 엔티티 비교 삭제
 7. D86: Java·Kotlin 02장 새 절 "읽기 전용과 쿼리 힌트"(예제 `read-only`, `hints`, Java는 `warm-up`, 예열 문단), 12장 12.8의 "시작할 때 예열" 문단, 11장 `LQL-4055` 행과 범위, 예외 표의 `IllegalArgumentException` 행
 
+## D88 `toStream()`의 트랜잭션 규칙(2026-12-08, 번역 대기)
+
+1. Java·Kotlin 02장 결과 함수 표의 `toStream()` 행(마지막 문장: Spring 공유 `EntityManager`는 트랜잭션 안에서만 씀, `LQL-4056`)
+2. Java·Kotlin 02장 "`toStream()`" 절: 글머리 목록 정리(트랜잭션 문장 삭제, `limit(0)`과 `before`는 커서를 열지 않음), 새 문단 "트랜잭션 규칙"(표, 예제 `stream-needs-transaction`), "대량 내보내기"(예제 `stream-export`), "엔티티 스트림의 메모리", "나눠 읽는 조건과 비용", "MySQL 스트리밍 모드". 예제 코드 출처 줄에 `StreamTransactionTest`(Kotlin은 `KotlinStreamTransactionTest`) 추가
+3. Java·Kotlin 12장 "스트림과 `findBy`" 절: `findStream`의 트랜잭션 밖 호출(`LQL-4056`, `InvalidDataAccessApiUsageException`) 문단 추가
+4. 11장: `LQL-4xxx` 범위(`LQL-4056`까지), `LQL-4056` 행, 예외 표의 `TransactionRequiredException` 행
+
+## D88 트랜잭션 핸들 오류 코드(2026-12-09, 번역 대기)
+
+1. 11장: `LQL-4xxx` 범위(`LQL-4064`까지), `LQL-4057`~`LQL-4064` 행, 예외 표의 `IllegalStateException` 행(트랜잭션 핸들 사례와 코드). `LQL-4061` 문구는 2026-12-09에 "나중에 연 핸들과 이 핸들을 모두 롤백"으로 바뀜. `LQL-4064` 행과 예외 표의 "빌더의 영속성 단위를 관리하지 않는 트랜잭션 매니저"는 2026-12-10 추가
+
+## D88 트랜잭션 핸들(2026-12-09, 번역 대기)
+
+1. Java·Kotlin 새 장 "14. 트랜잭션 핸들"(`java/14-transactions.md`, `kotlin/14-transactions.md`): 14.1 핸들 열기와 닫기(하위 절 "핸들의 상태", "공통 인터페이스 `Queries`"), 14.2 콜백, 14.3 옵션(하위 절 "격리 수준", "읽기 전용"), 14.4 로컬 모드와 Spring 모드(하위 절 "로컬 모드", "Spring 모드", "Spring 모드의 규칙"), 14.5 독립 트랜잭션의 주의점, 14.6 JTA, 14.7 가상 스레드와 연결 수, 14.8(Java WebFlux, Kotlin 코루틴), 14.9 오류. Java 예제 `tx-begin`, `tx-rollback`, `helper`, `tx-callback`, `tx-run`, `tx-rollback-inside`, `tx-checked`, `tx-options`, `tx-isolation`, `tx-read-only`, `tx-spring`, `spring-query-builder`, `tx-virtual-threads`, `tx-flux`. Kotlin 예제 `tx-use-basic`, `tx-use-close`, `tx-queries`, `tx-typed`, `tx-read-only`, `tx-spring`, `tx-use`, `tx-spring-service`, `tx-spring-blocking`, `tx-spring-pattern2`. 영어판은 새 파일로 만들고 일본어·중국어판도 같은 이름으로 추가
+2. 매뉴얼 홈, Java·Kotlin 트랙 목차: 14장 행. 13장 위아래 이동 줄에 "다음: 14. 트랜잭션 핸들"
+3. Java·Kotlin 02장 "`toStream()`" 절: 트랜잭션 규칙 표의 "트랜잭션 핸들" 행, 표 아래 문단에 핸들 안내 문장. Java "Spring Boot에서" 절 글머리, Kotlin "Spring Boot에서" 절 문단: 직접 선언한 빈의 `begin()`은 로컬 모드이고 Spring 모드는 `SpringQueryBuilder`
+4. Java·Kotlin 07장 "트랜잭션" 절: 첫 문장(lambdaQL이 트랜잭션을 여는 경우에 트랜잭션 핸들 추가), 표의 "트랜잭션 핸들" 행
+5. Java·Kotlin 12장: 12.1 표의 `QueryBuilder` 빈 행, "스트림과 `findBy`" 절의 동작 조건 문장(Spring 모드 핸들 안), 12.6 핸들 안내 문장과 표의 "트랜잭션 핸들" 행, 12.8 글머리(빈의 클래스 `SpringQueryBuilder`). Java 12.8의 직접 만드는 빈 예제를 `config`에서 `spring-query-builder`로 바꾸고 아래 두 문장(로컬 모드, 트랜잭션 매니저) 추가, 출처 줄 변경. Kotlin 12.5 예제 `beans`의 `queryBuilder` 빈(`SpringQueryBuilder`), 12.8 문단 두 문장 추가와 출처 줄에 `ManualKotlinBeansTest.kt`(`beans`)
+6. 최종 검토 반영(2026-12-10). Java·Kotlin 12.8: 새 문단 "영속성 단위가 둘 이상인 경우"(세 문장과 예제 `second-unit-query-builder`), 출처 줄에 `second-unit-query-builder`. Java·Kotlin 14장: 14.3 "읽기 전용"의 `LQL-4058` 문장("로컬 모드와 Spring 모드(JTA 포함)"), 14.4 모드 표의 "가상 스레드" 행 Spring 모드 칸, "Spring 모드" 글머리(트랜잭션 매니저 지정 불가 문장을 지우고 `LQL-4064`와 생성자 안내 글머리 추가), "Spring 모드의 규칙" 표 1행(`entityManager()`)과 2행(`NOT_SUPPORTED` 범위), 표 아래 `close()` 문단(미측정을 실측 결과 세 문장으로 교체), 14.6 세 조건 문장 뒤의 "저장소 밖의 구성" 문장, 14.9 표의 `LQL-4064` 행
+7. DB 실측 반영(2026-12-10). Java·Kotlin 14.5: "자기 교착" 다음의 새 글머리 "인덱스 없는 조건"(MySQL·MariaDB REPEATABLE READ에서 인덱스 없는 조건의 `UPDATE`가 읽은 행과 간격을 모두 잠가 핸들의 다른 행 수정과 삽입도 기다림, 기본 키 조건이면 기다리지 않음. 실측: MariaDB 10.11, MySQL 8.4)
+
+## D87 연관 함께 읽기(`fetch`)(2026-12-08, 번역 대기)
+
+1. Java·Kotlin 04장: 새 절 "4.13 연관 함께 읽기(`fetch`)"와 하위 절 "실행 방식과 SQL 수", "페이징과 결과 함수", "`select`와 함께 쓰기", "명시적 조인 쿼리", "영속성 컨텍스트와 트랜잭션", "`toStream()`과 함께 쓰기", "오류". Java 예제 `fetch-to-one`, `fetch-where-join`, `fetch-collection`, `fetch-projection`, `fetch-projection-to-one`, `fetch-join`, Kotlin 예제 `fetch-to-one`, `fetch-where-join`, `fetch-collection`, `fetch-projection`, `fetch-pair`, `fetch-join`. SQL 블록 `fetch-to-one`, `fetch-where-join`(select 목록 전체)
+2. Java·Kotlin 02장 "`toStream()`" 절: 커서를 열지 않는 경우에 컬렉션 `fetch` 추가("이 세 경우"), 새 문단 "스트림과 연관"(to-one `fetch` 안내, 4.13 링크). Kotlin 02장 "MySQL 스트리밍 모드"의 `Integer.MIN_VALUE`를 `Int.MIN_VALUE`로
+3. 11장: `LQL-3xxx` 범위(`LQL-3076`까지), `LQL-3072`~`LQL-3076` 행
+4. Java·Kotlin 10장 "정렬과 페이징" 제한 표: "`limit` / `offset`과 함께 쓴 컬렉션 fetch join" 행을 "컬렉션을 본 쿼리의 `join fetch` 하나로 읽기" 행으로 바꿈(대신 작성할 것: 컬렉션 `fetch`, 4.13 링크)
+
+5. 최종 리뷰 반영(2026-12-09): Java·Kotlin 02장 결과 함수 표 `toStream()` 행의 트랜잭션 문장(묶인 범위, 커서를 열지 않는 경로는 예외), Java·Kotlin 04장 4.13 경로 규칙의 새 글머리("`fetch`는 호출한 쿼리 객체를 바꿈, 힌트처럼 앞 단계와 공유"), 같은 절 `EntityManager` 표의 "묶인 `EntityManager` 없음" 행(반환한 엔티티는 detached, 컬렉션은 채워짐)
+
 ## 01장 개요의 사용 예시(2026-12-03, 일본어와 중국어 대기)
 
 01장의 "설계 원칙" 절을 "사용 예시" 절로 바꿨습니다. 조회는 Java와 Kotlin, 조인/수정/삭제/삽입, 서브쿼리, 그룹화와 CTE, 업서트, keyset 페이징, 프로시저와 DB 함수, Spring Data JPA 연동은 Kotlin으로만 보입니다(예제 `usage-select`, `usage`, `usage-subquery`, `usage-cte`, `usage-upsert`, `usage-keyset`, `usage-procedure`, `usage-function`, `usage-spring`). "왜 lambdaQL인가?" 표의 "분석 실패는 오류" 행도 지웠습니다(네 언어 반영).

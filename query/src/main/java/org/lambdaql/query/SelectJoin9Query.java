@@ -177,6 +177,9 @@ public class SelectJoin9Query<T, U, V, W, X, Y, Z, A, B> {
         this.base = new SelectQuery<>(from.entityClass(), from.context());
         from.wheres().forEach(base::addWhere);
         base.withDistinct(from.isDistinct());
+        base.withHints(from.hints());           // the hints are shared by all steps, also the join (D86)
+        // a fetch given before the join applies too; a copy, so a path from a joined entity stays here (D87)
+        base.withFetch(from.fetchPlan().copy());
         this.joinBounds = new ArrayList<>(boundsBefore);
         if (condition == null) {
             this.joinBounds.add(new HqlRenderer.JoinBound(entity, false, null, source));  // cross join (D45)
@@ -329,6 +332,7 @@ public class SelectJoin9Query<T, U, V, W, X, Y, Z, A, B> {
         OrderedJoin9Query<T, U, V, W, X, Y, Z, A, B> q = new OrderedJoin9Query<>(base.entityClass(), base.context(), base.wheres(),
                 List.of(new HqlRenderer.SortBound(items, ref.capturedArgs())), joinBounds, roots());
         q.withHints(base.hints());
+        q.withFetch(base.fetchPlan());
         q.withDistinct(base.isDistinct());
         return q;
     }
@@ -347,6 +351,7 @@ public class SelectJoin9Query<T, U, V, W, X, Y, Z, A, B> {
     public <R> ValueQuery<R> select(Select<T, U, V, W, X, Y, Z, A, B, R> clause) {
         ValueQuery<R> q = SelectJoinQuery.selectValues(base.entityClass(), base.context(), base.wheres(), List.of(), joinBounds, roots(), clause);
         q.withHints(base.hints());
+        q.withFetch(base.fetchPlan());
         return base.isDistinct() ? q.distinct() : q;
     }
 
@@ -363,6 +368,7 @@ public class SelectJoin9Query<T, U, V, W, X, Y, Z, A, B> {
      * Runs the query and returns the main entities, each once (Hibernate removes the rows that the join repeats).
      *
      * @return the rows
+     * @throws org.lambdaql.TranslationException if a {@code fetch} path starts at a joined entity ({@code LQL-3075})
      */
     public List<T> toList() {
         return base.toList();
@@ -372,6 +378,7 @@ public class SelectJoin9Query<T, U, V, W, X, Y, Z, A, B> {
      * Returns the first main entity, or empty. Without {@code orderBy} there is no order by, so it is any matching row (D73).
      *
      * @return the first row
+     * @throws org.lambdaql.TranslationException if a {@code fetch} path starts at a joined entity ({@code LQL-3075})
      */
     public Optional<T> first() {
         return base.first();
@@ -418,6 +425,40 @@ public class SelectJoin9Query<T, U, V, W, X, Y, Z, A, B> {
      */
     public SequencedSet<T> toSet() {
         return base.toSet();
+    }
+
+    // ------------------------------------------------------------------ association fetch (ROADMAP D87)
+
+    /**
+     * Reads an association together with the main entities (ROADMAP D87), so using it later sends no more SQL (no N+1
+     * selects). The lambda gets all entities of the join, {@code (o, c, i, e3, e4, e5, e6, e7, e8) -> o.getCustomer()},
+     * and the path is a getter chain: every part before the last is a to-one association, and the last part is a to-one
+     * association or a collection. A to-one association is read by the same query ({@code left join fetch}); a
+     * collection is read by its own query after the rows, as {@link SelectQuery#fetch} tells. {@code toList()} and the
+     * other entity results return the main entity, so there the path must start at it (the first parameter): a path
+     * from a joined entity, such as {@code (o, c, i, e3, e4, e5, e6, e7, e8) -> c.getOrders()}, fails when the query
+     * runs ({@code LQL-3075}), because no entity of the result is on it. With {@code select}, the path may start at any
+     * entity in the selected values, such as {@code (o, c, i, e3, e4, e5, e6, e7, e8) -> c.getOrders()} with {@code
+     * select((o, c, i, e3, e4, e5, e6, e7, e8) -> new OrderWithCustomer(o, c))} (see {@link ValueQuery#toList()}). Call
+     * it again for more paths. The paths apply to the whole query, also when they are given before {@code join} or
+     * {@code orderBy}. {@code count()} and {@code exists()} ignore them.
+     * {@code fetch} changes the query object it is called on, which the earlier steps share (like hints). So if you
+     * use the same base query later for a select of values only or for {@code groupBy}, it fails with
+     * {@code LQL-3075} or {@code LQL-3076}.
+     *
+     * <p>Example (from the test <a href="https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/FetchQueryTest.java">FetchQueryTest</a>):
+     * {@snippet class="org.lambdaql.query.FetchQueryTest" region="fetch-join"}
+     *
+     * @param path the path lambda with all entities, for example {@code (o, c, i, e3, e4, e5, e6, e7, e8) -> o.getCustomer()}
+     * @return this query
+     * @throws org.lambdaql.TranslationException if the path does not end at an association ({@code LQL-3072}), is not a
+     *                                           getter chain ({@code LQL-3073}), or goes past a collection
+     *                                           ({@code LQL-3074})
+     */
+    public SelectJoin9Query<T, U, V, W, X, Y, Z, A, B> fetch(Select<T, U, V, W, X, Y, Z, A, B, ?> path) {
+        var ref = QueryContext.read(path);
+        base.fetchPlan().add(base.context().analyzeFetch(ref, roots()));
+        return this;
     }
 
     // ------------------------------------------------------------------ query hints (ROADMAP D86)

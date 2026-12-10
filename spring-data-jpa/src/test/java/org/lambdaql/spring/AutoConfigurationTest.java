@@ -14,6 +14,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 
 /**
  * Tests for the Spring Boot auto-configuration: the {@link QueryBuilder} bean,
@@ -53,6 +54,8 @@ class AutoConfigurationTest {
         });
         // @end
         assertEquals(1, seen);
+        // the bean is the Spring mode of the transaction handle (ROADMAP D88 8.2)
+        assertInstanceOf(SpringQueryBuilder.class, qb);
     }
 
     @Test

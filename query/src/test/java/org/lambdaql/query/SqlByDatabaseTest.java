@@ -183,6 +183,14 @@ class SqlByDatabaseTest {
         SelectQuery<Order> rush = qb.from(Order.class).where(o -> o.getKind() == Order.Kind.RUSH);
         record("exists", rush.existsHql(), () -> List.of(rush.exists()), false);
 
+        // ---- FetchQueryTest (D87): a to-one fetch path becomes a fetch join of the main query
+        SelectQuery<Order> fetchToOne = qb.from(Order.class).fetch(o -> o.getCustomer());
+        // the full select list: the customer columns are what the fetch adds
+        record("fetch-to-one", fetchToOne.toHql(), fetchToOne::toList, false);
+        SelectQuery<Order> fetchWhere = qb.from(Order.class).where(o -> o.getCustomer().getName().equals("Kim"))
+                .fetch(o -> o.getCustomer());
+        record("fetch-where-join", fetchWhere.toHql(), fetchWhere::toList, false);
+
         // ---- HQL from the manual, given to Hibernate directly.
         // The manual's Order has a nullable Double price, so its HQL has "nulls last" for the price key;
         // the test Order has a primitive double price, so lambdaQL would leave that part out here.

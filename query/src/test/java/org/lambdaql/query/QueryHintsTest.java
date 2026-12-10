@@ -108,6 +108,37 @@ class QueryHintsTest {
     }
 
     @Test
+    void readOnlyBeforeJoin() {
+        EntityManager em = emf.createEntityManager();
+        try {
+            em.getTransaction().begin();
+            Customer customer = new Customer(1, "c1", null);
+            em.persist(customer);
+            for (Order o : em.createQuery("select o from Order o", Order.class).getResultList()) o.setCustomer(customer);
+            em.flush();
+            em.clear();
+            // a hint given before the join is used by the join query and its steps (D86)
+            QueryBuilder qb = new QueryBuilder(em);
+            List<Order> rows = qb.from(Order.class).readOnly()
+                    .join(Customer.class, (o, c) -> o.getCustomer() == c)
+                    .toList();
+            Session session = em.unwrap(Session.class);
+            assertEquals(4, rows.size());
+            assertTrue(rows.stream().allMatch(session::isReadOnly));
+            List<Order> sorted = qb.from(Order.class).readOnly()
+                    .join(Customer.class, (o, c) -> o.getCustomer() == c)
+                    .join(Order.class, (o, c, p) -> p.getId() == o.getId())
+                    .orderBy((o, c, p) -> asc(o.getPrice()))
+                    .toList();
+            assertEquals(4, sorted.size());
+            assertTrue(sorted.stream().allMatch(session::isReadOnly));
+        } finally {
+            if (em.getTransaction().isActive()) em.getTransaction().rollback();
+            em.close();
+        }
+    }
+
+    @Test
     void hintsGoToEveryStep() {
         // a hint given at the where step is used after orderBy, select and join
         assertEquals(Map.of(QueryHints.READ_ONLY, true),
@@ -117,6 +148,8 @@ class QueryHintsTest {
         assertEquals(Map.of(QueryHints.FETCH_SIZE, 50),
                 qb.from(Order.class).join(Customer.class, (o, c) -> o.getCustomer() == c).fetchSize(50)
                         .orderBy((o, c) -> asc(o.getId())).hints().asMap());
+        assertEquals(Map.of(QueryHints.READ_ONLY, true), qb.from(Order.class).readOnly()
+                .join(Customer.class, (o, c) -> o.getCustomer() == c).orderBy((o, c) -> asc(o.getId())).hints().asMap());
         assertEquals(Map.of(QueryHints.READ_ONLY, true), qb.from(Order.class).readOnly()
                 .groupBy(o -> o.isActive()).select(o -> new OrderView(null, Agg.sum(o.getPrice()))).hints().asMap());
     }

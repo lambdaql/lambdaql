@@ -12,6 +12,9 @@ spring:
       minimum-idle: 0
       # close an idle connection after 10 s (the smallest value): many test contexts stay open (spring.properties)
       idle-timeout: 10000
+      # a lock wait fails instead of hanging the run: a row lock after 20 s, a metadata lock (the DDL of
+      # create-drop) after 60 s. Server defaults: 50 s and one day (MariaDB) or one year (MySQL)
+      connection-init-sql: SET SESSION lock_wait_timeout=60, innodb_lock_wait_timeout=20
   jpa:
     properties:
       hibernate.physical_naming_strategy: org.lambdaql.query.SqPrefixNamingStrategy

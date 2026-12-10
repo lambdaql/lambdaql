@@ -13,6 +13,7 @@ import org.lambdaql.spring.sample.TeamRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.dao.IncorrectResultSizeDataAccessException;
+import org.springframework.dao.InvalidDataAccessApiUsageException;
 import org.springframework.data.domain.Page;
 import java.util.ArrayList;
 import org.springframework.data.domain.ScrollPosition;
@@ -317,6 +318,16 @@ class ExecutorTest {
                 assertEquals(ids(everyoneByName), ids(rows.toList()));
             }
         });
+    }
+
+    @Test
+    void findStreamOutsideTransactionFails() {
+        // Spring's shared EntityManager has nothing bound outside a transaction: the cursor is not opened,
+        // and the repository proxy turns the JPA exception into a Spring one
+        InvalidDataAccessApiUsageException e = assertThrows(InvalidDataAccessApiUsageException.class,
+                () -> repository.findStream(m -> m.isActive()));
+        assertTrue(e.getCause() instanceof jakarta.persistence.TransactionRequiredException, String.valueOf(e.getCause()));
+        assertTrue(e.getMessage().contains("LQL-4056"), e.getMessage());
     }
 
     @Test

@@ -1066,6 +1066,204 @@ assertThrows(SortNotAllowedException.class, () -> hql("description", Direction.A
 | S13 | 메서드 참조는 모든 정렬 형태에서 키 하나로 쓸 수 있습니다. 컴파일은 되지만 의미가 틀린 메서드 참조는 거부됩니다([9. Java 노트](09-java-notes.md#99-method-references) 참고) | 구현됨(getter 참조) |
 | S14 | 서브쿼리 정렬: `limit`이 있으면 유지, 없으면 경고와 함께 제거. 데이터베이스별 차이는 lambdaQL이 처리합니다(5장 참고) | 구현됨 |
 
+<a id="413-fetching-associations"></a>
+## 4.13 연관 함께 읽기(`fetch`)
+
+`fetch(path)`는 결과 엔티티의 연관을 같은 실행 안에서 함께 읽습니다.
+지연 로딩(`LAZY`) 연관을 행마다 읽으면 행 수만큼 SQL이 더 실행됩니다(N+1). `fetch`로 지정한 연관은 쿼리를 실행할 때 미리 읽으므로 이 SQL이 없어지고, 영속성 컨텍스트가 닫힌 뒤에도 읽을 수 있습니다.
+
+<!-- region: FetchQueryTest.java#fetch-to-one -->
+```java
+// read the orders and their customers with one query (left join fetch)
+List<Order> orders = qb.from(Order.class)
+        .fetch(o -> o.getCustomer())
+        .toList();
+List<String> names = orders.stream().map(o -> o.getCustomer().getName()).toList();   // no query per order
+```
+
+**데이터베이스별 SQL**
+
+<!-- sql: fetch-to-one -->
+```sql
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
+select o1_0.id,o1_0.active,o1_0.city,o1_0.zip,o1_0.cnt,o1_0.create_at,o1_0.cust_name,c1_0.id,c1_0.grade,c1_0.name,o1_0.description,o1_0.image,o1_0.kind,o1_0.price,o1_0.product_id,o1_0.status,o1_0.tex,o1_0.total,o1_0.update_at
+from orders o1_0
+left join customers c1_0 on c1_0.id=o1_0.customer_id
+```
+
+HQL은 `select e0 from Order e0 left join fetch e0.customer j1`입니다. select 목록에 고객 컬럼(`c1_0.id`, `c1_0.grade`, `c1_0.name`)이 함께 있습니다.
+
+경로 규칙은 다음과 같습니다.
+
+- 경로는 엔티티 인자에서 시작하는 getter 사슬입니다(`o -> o.getCustomer()`, `o -> o.getCustomer().getOrders()`). getter 참조(`Order::getCustomer`)도 쓸 수 있습니다.
+- 중간 단계는 모두 to-one 연관이어야 합니다. 마지막 단계는 to-one 연관 또는 컬렉션입니다.
+- 컬렉션 뒤로 이어지는 경로(`c -> c.getOrders()` 다음 단계)는 쓸 수 없습니다.
+- 여러 경로는 `fetch`를 이어 호출해 지정합니다. 같은 경로를 여러 번 지정하면 한 번만 읽습니다.
+- 컬렉션 경로 `o -> o.getCustomer().getOrders()`는 앞부분 `o.getCustomer()`도 함께 읽습니다.
+- `fetch`는 `where`, `orderBy`, `limit` 중 어느 단계에서 호출해도 실행에 적용됩니다.
+- `fetch`는 호출한 쿼리 객체를 바꿉니다. 힌트처럼 앞 단계와 공유하므로, 같은 기준 쿼리를 나중에 값만 담은 `select`나 `groupBy`에 다시 쓰면 `LQL-3075` 또는 `LQL-3076`이 발생합니다.
+
+<a id="fetch-execution-and-sql-count"></a>
+### 실행 방식과 SQL 수
+
+| 경로의 끝 | 실행 | SQL 수 |
+|---|---|---|
+| to-one 연관 | 본 쿼리에 `left join fetch`를 붙입니다. 조건이나 정렬이 같은 경로를 조인하면 그 조인에 붙입니다. | 1 |
+| 컬렉션 | 본 쿼리 뒤에 컬렉션의 주인 엔티티를 모아 `select x from Customer x left join fetch x.orders where x in :owners`를 실행합니다. | 본 쿼리 1 + 컬렉션 경로마다 1(주인 500개 단위) |
+
+`fetch`에만 쓰인 to-one 경로는 `left join`이므로 연관이 없는 행(고객이 없는 주문)도 결과에 남습니다.
+
+같은 경로를 조건에서 쓰면 조건의 inner join에 `fetch`를 붙입니다. 별칭은 하나입니다.
+
+<!-- region: FetchQueryTest.java#fetch-where-join -->
+```java
+// the condition joins the customer with an inner join, and the fetch uses that join (one alias, no left join)
+SelectQuery<Order> query = qb.from(Order.class)
+        .where(o -> o.getCustomer().getName().equals("Kim"))
+        .fetch(o -> o.getCustomer());
+assertEquals("select e0 from Order e0 join fetch e0.customer j1 where j1.name = 'Kim'", query.toHql().hql());
+```
+
+**데이터베이스별 SQL**
+
+<!-- sql: fetch-where-join -->
+```sql
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
+select o1_0.id,o1_0.active,o1_0.city,o1_0.zip,o1_0.cnt,o1_0.create_at,o1_0.cust_name,c1_0.id,c1_0.grade,c1_0.name,o1_0.description,o1_0.image,o1_0.kind,o1_0.price,o1_0.product_id,o1_0.status,o1_0.tex,o1_0.total,o1_0.update_at
+from orders o1_0
+join customers c1_0 on c1_0.id=o1_0.customer_id
+where c1_0.name='Kim'
+```
+
+컬렉션 경로는 본 쿼리 뒤에 쿼리 하나를 더 실행합니다. 아래 예는 고객 수와 관계없이 SQL 2개를 실행합니다.
+
+<!-- region: FetchQueryTest.java#fetch-collection -->
+```java
+// read the customers, then the orders of all of them with one more query (not one query per customer)
+List<Customer> customers = qb.from(Customer.class)
+        .fetch(c -> c.getOrders())
+        .orderBy(c -> asc(c.getId()))
+        .toList();
+```
+
+컬렉션 쿼리는 다음과 같이 동작합니다.
+
+- 주인은 결과 행에서 구합니다. 루트의 컬렉션이면 행의 엔티티, to-one 뒤의 컬렉션이면 경로를 따라간 엔티티입니다.
+- null 주인은 제외하고, 여러 행에 나오는 주인은 동일성(identity) 기준으로 한 번만 넘깁니다.
+- 주인이 500개를 넘으면 500개마다 쿼리 하나를 실행합니다. Oracle의 IN 목록 1000개 제한과 SQL Server의 파라미터 2100개 제한 때문입니다.
+- 쿼리 결과는 쓰지 않습니다. Hibernate가 영속성 컨텍스트에 있는 주인 엔티티의 컬렉션을 채웁니다.
+- 엔티티 컬렉션(`@OneToMany`)과 `@ElementCollection` 목록, `Map` 컬렉션을 같은 방식으로 읽습니다.
+
+컬렉션을 본 쿼리에서 `join fetch`하지 않는 이유는 다음과 같습니다.
+
+- 한 주인이 결과의 여러 행에 나오면 `List` 컬렉션의 원소가 중복됩니다. 주문 목록에서 `o.customer.orders`를 한 쿼리로 `join fetch`하면 주문 2건인 고객은 3건, 3건인 고객은 5건으로 읽혔고, `distinct`를 붙여도 같았습니다(H2, Hibernate 7.4와 6.6 실측).
+- 페이징과 함께 쓰면 Hibernate가 모든 행을 읽은 뒤 메모리에서 페이지를 자릅니다. Hibernate가 경고 `HHH90003004`로 알리는 동작이며, lambdaQL에서 측정하지 않았습니다.
+
+<a id="fetch-and-paging"></a>
+### 페이징과 결과 함수
+
+- to-one `fetch`는 행 수를 늘리지 않습니다. `limit`, `offset`, `first()`, `one()`, keyset(`after`, `before`), 동순위 id([4.8](#tie-breaker-automatic-id))가 `fetch`가 없을 때와 같습니다.
+- 컬렉션 `fetch`는 본 쿼리의 페이지를 먼저 정하고, 그 페이지의 주인에 대해서만 컬렉션 쿼리를 실행합니다. `limit(2)`는 고객 2명을 반환하고, 두 고객의 주문은 모두 읽습니다.
+- `one()`에 컬렉션 `fetch`가 있고 행이 2개 이상이면, 두 행의 컬렉션을 읽은 뒤 `NonUniqueResultException`이 발생합니다. 오류가 나는 경우에만 쿼리가 하나 더 실행됩니다.
+- `count()`와 `exists()`는 `fetch`를 무시합니다. 결과가 같기 때문입니다.
+
+<a id="fetch-in-select"></a>
+### `select`와 함께 쓰기
+
+`select`가 엔티티를 담으면(엔티티 자체, 연관 경로, 엔티티를 받는 record) 그 엔티티의 연관을 `fetch`로 읽을 수 있습니다. `fetch`는 `select` 앞에서 호출합니다.
+
+<!-- region: FetchQueryTest.java#fetch-projection -->
+```java
+// the record holds the customer entity: its orders are read with one more query, before the records are made
+List<OrderView> views = qb.from(Order.class)
+        .fetch(o -> o.getCustomer().getOrders())
+        .select(o -> new OrderView(o.getId(), o.getCustomer()))
+        .toList();
+```
+
+- `fetch` 경로는 select한 엔티티를 지나야 합니다. 위 예에서 select한 `o.getCustomer()`는 경로 `o.getCustomer().getOrders()`의 앞부분입니다.
+- select한 엔티티 뒤의 경로가 컬렉션이면 record를 만들기 전에 컬렉션 쿼리를 실행합니다. 같은 엔티티가 여러 행이나 여러 열에 나와도 한 번만 넘깁니다.
+- select한 엔티티 뒤의 경로가 to-one이면 그 엔티티에 `join fetch`를 붙여 같은 쿼리로 읽습니다.
+- select한 엔티티가 경로 전체와 같으면(`fetch(o -> o.getCustomer())`와 `select(o -> o.getCustomer())`) 엔티티를 이미 읽으므로 추가 작업이 없습니다.
+
+<!-- region: FetchQueryTest.java#fetch-projection-to-one -->
+```java
+// the record holds the order entity: its customer is read by the same query (a fetch join on the order)
+List<ItemView> views = qb.from(Item.class)
+        .fetch(i -> i.getOrder().getCustomer())
+        .select(i -> new ItemView(i.getId(), i.getOrder()))
+        .toList();
+```
+
+이 쿼리의 HQL은 `select e0.id, j1 from Item e0 join e0.order j1 left join fetch j1.customer j2`이고, SQL은 하나입니다.
+`fetch`를 써도 결과 행은 `fetch`가 없을 때와 같습니다.
+
+<a id="fetch-in-join-queries"></a>
+### 명시적 조인 쿼리
+
+명시적 조인 쿼리([6.8](06-select-group.md#68-explicit-joins))에서 `fetch` 람다는 그 단계의 엔티티 인자를 모두 받습니다. 경로는 어느 인자에서든 시작할 수 있습니다.
+
+<!-- region: FetchQueryTest.java#fetch-join -->
+```java
+// the fetch lambda gets all entities of the join; the result is the main entity, so the path starts at o
+List<Order> orders = qb.from(Order.class)
+        .join(Customer.class, (o, c) -> o.getCustomer() == c)
+        .where((o, c) -> c.getName().equals("c2"))
+        .fetch((o, c) -> o.getCustomer())
+        .toList();
+```
+
+- `toList()`의 결과는 주 엔티티(`o`)이므로 경로는 `o`에서 시작합니다.
+- 조인한 엔티티(`c`)에서 시작하는 경로는 `select((o, c) -> ...)`로 `c`를 결과에 담을 때 씁니다. 결과에 `c`가 없으면 오류입니다(`LQL-3075`).
+- `join` 앞에서 호출한 `fetch`도 조인 쿼리에 적용됩니다. `join` 뒤에 추가한 경로는 `join` 앞의 쿼리에 영향을 주지 않습니다.
+
+<a id="fetch-entity-manager"></a>
+### 영속성 컨텍스트와 트랜잭션
+
+컬렉션 `fetch`는 본 쿼리와 컬렉션 쿼리를 같은 영속성 컨텍스트에서 실행해야 합니다. lambdaQL은 빌더의 `EntityManager`에 따라 다음과 같이 실행합니다. to-one만 지정하면 쿼리가 하나이므로 `fetch`가 없을 때와 같이 실행합니다.
+
+| 빌더의 `EntityManager` | 실행 |
+|---|---|
+| `new QueryBuilder(emf)` | 새 `EntityManager` 하나에서 두 쿼리를 실행하고 닫습니다. 반환한 엔티티는 detached 상태이며 컬렉션은 채워져 있습니다. |
+| 일반 `EntityManager` | 그 `EntityManager`에서 두 쿼리를 실행합니다. 트랜잭션이 필요하지 않습니다. |
+| Spring 공유 `EntityManager`, 트랜잭션 안 또는 `EntityManager`가 묶인 경우(open-in-view, `SUPPORTS`) | 묶인 `EntityManager`에서 두 쿼리를 실행합니다. 반환한 엔티티는 그 영속성 컨텍스트에 있으므로, 트랜잭션 안이면 엔티티의 변경이 저장됩니다. |
+| Spring 공유 `EntityManager`, 묶인 `EntityManager` 없음(트랜잭션 밖) | 새 `EntityManager` 하나에서 두 쿼리를 실행하고 닫습니다. 반환한 엔티티는 detached 상태이며 컬렉션은 채워져 있습니다. |
+| 그 밖에 호출마다 영속성 컨텍스트가 바뀌는 `EntityManager` | 본 쿼리의 첫 엔티티가 `EntityManager.contains`로 확인되지 않으면, 새 `EntityManager`에서 본 쿼리를 다시 실행한 뒤 컬렉션 쿼리를 실행합니다. 이때 본 쿼리가 두 번 실행됩니다. |
+
+힌트와 flush는 다음과 같습니다.
+
+- `readOnly()`, `fetchSize(n)`, `hint(...)`는 컬렉션 쿼리에도 적용합니다. 읽기 전용 쿼리의 컬렉션 원소도 읽기 전용입니다.
+- entity graph(`jakarta.persistence.fetchgraph`, `loadgraph`), 쿼리 캐시(`org.hibernate.cacheable` 등), 잠금(`org.hibernate.lockMode` 등) 힌트는 컬렉션 쿼리에 넘기지 않습니다.
+  entity graph는 본 쿼리의 엔티티를 위한 것이고, 캐시에서 답한 쿼리는 컬렉션을 채우지 않을 수 있으며, 잠금은 본 쿼리가 이미 걸었기 때문입니다. 이 이유는 구현의 판단 기준이며 측정하지 않았습니다.
+- flush 모드는 바꾸지 않습니다. 기본값 `AUTO`에서는 flush하지 않은 새 원소가 컬렉션 쿼리 전에 기록되어 컬렉션에 포함됩니다.
+
+**동시 변경.** 본 쿼리와 컬렉션 쿼리 사이에 다른 트랜잭션이 컬렉션을 바꾸면, 컬렉션은 컬렉션 쿼리 시점의 내용입니다. 결과 행(페이지)은 본 쿼리 시점의 내용입니다.
+
+<a id="fetch-and-tostream"></a>
+### `toStream()`과 함께 쓰기
+
+- to-one `fetch`는 본 쿼리의 조인이므로 스트림도 커서 하나로 읽습니다. 스트림을 읽는 동안 연관을 쓰려면 to-one `fetch`를 지정합니다([`toStream()`](02-getting-started.md#tostream) 참고).
+- 컬렉션 `fetch`가 있으면 `toStream()`은 `toList()`와 같이 행과 컬렉션을 모두 읽은 뒤 스트림으로 넘깁니다. 쿼리는 스트림을 소비할 때가 아니라 `toStream()`을 호출할 때 실행되고, 커서를 열지 않으므로 트랜잭션이 필요하지 않습니다.
+- 커서를 연 채로 같은 `EntityManager`에서 다른 쿼리를 실행하면, 트랜잭션 밖에서는 스트림이 닫혔고(기본 fetch size의 MariaDB 제외) MySQL 스트리밍 모드에서는 트랜잭션 안에서도 실패했습니다(다섯 데이터베이스, Hibernate 6과 7 실측). 그래서 컬렉션 쿼리는 커서 없이 행을 모두 읽은 뒤에 실행합니다.
+
+<a id="fetch-errors"></a>
+### 오류
+
+모든 오류는 `TranslationException`입니다.
+
+| 경우 | 코드 | 시점 |
+|---|---|---|
+| 마지막 단계가 연관이 아님(`o -> o.getPrice()`, 임베디드 값) | `LQL-3072` | `fetch` 호출 |
+| 경로가 아닌 식(엔티티 자체 `o -> o`, 계산, 조건) | `LQL-3073` | `fetch` 호출 |
+| 컬렉션 뒤로 이어지는 경로 | `LQL-3074` | `fetch` 호출 |
+| 결과에 경로가 지나는 엔티티가 없음: 값만 담은 `select`, 경로 밖의 엔티티만 담은 `select`, 조인 쿼리 `toList()`에 조인한 엔티티에서 시작하는 경로 | `LQL-3075` | 실행, `toHql()` |
+| `groupBy` 결과 | `LQL-3076` | 실행, `toHql()` |
+
+`LQL-3075`와 `LQL-3076`은 `fetch`나 `select`를 호출할 때가 아니라 쿼리를 실행하거나 `toHql()`을 호출할 때 발생합니다. `fetch` 목록은 단계 사이에서 공유되므로 `select` 뒤에도 앞 단계에 경로가 추가될 수 있기 때문입니다.
+`toStream()`도 실행이므로 이 오류가 발생합니다.
+
+예제 코드: [`FetchQueryTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/FetchQueryTest.java)(`fetch-to-one`, `fetch-where-join`, `fetch-collection`, `fetch-projection`, `fetch-projection-to-one`, `fetch-join`).
+
 ---
 
 [Java 트랙](README.md) | 이전: [3. 조건(`where`)](03-where.md) | 다음: [5. 서브쿼리](05-subquery.md) | [이 페이지의 Kotlin 버전](../kotlin/04-order-paging.md)

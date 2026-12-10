@@ -6,6 +6,10 @@ import org.lambdaql.engine.render.HqlRenderer;
 import org.lambdaql.engine.render.RenderedQuery;
 import org.lambdaql.engine.sem.SelectReader;
 
+import org.lambdaql.engine.ir.Expr;
+import org.lambdaql.engine.ir.FetchPath;
+
+import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
@@ -20,6 +24,24 @@ import java.util.SequencedSet;
  *
  * <p>Example (from the test <a href="https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/ProjectionTest.java">ProjectionTest</a>):
  * {@snippet class="org.lambdaql.query.ProjectionTest" region="record"}
+ *
+ * <p>Fetch (ROADMAP D87): the {@code fetch} paths given before {@code select} are read for the entities in the
+ * selected values. The rules are checked when the query runs (and by {@link #toHql()}):
+ * <ul>
+ *   <li>A path must start at a selected entity or go through one: the entity itself ({@code o}, or {@code c} of a
+ *       join) or an association path such as {@code o.getCustomer()}. When several selected entities are on the path,
+ *       the one with the longest path is used.</li>
+ *   <li>A path that ends at the selected entity needs nothing more: the query loads that entity.</li>
+ *   <li>A to-one rest of the path is read by the same query ({@code left join fetch} on the selected entity).</li>
+ *   <li>A collection rest is read with one more query for the selected entities of all rows, each owner once, before
+ *       the records are made. The EntityManager is chosen as for {@link SelectQuery#fetch}, so in a transaction the
+ *       entities stay managed.</li>
+ *   <li>A select of values only (no entity on the path) fails with {@code LQL-3075}; a {@code groupBy} result holds
+ *       no entity (D70), so any {@code fetch} there fails with {@code LQL-3076}.</li>
+ * </ul>
+ *
+ * <p>Example of fetch (from the test <a href="https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/FetchQueryTest.java">FetchQueryTest</a>):
+ * {@snippet class="org.lambdaql.query.FetchQueryTest" region="fetch-projection"}
  *
  * @param <R> the value type
  */
@@ -152,13 +174,16 @@ public class ValueQuery<R> {
      * Builds the HQL with the current captured values.
      *
      * @return the HQL and its parameters
+     * @throws org.lambdaql.TranslationException if a {@code fetch} path has no selected entity on it
+     *                                           ({@code LQL-3075}), or the query has {@code groupBy} and a
+     *                                           {@code fetch} ({@code LQL-3076})
      */
     public RenderedQuery toHql() {
-        return render(distinct);
+        return render(distinct, fetchUse());
     }
 
-    private RenderedQuery render(boolean distinctRows) {
-        return renderer().withKeyset(keyset)
+    private RenderedQuery render(boolean distinctRows, FetchUse use) {
+        return renderer(use).withKeyset(keyset)
                 .values(root, wheres, select, groupBy, havings, sorts, distinctRows, limit != null || offset > 0);
     }
 
@@ -168,32 +193,56 @@ public class ValueQuery<R> {
      * <p>Example (from the test <a href="https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/ProjectionTest.java">ProjectionTest</a>):
      * {@snippet class="org.lambdaql.query.ProjectionTest" region="value"}
      *
+     * <p>With {@code fetch} before {@code select} (ROADMAP D87), the selected entities get their associations: a
+     * to-one path is a fetch join of the same query, and a collection is read with one more query for all its owners
+     * in the rows, before the records are made. The rules are in the class description.
+     *
+     * <p>Example (from the test <a href="https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/FetchQueryTest.java">FetchQueryTest</a>):
+     * {@snippet class="org.lambdaql.query.FetchQueryTest" region="fetch-projection"}
+     *
      * @return the values in order
      * @throws IllegalStateException if a NULL goes into a primitive constructor argument (rule J4)
+     * @throws org.lambdaql.TranslationException if a {@code fetch} path has no selected entity on it
+     *                                           ({@code LQL-3075}), or the query has {@code groupBy} and a
+     *                                           {@code fetch} ({@code LQL-3076})
      */
     @SuppressWarnings("unchecked")
     public List<R> toList() {
-        List<R> rows = (List<R>) projector.build(context.rows(toHql(), offset, limit, hints));
+        FetchUse use = fetchUse();
+        List<R> rows = (List<R>) projector.build(rows(render(distinct, use), offset, limit, use));
         return backwards() ? OrderedSelectQuery.reversed(rows) : rows;
     }
 
     /**
      * Runs the query and returns the values as a stream that reads them from the database while it is used, instead of
      * loading every row first (ROADMAP D85). Close the stream after use (try-with-resources): it holds a database
-     * cursor. With a shared entity manager (Spring), use it inside a transaction. Selected entities stay in the
-     * persistence context until it is cleared.
-     * With {@code beforeKeys} the values are read first, because they come from the database backwards.
+     * cursor. With a shared entity manager (Spring), use it inside a transaction (or with open-in-view): without
+     * one it fails with {@code LQL-4056} when you call this method (not for {@code limit(0)}, {@code beforeKeys} or a
+     * collection {@code fetch}, which open no cursor). Selected entities stay in the persistence context until it is
+     * cleared.
+     * With {@code beforeKeys} the values are read first, because they come from the database backwards. With a
+     * collection {@code fetch} (ROADMAP D87) the values are read with {@link #toList()} too, when this method is
+     * called, so no cursor stays open while the collections are read; a to-one {@code fetch} is part of the streamed
+     * query.
      *
      * <p>Example (from the test <a href="https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/StreamQueryTest.java">StreamQueryTest</a>):
      * {@snippet class="org.lambdaql.query.StreamQueryTest" region="to-stream"}
      *
      * @return the values in order; close it after use
+     * @throws jakarta.persistence.TransactionRequiredException if a Spring shared entity manager has no transaction or
+     *                                                          open-in-view entity manager (not with {@code limit(0)},
+     *                                                          {@code beforeKeys} or a collection {@code fetch}, which
+     *                                                          open no cursor)
      * @throws IllegalStateException if a NULL goes into a primitive constructor argument (rule J4)
+     * @throws org.lambdaql.TranslationException if a {@code fetch} path has no selected entity on it
+     *                                           ({@code LQL-3075}), or the query has {@code groupBy} and a
+     *                                           {@code fetch} ({@code LQL-3076})
      */
     @SuppressWarnings("unchecked")
     public java.util.stream.Stream<R> toStream() {
-        if (backwards()) return toList().stream();
-        return context.resultStream(null, toHql(), offset, limit, hints).map(row -> (R) projector.build(row));
+        FetchUse use = fetchUse();
+        if (backwards() || !use.collections().isEmpty()) return toList().stream();
+        return context.resultStream(null, render(distinct, use), offset, limit, hints).map(row -> (R) projector.build(row));
     }
 
     /**
@@ -201,10 +250,14 @@ public class ValueQuery<R> {
      * expected here, so there is no size check (unlike entity {@code toSet()}).
      *
      * @return the distinct values in order
+     * @throws org.lambdaql.TranslationException if a {@code fetch} path has no selected entity on it
+     *                                           ({@code LQL-3075}), or the query has {@code groupBy} and a
+     *                                           {@code fetch} ({@code LQL-3076})
      */
     @SuppressWarnings("unchecked")
     public SequencedSet<R> toSet() {
-        List<R> rows = (List<R>) projector.build(context.rows(render(true), offset, limit, hints));
+        FetchUse use = fetchUse();
+        List<R> rows = (List<R>) projector.build(rows(render(true, use), offset, limit, use));
         return new LinkedHashSet<>(backwards() ? OrderedSelectQuery.reversed(rows) : rows);
     }
 
@@ -212,20 +265,24 @@ public class ValueQuery<R> {
      * Returns the first value (in the query order), or empty.
      *
      * @return the first value
+     * @throws org.lambdaql.TranslationException if a {@code fetch} path has no selected entity on it
+     *                                           ({@code LQL-3075}), or the query has {@code groupBy} and a
+     *                                           {@code fetch} ({@code LQL-3076})
      */
     @SuppressWarnings("unchecked")
     public Optional<R> first() {
+        FetchUse use = fetchUse();
         if (limit != null && limit == 0) return Optional.empty();
         // reads one row, so the order gets the id tie-breaker as with limit (S9): ties give the same row every time
         if (backwards()) {
             // the first value before the place: read from the start, unless limit or offset count from the place
             if (limit != null || offset > 0) return toList().stream().findFirst();
-            RenderedQuery q = renderer().withKeyset(new HqlRenderer.Keyset(true, keyset.row(), keyset.keys(), true))
+            RenderedQuery q = renderer(use).withKeyset(new HqlRenderer.Keyset(true, keyset.row(), keyset.keys(), true))
                     .values(root, wheres, select, groupBy, havings, sorts, distinct, true);
-            return ((List<R>) projector.build(context.rows(q, 0, 1, hints))).stream().findFirst();
+            return ((List<R>) projector.build(rows(q, 0, 1, use))).stream().findFirst();
         }
-        RenderedQuery q = renderer().withKeyset(keyset).values(root, wheres, select, groupBy, havings, sorts, distinct, true);
-        return ((List<R>) projector.build(context.rows(q, offset, 1, hints))).stream().findFirst();
+        RenderedQuery q = renderer(use).withKeyset(keyset).values(root, wheres, select, groupBy, havings, sorts, distinct, true);
+        return ((List<R>) projector.build(rows(q, offset, 1, use))).stream().findFirst();
     }
 
     /**
@@ -233,11 +290,16 @@ public class ValueQuery<R> {
      *
      * @return the value
      * @throws NonUniqueResultException if two or more rows match
+     * @throws org.lambdaql.TranslationException if a {@code fetch} path has no selected entity on it
+     *                                           ({@code LQL-3075}), or the query has {@code groupBy} and a
+     *                                           {@code fetch} ({@code LQL-3076})
      */
     @SuppressWarnings("unchecked")
     public Optional<R> one() {
-        List<R> rows = (List<R>) projector.build(context.rows(toHql(), offset, 2, hints));
-        if (rows.size() > 1) throw new NonUniqueResultException(LqlMessage.MORE_THAN_ONE_ROW.format(toHql().hql()));
+        FetchUse use = fetchUse();
+        RenderedQuery q = render(distinct, use);
+        List<R> rows = (List<R>) projector.build(rows(q, offset, 2, use));
+        if (rows.size() > 1) throw new NonUniqueResultException(LqlMessage.MORE_THAN_ONE_ROW.format(q.hql()));
         return rows.stream().findFirst();
     }
 
@@ -256,8 +318,9 @@ public class ValueQuery<R> {
         return this;
     }
 
-    private HqlRenderer renderer() {
-        HqlRenderer r = new HqlRenderer(context.model(), root.getClassLoader()).withJoins(joins);
+    private HqlRenderer renderer(FetchUse use) {
+        HqlRenderer r = new HqlRenderer(context.model(), root.getClassLoader()).withJoins(joins)
+                .withSelectFetch(use.toOne());
         if (source != null) source.apply(r);
         return r;
     }
@@ -274,6 +337,11 @@ public class ValueQuery<R> {
      */
     String renderInner(HqlRenderer inner, List<String> names) {
         if (backwards()) throw new IllegalStateException(LqlMessage.KEYSET_BEFORE_IN_SOURCE.format());
+        // the rows of a derived table or CTE are values only (an entity is refused, LQL-3071): a fetch has no target
+        if (!fetchPlan.isEmpty()) {
+            throw groupBy != null ? FetchPlan.onGroups(fetchPlan.paths().getFirst(), roots())
+                    : FetchPlan.noTarget(fetchPlan.paths().getFirst(), roots());
+        }
         inner.withJoins(joins).withAliases(names).withKeyset(keyset);
         if (source != null) source.apply(inner);
         StringBuilder hql = new StringBuilder(inner.values(root, wheres, select, groupBy, havings, sorts, distinct,
@@ -310,6 +378,181 @@ public class ValueQuery<R> {
     /** The hints of this query. Not public API. */
     QueryHints hints() {
         return hints;
+    }
+
+    // ------------------------------------------------------------------ association fetch (ROADMAP D87)
+
+    private FetchPlan fetchPlan = new FetchPlan();
+
+    /**
+     * Shares the fetch paths given before {@code select} (D87 6.4). Not public API. The paths are matched with the
+     * selected entities when the query runs or {@link #toHql()} is called, not here: the plan is shared with the step
+     * before {@code select}, so a path may still be added there after this call.
+     * <ul>
+     *   <li>Each path needs a selected entity at its start or on it: the entity itself ({@code o}, {@code c} of a join)
+     *       or an association path ({@code o.getCustomer()}). The selected entity with the longest path is used.</li>
+     *   <li>A path that ends at the selected entity needs nothing more: the query loads that entity.</li>
+     *   <li>A to-one rest of the path is a fetch join on the selected entity
+     *       ({@link HqlRenderer#withSelectFetch}).</li>
+     *   <li>A collection rest is read for the selected values of all rows with one more query
+     *       ({@link FetchLoader#loadAll}), in the EntityManager of the main query, before the records are made.</li>
+     *   <li>A path with no selected entity on it fails with {@code LQL-3075}, and any path of a {@code groupBy} query
+     *       with {@code LQL-3076} (a group has no entity, D70). A to-one step of a longer path is not checked on its own: the longer path must
+     *       reach a selected entity.</li>
+     * </ul>
+     *
+     * <p>Example: for {@code fetch(o -> o.getCustomer().getOrders())} and
+     * {@code select(o -> new OrderView(o.getId(), o.getCustomer()))}, the customer is the selected entity; its path
+     * {@code customer} is the whole to-one step, so only the orders of the customers are read, with one more query.
+     *
+     * @param fetchPlan the plan of the step before
+     * @return this query
+     */
+    ValueQuery<R> withFetch(FetchPlan fetchPlan) {
+        this.fetchPlan = fetchPlan;
+        return this;
+    }
+
+    /**
+     * How the fetch paths apply to the selected entities.
+     *
+     * @param toOne       the to-one fetch joins past selected entities
+     * @param collections the collections read for selected entities
+     */
+    private record FetchUse(List<HqlRenderer.SelectFetch> toOne, List<CollectionUse> collections) {
+        static final FetchUse NONE = new FetchUse(List.of(), List.of());
+    }
+
+    /**
+     * A collection read for the values of one selected entity.
+     *
+     * @param column the index of the selected entity
+     * @param type   the entity class of that value
+     * @param path   the collection path from that value
+     */
+    private record CollectionUse(int column, Class<?> type, FetchPath path) {
+    }
+
+    /**
+     * Matches the fetch paths with the selected entities (see {@link #withFetch}).
+     *
+     * @return the fetch joins and the collections
+     * @throws org.lambdaql.TranslationException if a path has no selected entity on it ({@code LQL-3075}), or the
+     *                                           query has {@code groupBy} ({@code LQL-3076})
+     */
+    private FetchUse fetchUse() {
+        if (fetchPlan.isEmpty()) return FetchUse.NONE;
+        List<Class<?>> roots = roots();
+        List<FetchPath> paths = fetchPlan.paths();
+        if (groupBy != null) throw FetchPlan.onGroups(paths.getFirst(), roots);
+        List<HqlRenderer.SelectFetch> toOne = new ArrayList<>();
+        List<CollectionUse> collections = new ArrayList<>();
+        for (FetchPath path : paths) {
+            int column = target(path);
+            if (column < 0) {
+                // a to-one step of a longer path that reaches a selected entity further on: nothing to fetch here
+                if (!path.collection() && paths.stream().anyMatch(p -> p.names().size() > path.names().size()
+                        && startsWith(p, path.root(), path.names()) && target(p) >= 0)) continue;
+                throw FetchPlan.noTarget(path, roots);
+            }
+            List<String> rest = path.names().subList(selectedPath(column).size(), path.names().size());
+            if (rest.isEmpty()) continue;                       // the selected entity is the end of the path
+            if (path.collection()) {
+                collections.add(new CollectionUse(column, selectedType(column, roots), new FetchPath(0, rest, true)));
+            } else {
+                toOne.add(new HqlRenderer.SelectFetch(column, rest));
+            }
+        }
+        return new FetchUse(toOne, collections);
+    }
+
+    /**
+     * Finds the selected entity of a fetch path: of the selected entities whose path starts the fetch path, the one
+     * with the longest path (the first one when two are the same).
+     *
+     * @param path the fetch path
+     * @return the index of the selected value, or -1 if no selected entity is on the path
+     */
+    private int target(FetchPath path) {
+        int best = -1;
+        for (int i = 0; i < select.exprs().size(); i++) {
+            Expr e = select.exprs().get(i);
+            if (!isEntity(e) || !startsWith(path, rootOf(e), selectedPath(i))) continue;
+            if (best < 0 || selectedPath(i).size() > selectedPath(best).size()) best = i;
+        }
+        return best;
+    }
+
+    /** Whether a selected value is an entity: the entity itself or an association path (D70). */
+    private boolean isEntity(Expr e) {
+        if (e instanceof Expr.Root) return true;
+        return e instanceof Expr.Column c && !c.idPath() && !c.association().isEmpty() && c.association().getLast()
+                && context.model().isEntity(c.javaType());
+    }
+
+    private static int rootOf(Expr e) {
+        return e instanceof Expr.Root r ? r.root() : ((Expr.Column) e).root();
+    }
+
+    /** The property names from the root to a selected entity: empty for the entity itself. */
+    private List<String> selectedPath(int column) {
+        return select.exprs().get(column) instanceof Expr.Column c ? c.path() : List.of();
+    }
+
+    /** The entity class of a selected entity. */
+    private Class<?> selectedType(int column, List<Class<?>> roots) {
+        Expr e = select.exprs().get(column);
+        return e instanceof Expr.Column c ? c.javaType() : roots.get(((Expr.Root) e).root());
+    }
+
+    /** Whether a fetch path starts at the given root with the given names. */
+    private static boolean startsWith(FetchPath path, int root, List<String> names) {
+        return path.root() == root && path.names().size() >= names.size()
+                && path.names().subList(0, names.size()).equals(names);
+    }
+
+    /** The entity class of each entity parameter: the main entity (or row type), then the joined ones. */
+    private List<Class<?>> roots() {
+        List<Class<?>> roots = new ArrayList<>();
+        roots.add(root);
+        for (HqlRenderer.JoinBound j : joins) roots.add(j.entity());
+        return roots;
+    }
+
+    /**
+     * Runs the query. With collection fetches, the collections of the selected entities are read before the rows are
+     * made into records (D87 6.4), in the persistence context of the main query.
+     */
+    private List<?> rows(RenderedQuery query, int offset, Integer limit, FetchUse use) {
+        if (use.collections().isEmpty()) return context.rows(query, offset, limit, hints);
+        return context.rowsWithFetch(query, offset, limit, hints,
+                rows -> firstEntity(rows, use),
+                (em, rows) -> FetchLoader.loadAll(em, use.collections().stream()
+                        .map(c -> new FetchLoader.Source(columnValues(rows, c.column()), c.type(), c.path())).toList(),
+                        context.model(), hints));
+    }
+
+    /** The first selected entity that has a collection to read, or null when every such value is null. */
+    private Object firstEntity(List<?> rows, FetchUse use) {
+        for (CollectionUse c : use.collections()) {
+            for (Object v : columnValues(rows, c.column())) {
+                if (v != null) return v;
+            }
+        }
+        return null;
+    }
+
+    /** The values of one selected column: the row itself for one column, else one element of the {@code Object[]}. */
+    private List<Object> columnValues(List<?> rows, int column) {
+        boolean one = select.exprs().size() == 1;
+        List<Object> values = new ArrayList<>(rows.size());
+        for (Object row : rows) values.add(one ? row : ((Object[]) row)[column]);
+        return values;
+    }
+
+    /** The fetch paths of this query. Not public API. */
+    FetchPlan fetchPlan() {
+        return fetchPlan;
     }
 
     /**

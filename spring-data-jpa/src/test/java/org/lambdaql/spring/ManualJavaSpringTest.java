@@ -1,23 +1,29 @@
 package org.lambdaql.spring;
 
 import jakarta.persistence.EntityManager;
+import jakarta.persistence.EntityManagerFactory;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.lambdaql.SortNotAllowedException;
+import org.lambdaql.query.QueryBuilder;
 import org.lambdaql.query.SortMode;
 import org.lambdaql.query.SortPolicy;
 import org.lambdaql.query.SortRules;
+import org.lambdaql.query.TxQueryBuilder;
 import org.lambdaql.spring.sample.Member;
 import org.lambdaql.spring.sample.MemberRepository;
 import org.lambdaql.spring.sample.Team;
 import org.lambdaql.spring.sample.TeamRepository;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.data.domain.Sort;
+import org.springframework.orm.jpa.SharedEntityManagerCreator;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.NestedTestConfiguration;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -28,6 +34,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -59,6 +66,33 @@ class ManualJavaSpringTest {
     }
     // @end
 
+    // @start region="spring-query-builder"
+    @Configuration
+    static class QueryBuilderConfig {
+
+        @Bean
+        public QueryBuilder queryBuilder(EntityManagerFactory entityManagerFactory,
+                                         ObjectProvider<PlatformTransactionManager> transactionManagers) {
+            // the same as the auto-configuration: queries join the current transaction, begin() opens Spring transactions
+            return new SpringQueryBuilder(SharedEntityManagerCreator.createSharedEntityManager(entityManagerFactory),
+                    transactionManagers);
+        }
+    }
+    // @end
+
+    // @start region="second-unit-query-builder"
+    @Configuration
+    static class SecondUnitConfig {
+
+        @Bean
+        public QueryBuilder secondQueryBuilder(@Qualifier("secondEntityManagerFactory") EntityManagerFactory second,
+                                               @Qualifier("secondTransactionManager") PlatformTransactionManager secondTm) {
+            // begin() uses the transaction manager of this persistence unit, not the @Primary one
+            return new SpringQueryBuilder(SharedEntityManagerCreator.createSharedEntityManager(second), secondTm);
+        }
+    }
+    // @end
+
     @Autowired
     private ManualMemberRepository members;
     @Autowired
@@ -69,6 +103,10 @@ class ManualJavaSpringTest {
     private PlatformTransactionManager txManager;
     @Autowired
     private EntityManager entityManager;
+    @Autowired
+    private EntityManagerFactory entityManagerFactory;
+    @Autowired
+    private ObjectProvider<PlatformTransactionManager> transactionManagers;
 
     private List<Member> all;
 
@@ -124,6 +162,40 @@ class ManualJavaSpringTest {
         Boolean inTx = new TransactionTemplate(txManager).execute(s ->
                 entityManager.contains(repository.findOne(m -> m.getName().equals("Kim")).orElseThrow()));
         assertTrue(inTx);
+    }
+
+    @Test
+    void ownSpringQueryBuilderBean() {
+        // the bean method of QueryBuilderConfig, called directly (no extra application context)
+        QueryBuilder qb = new QueryBuilderConfig().queryBuilder(entityManagerFactory, transactionManagers);
+        assertInstanceOf(SpringQueryBuilder.class, qb);
+        // begin() opens a Spring transaction: the repository joins it, and close() without commit rolls both back
+        try (TxQueryBuilder tx = qb.begin()) {
+            tx.update(Member.class).set(m -> m.setGrade(9)).where(m -> m.getName().equals("Kim")).execute();
+            repository.save(new Member("Moon", true, 2, null));
+        }
+        assertEquals(3, repository.findOne(m -> m.getName().equals("Kim")).orElseThrow().getGrade());
+        assertFalse(repository.exists(m -> m.getName().equals("Moon")));
+        // queries outside a handle join the caller's transaction
+        long seen = new TransactionTemplate(txManager).execute(s -> {
+            repository.save(new Member("New", true, 9, null));
+            return qb.from(Member.class).where(m -> m.getName().equals("New")).count();
+        });
+        assertEquals(1, seen);
+    }
+
+    @Test
+    void secondUnitQueryBuilderBean() {
+        // the bean method of SecondUnitConfig, called directly; this context has one persistence unit, so its factory
+        // and its JpaTransactionManager stand in for the second unit's
+        QueryBuilder qb = new SecondUnitConfig().secondQueryBuilder(entityManagerFactory, txManager);
+        try (TxQueryBuilder tx = qb.begin()) {
+            tx.update(Member.class).set(m -> m.setGrade(9)).where(m -> m.getName().equals("Kim")).execute();
+            repository.save(new Member("Moon", true, 2, null));
+            tx.commit();
+        }
+        assertEquals(9, repository.findOne(m -> m.getName().equals("Kim")).orElseThrow().getGrade());
+        assertTrue(repository.exists(m -> m.getName().equals("Moon")));
     }
 
     /** The same members, in a context that also has the SortPolicy bean of {@link SortConfig}. */

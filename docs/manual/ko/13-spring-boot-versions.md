@@ -1,7 +1,7 @@
 <a id="13-spring-boot-3-and-4"></a>
 # 13. Spring Boot 3과 4
 
-[매뉴얼 홈](README.md) | 트랙: [Java](java/README.md) | [Kotlin](kotlin/README.md) | 이전: 12. Spring Data JPA ([Java](java/12-spring-data-jpa.md) | [Kotlin](kotlin/12-spring-data-jpa.md))
+[매뉴얼 홈](README.md) | 트랙: [Java](java/README.md) | [Kotlin](kotlin/README.md) | 이전: 12. Spring Data JPA ([Java](java/12-spring-data-jpa.md) | [Kotlin](kotlin/12-spring-data-jpa.md)) | 다음: 14. 트랜잭션 핸들 ([Java](java/14-transactions.md) | [Kotlin](kotlin/14-transactions.md))
 
 이 페이지는 두 언어 모두를 위한 것입니다.
 
@@ -106,4 +106,4 @@ JDK 24에서의 실행은 확인하지 않았습니다(미검증).
 
 ---
 
-[매뉴얼 홈](README.md) | 이전: 12. Spring Data JPA ([Java](java/12-spring-data-jpa.md) | [Kotlin](kotlin/12-spring-data-jpa.md))
+[매뉴얼 홈](README.md) | 이전: 12. Spring Data JPA ([Java](java/12-spring-data-jpa.md) | [Kotlin](kotlin/12-spring-data-jpa.md)) | 다음: 14. 트랜잭션 핸들 ([Java](java/14-transactions.md) | [Kotlin](kotlin/14-transactions.md))

@@ -62,6 +62,18 @@ final class QueryHints {
         hints.forEach(query::setHint);
     }
 
+    /**
+     * Gives some of the hints to a JPA query, for example to the owner query of a fetched collection (ROADMAP D87).
+     *
+     * @param query the query to run
+     * @param keep  true for the hint names to give
+     */
+    void apply(Query query, java.util.function.Predicate<String> keep) {
+        hints.forEach((name, value) -> {
+            if (keep.test(name)) query.setHint(name, value);
+        });
+    }
+
     /** The hints, for tests and logs. */
     Map<String, Object> asMap() {
         return Map.copyOf(hints);

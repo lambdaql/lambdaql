@@ -63,6 +63,9 @@ dependencies {
 	// registration and mapping lookups (ROADMAP M11)
 	compileOnly 'org.hibernate.orm:hibernate-core'
 	implementation 'org.slf4j:slf4j-api'
+	// Spring ORM is only for SpringBinding (ROADMAP D88): it checks Spring's shared EntityManager proxy. The class that
+	// names Spring types loads only if Spring is on the user's class path, so the jar still has no Spring dependency (D34).
+	compileOnly 'org.springframework:spring-orm'
 
 	// Lombok only for the test entities (main code has none since the old org.lambdaql.function package was removed)
 	testAnnotationProcessor 'org.projectlombok:lombok:1.18.36'
@@ -88,6 +91,10 @@ dependencies {
 
 	// Kotlin tests (src/test/kotlin)
 	kotlinTestImplementation 'org.jetbrains.kotlin:kotlin-stdlib:2.3.21'
+	// coroutines and Reactor are test-only (D88 9.2, 9.3): the published jar has neither. Versions come from the
+	// Spring Boot BOM (Boot 4 for test, Boot 3 for testBoot3).
+	kotlinTestImplementation 'org.jetbrains.kotlinx:kotlinx-coroutines-core'
+	testImplementation 'io.projectreactor:reactor-core'
 
 }
 

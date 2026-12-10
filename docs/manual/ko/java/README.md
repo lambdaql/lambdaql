@@ -58,6 +58,7 @@ List<Order> orders = query.toList();
 | 11 | [오류와 언어](../11-errors-and-languages.md) (공통) | 오류 코드, 예외, 메시지 언어, 로깅 |
 | 12 | [Spring Data JPA](12-spring-data-jpa.md) | `LambdaQlExecutor<T>`, 리포지토리 default 메서드, DML 단축 메서드(`deleteAll`, `updateOne` 등), Spring `Sort`와 `Pageable`, 모듈, 트랜잭션, `QueryBuilder` 빈 |
 | 13 | [Spring Boot 3과 4](../13-spring-boot-versions.md) (공통) | 버전 표, 아티팩트(공통 jar와 `-boot3`·`-boot4` 스타터), Hibernate 6.6과 7.4의 SQL 차이, 검증 범위 |
+| 14 | [트랜잭션 핸들](14-transactions.md) | `begin`, `transaction`, `runTransaction`, `TxOptions`, 로컬 모드와 Spring 모드, 독립 트랜잭션의 주의점, JTA, 가상 스레드, WebFlux |
 
 <a id="example-entities"></a>
 ## 예제 엔티티

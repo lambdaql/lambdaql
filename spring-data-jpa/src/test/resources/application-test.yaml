@@ -9,6 +9,9 @@ spring:
     hibernate:
       ddl-auto: create-drop
     show-sql: false
+    properties:
+      # records the SQL of a thread between SqlCapture.start() and stop(); records nothing otherwise
+      hibernate.session_factory.statement_inspector: org.lambdaql.spring.SqlCapture
 logging:
   level:
     root: warn

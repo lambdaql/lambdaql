@@ -74,6 +74,7 @@ order by e0.price desc, e0.id asc
 | 11 | 오류와 언어 (공통) | [11-errors-and-languages.md](11-errors-and-languages.md) | [11-errors-and-languages.md](11-errors-and-languages.md) |
 | 12 | Spring Data JPA: `LambdaQlExecutor<T>`, DML 단축 메서드, Spring `Sort`와 `Pageable`, 모듈, 트랜잭션, `QueryBuilder` 빈 | [Java](java/12-spring-data-jpa.md) | [Kotlin](kotlin/12-spring-data-jpa.md) |
 | 13 | Spring Boot 3과 4 (공통): 버전, 아티팩트, Hibernate 6.6과 7.4의 SQL 차이 | [13-spring-boot-versions.md](13-spring-boot-versions.md) | [13-spring-boot-versions.md](13-spring-boot-versions.md) |
+| 14 | 트랜잭션 핸들: `begin`, `transaction`, `TxOptions`, 로컬 모드와 Spring 모드, JTA, 가상 스레드 | [Java](java/14-transactions.md) | [Kotlin](kotlin/14-transactions.md) |
 
 <a id="about-the-examples"></a>
 ## 예제에 대하여

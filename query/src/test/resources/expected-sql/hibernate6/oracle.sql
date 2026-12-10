@@ -433,6 +433,19 @@ from orders o1_0
 where o1_0.kind='RUSH'
 fetch first ? rows only
 
+-- @example fetch-to-one
+-- HQL: select e0 from Order e0 left join fetch e0.customer j1
+select o1_0.id,o1_0.active,o1_0.city,o1_0.zip,o1_0.cnt,o1_0.create_at,o1_0.cust_name,c1_0.id,c1_0.grade,c1_0.name,o1_0.description,o1_0.image,o1_0.kind,o1_0.price,o1_0.product_id,o1_0.status,o1_0.tex,o1_0.total,o1_0.update_at
+from orders o1_0
+left join customers c1_0 on c1_0.id=o1_0.customer_id
+
+-- @example fetch-where-join
+-- HQL: select e0 from Order e0 join fetch e0.customer j1 where j1.name = 'Kim'
+select o1_0.id,o1_0.active,o1_0.city,o1_0.zip,o1_0.cnt,o1_0.create_at,o1_0.cust_name,c1_0.id,c1_0.grade,c1_0.name,o1_0.description,o1_0.image,o1_0.kind,o1_0.price,o1_0.product_id,o1_0.status,o1_0.tex,o1_0.total,o1_0.update_at
+from orders o1_0
+join customers c1_0 on c1_0.id=o1_0.customer_id
+where c1_0.name='Kim'
+
 -- @example readme-first
 -- HQL: select e0 from Order e0 where e0.status = 1 and e0.price > :p1 order by e0.price desc nulls last, e0.id asc
 -- (this HQL is given to Hibernate directly)

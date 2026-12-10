@@ -7,6 +7,7 @@ import org.lambdaql.engine.decode.ConditionReducer;
 import org.lambdaql.engine.decode.Decoder;
 import org.lambdaql.engine.ir.Assignment;
 import org.lambdaql.engine.ir.Expr;
+import org.lambdaql.engine.ir.FetchPath;
 import org.lambdaql.engine.ir.Pred;
 import org.lambdaql.engine.ir.SortItem;
 import org.lambdaql.engine.load.BytecodeLoader;
@@ -43,6 +44,16 @@ public final class QueryContext {
     private final EntityManager sharedEntityManager;
     private final org.lambdaql.engine.sem.RowModel model;
 
+    /** The context of a read-only transaction handle: DML fails with {@code LQL-4058} before any SQL (D88 5.2). */
+    private final boolean readOnly;
+
+    /**
+     * The check of a transaction handle, run at the start of every execution (D88 5.2): the thread check, then
+     * {@code LQL-4057} once the handle has ended or is closed. So a query object built while the handle was open
+     * cannot run after it ended. {@code null} for an ordinary context.
+     */
+    private final Runnable guard;
+
     /**
      * Creates a context.
      *
@@ -52,8 +63,31 @@ public final class QueryContext {
     QueryContext(EntityManagerFactory emf, EntityManager sharedEntityManager) {
         this.emf = emf;
         this.sharedEntityManager = sharedEntityManager;
+        this.readOnly = false;
+        this.guard = null;
         this.shared = shared(emf != null ? emf : sharedEntityManager.getEntityManagerFactory(),
                 sharedEntityManager != null ? sharedEntityManager.getMetamodel() : emf.getMetamodel());
+        this.model = shared.model;
+    }
+
+    /**
+     * Creates the context of a transaction handle. It uses the persistence unit and the shared analysis state of the
+     * builder that opened the handle, so the handle neither looks the state up again nor analyzes a lambda again. (A
+     * local-mode handle's session reports Hibernate's own session factory, not the factory given to the builder, for
+     * example Spring's proxy; looked up by that factory, the handle would get another cache and other policies.)
+     *
+     * @param parent        the context of the builder that opened the handle
+     * @param entityManager the entity manager of the handle's transaction; every query runs with it
+     * @param readOnly      {@code true} for a read-only transaction handle: UPDATE, INSERT, DELETE and upsert fail
+     *                      with {@code LQL-4058} before any SQL is sent
+     * @param guard         the check of the handle, run before every execution
+     */
+    QueryContext(QueryContext parent, EntityManager entityManager, boolean readOnly, Runnable guard) {
+        this.emf = parent.factory();
+        this.sharedEntityManager = entityManager;
+        this.readOnly = readOnly;
+        this.guard = guard;
+        this.shared = parent.shared;
         this.model = shared.model;
     }
 
@@ -154,8 +188,19 @@ public final class QueryContext {
         return SortPolicy.effective(factory());
     }
 
-    private EntityManagerFactory factory() {
+    /**
+     * Returns the persistence unit of this context: the factory given to the builder, or the factory of its entity
+     * manager.
+     *
+     * @return the entity manager factory
+     */
+    EntityManagerFactory factory() {
         return emf != null ? emf : sharedEntityManager.getEntityManagerFactory();
+    }
+
+    /** Runs the check of a transaction handle, if this context belongs to one (see {@link #guard}). */
+    private void guard() {
+        if (guard != null) guard.run();
     }
 
 
@@ -170,6 +215,7 @@ public final class QueryContext {
      * @return the result
      */
     Object procedure(Class<?> procs, Object lambda, boolean returns) {
+        guard();
         LambdaRef ref = read(lambda);
         var call = cached(ref, "proc", () -> org.lambdaql.engine.sem.ProcedureReader.readCall(ref, procs, returns));
         Object[] values = hostValues(call.args(), ref);
@@ -183,6 +229,7 @@ public final class QueryContext {
      * @return the function value
      */
     Object function(Object lambda) {
+        guard();
         LambdaRef ref = read(lambda);
         var call = cached(ref, "fn", () -> checked(org.lambdaql.engine.sem.ProcedureReader.readFunction(ref)));
         Object[] values = hostValues(call.args(), ref);
@@ -299,6 +346,19 @@ public final class QueryContext {
     }
 
     /**
+     * Analyzes a fetch lambda (cached per lambda class, ROADMAP D87).
+     *
+     * @param ref   the lambda {@code o -> o.getCustomer()} or a getter reference
+     * @param roots entity class of each entity parameter
+     * @return the association path
+     * @throws org.lambdaql.LambdaQLException {@code LQL-3072}, {@code LQL-3073} or {@code LQL-3074} if the lambda is
+     *                                        not a path of associations
+     */
+    FetchPath analyzeFetch(LambdaRef ref, List<Class<?>> roots) {
+        return cached(ref, "fetch", () -> org.lambdaql.engine.sem.SelectReader.readFetchPath(ref, roots, model));
+    }
+
+    /**
      * Analyzes a groupBy lambda (cached per lambda class).
      *
      * @param ref   the lambda
@@ -350,15 +410,19 @@ public final class QueryContext {
      * @return the rows
      */
     List<?> rows(RenderedQuery query, int offset, Integer limit, QueryHints hints) {
+        guard();
         if (limit != null && limit == 0) return List.of();
-        return withEntityManager(em -> {
-            var q = em.createQuery(query.hql());
-            if (hints != null) hints.apply(q);
-            query.parameters().forEach((k, v) -> bindParameter(q, k, v));
-            if (offset > 0) q.setFirstResult(offset);
-            if (limit != null) q.setMaxResults(limit);
-            return q.getResultList();
-        });
+        return withEntityManager(em -> values(em, query, offset, limit, hints));
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<Object> values(EntityManager em, RenderedQuery query, int offset, Integer limit, QueryHints hints) {
+        var q = em.createQuery(query.hql());
+        if (hints != null) hints.apply(q);
+        query.parameters().forEach((k, v) -> bindParameter(q, k, v));
+        if (offset > 0) q.setFirstResult(offset);
+        if (limit != null) q.setMaxResults(limit);
+        return q.getResultList();
     }
 
     /**
@@ -397,6 +461,7 @@ public final class QueryContext {
      * @return the sum of the row counts that the database returned
      */
     int executeUpdate(List<RenderedQuery> statements) {
+        guard();
         return inTransaction(em -> run(em, statements));
     }
 
@@ -411,6 +476,7 @@ public final class QueryContext {
      * @throws NonUniqueResultException if two or more rows match; then nothing is changed
      */
     int executeOne(RenderedQuery ids, java.util.function.Function<Object, RenderedQuery> byId) {
+        guard();
         return inTransaction(em -> {
             var q = em.createQuery(ids.hql());
             ids.parameters().forEach((k, v) -> bindParameter(q, k, v));
@@ -442,8 +508,14 @@ public final class QueryContext {
      * Runs DML work in a transaction. With an entity manager factory, a new transaction is used.
      * With a shared entity manager (Spring), the caller's transaction is required: without one this fails
      * before any SQL is sent (author decision 2026-11-16: DML never runs without a transaction).
+     * In a read-only transaction handle, this fails with {@code LQL-4058} before any SQL is sent, in every mode
+     * (D88 5.2). Procedure calls do not come here with a handle, so they are not checked: their effect is not known.
+     *
+     * @throws IllegalStateException {@code LQL-4058} in a read-only transaction handle
      */
     private <R> R inTransaction(Function<EntityManager, R> work) {
+        guard();
+        if (readOnly) throw new IllegalStateException(LqlMessage.TX_READ_ONLY_DML.format());
         if (sharedEntityManager != null) {
             if (!inTransaction(sharedEntityManager)) {
                 throw new TransactionRequiredException(LqlMessage.TRANSACTION_REQUIRED.format());
@@ -500,21 +572,124 @@ public final class QueryContext {
      * @return the rows
      */
     <T> List<T> resultList(Class<T> type, RenderedQuery query, int offset, Integer limit, QueryHints hints) {
+        guard();
         if (limit != null && limit == 0) return List.of();
-        return withEntityManager(em -> {
-            TypedQuery<T> q = em.createQuery(query.hql(), type);
-            if (hints != null) hints.apply(q);
-            query.parameters().forEach((k, v) -> bindParameter(q, k, v));
-            if (offset > 0) q.setFirstResult(offset);
-            if (limit != null) q.setMaxResults(limit);
-            return q.getResultList();
-        });
+        return withEntityManager(em -> select(em, type, query, offset, limit, hints));
+    }
+
+    private static <T> List<T> select(EntityManager em, Class<T> type, RenderedQuery query, int offset, Integer limit, QueryHints hints) {
+        TypedQuery<T> q = em.createQuery(query.hql(), type);
+        if (hints != null) hints.apply(q);
+        query.parameters().forEach((k, v) -> bindParameter(q, k, v));
+        if (offset > 0) q.setFirstResult(offset);
+        if (limit != null) q.setMaxResults(limit);
+        return q.getResultList();
+    }
+
+    /**
+     * Runs a rendered entity select and then reads its fetched collections with their own queries (ROADMAP D87 6.2).
+     * Without a collection path this is {@link #resultList(Class, RenderedQuery, int, Integer, QueryHints)}: the
+     * to-one paths are already in the HQL, so one query is enough.
+     * <p>
+     * The owner queries fill the collections of the entities in the persistence context, so they must run in the
+     * EntityManager of the main query. The EntityManager is chosen this way (D87 6.3):
+     * <ul>
+     *   <li>{@code new QueryBuilder(emf)}: a new EntityManager for both queries, closed after. The entities are
+     *       detached, with their collections loaded.</li>
+     *   <li>An EntityManager given to {@code new QueryBuilder(em)}, or a Spring shared EntityManager with a transaction
+     *       or an open-in-view EntityManager bound to the thread: that EntityManager, so the entities stay in the
+     *       caller's persistence context (changes in a transaction are saved).</li>
+     *   <li>A Spring shared EntityManager with nothing bound: it would open a new EntityManager for each call, so a new
+     *       EntityManager from its factory is used for both queries and closed after.</li>
+     *   <li>Safety net, with JPA calls only: when the given EntityManager does not contain the first row after the main
+     *       query (for example a container's transaction-scoped EntityManager outside a transaction), both queries run
+     *       again on a new EntityManager from its factory. The main query then runs twice.</li>
+     * </ul>
+     * Nothing is read and no EntityManager is chosen when {@code limit} is 0; no owner query runs when the main query
+     * has no row.
+     *
+     * @param type   the entity class
+     * @param query  the HQL and parameters of the main query
+     * @param offset rows to skip (0 = none)
+     * @param limit  most rows to return, or {@code null} for no limit
+     * @param hints  the hints, or null; they go to the owner queries too (see {@link FetchLoader})
+     * @param fetch  the fetch paths of the query
+     * @param <T>    the entity type
+     * @return the rows, with the collections of every fetch path loaded
+     */
+    <T> List<T> resultListWithFetch(Class<T> type, RenderedQuery query, int offset, Integer limit, QueryHints hints,
+                                    FetchPlan fetch) {
+        guard();
+        if (fetch == null || fetch.collections().isEmpty()) return resultList(type, query, offset, limit, hints);
+        if (limit != null && limit == 0) return List.of();
+        return withCollections(em -> select(em, type, query, offset, limit, hints), rows -> rows.get(0),
+                (em, rows) -> {
+                    for (FetchPath path : fetch.collections()) FetchLoader.load(em, rows, type, path, model, hints);
+                });
+    }
+
+    /**
+     * Runs a rendered query without a result class (selected values, one value or {@code Object[]} per row) and then
+     * reads fetched collections of the selected entities (ROADMAP D87 6.4). The EntityManager is chosen as in
+     * {@link #resultListWithFetch}: the owner queries run in the persistence context of the main query, so the
+     * entities of the rows get their collections before the rows are turned into records.
+     *
+     * @param query  the HQL and parameters of the main query
+     * @param offset rows to skip (0 = none)
+     * @param limit  most rows to return, or {@code null} for no limit
+     * @param hints  the hints, or null; they go to the owner queries too (see {@link FetchLoader})
+     * @param first  gives a selected entity of the (non-empty) rows, or null when no row has one; it is used to check
+     *               that the EntityManager keeps the rows
+     * @param load   reads the collections of the rows with the given EntityManager
+     * @return the rows, with the collections loaded
+     */
+    List<?> rowsWithFetch(RenderedQuery query, int offset, Integer limit, QueryHints hints,
+                          Function<List<?>, Object> first, java.util.function.BiConsumer<EntityManager, List<?>> load) {
+        guard();
+        if (limit != null && limit == 0) return List.of();
+        return withCollections(em -> values(em, query, offset, limit, hints), first, load);
+    }
+
+    /**
+     * Runs a main query and then its owner queries in one persistence context (D87 6.3).
+     *
+     * @param main   runs the main query with an EntityManager
+     * @param first  an entity of the (non-empty) rows, or null when the rows hold no entity to fill
+     * @param load   runs the owner queries with the EntityManager of the main query
+     * @param <X>    the row type
+     * @return the rows of the main query
+     */
+    private <X> List<X> withCollections(Function<EntityManager, List<X>> main, Function<? super List<X>, Object> first,
+                                        java.util.function.BiConsumer<EntityManager, ? super List<X>> load) {
+        guard();
+        if (sharedEntityManager != null && SpringBinding.bound(sharedEntityManager)) {
+            List<X> rows = main.apply(sharedEntityManager);
+            if (rows.isEmpty()) return rows;
+            Object entity = first.apply(rows);
+            if (entity == null) return rows;                    // no entity to fill
+            if (sharedEntityManager.contains(entity)) {
+                load.accept(sharedEntityManager, rows);
+                return rows;
+            }
+            // the safety net: this EntityManager did not keep the rows, so the owner queries would not find them
+        }
+        EntityManager em = factory().createEntityManager();
+        try {
+            List<X> rows = main.apply(em);
+            if (!rows.isEmpty()) load.accept(em, rows);
+            return rows;
+        } finally {
+            em.close();
+        }
     }
 
     /**
      * Runs a rendered select query and returns the rows as a stream that reads them while it is used (ROADMAP D85).
      * With a shared entity manager (Spring), the stream belongs to its transaction. Otherwise a new entity manager is
      * opened and closed when the stream is closed.
+     * A Spring shared entity manager with nothing bound to the thread (no transaction, no open-in-view) cannot keep a
+     * cursor: this fails with {@code LQL-4056} before the query is created. {@code limit == 0} returns an empty stream
+     * first and is not checked.
      *
      * @param type   the entity class, or {@code null} for selected values (one value, or {@code Object[]})
      * @param query  the HQL and parameters
@@ -523,10 +698,16 @@ public final class QueryContext {
      * @param hints  the hints, or null
      * @param <T>    the row type
      * @return the rows; close the stream after use
+     * @throws jakarta.persistence.TransactionRequiredException if a Spring shared entity manager has nothing bound
      */
     @SuppressWarnings("unchecked")
     <T> java.util.stream.Stream<T> resultStream(Class<T> type, RenderedQuery query, int offset, Integer limit, QueryHints hints) {
+        guard();
         if (limit != null && limit == 0) return java.util.stream.Stream.empty();
+        if (sharedEntityManager != null && !SpringBinding.bound(sharedEntityManager)) {
+            // a Spring shared proxy with nothing bound would fail on the first row: fail here, before the cursor is opened
+            throw new jakarta.persistence.TransactionRequiredException(LqlMessage.STREAM_NEEDS_TRANSACTION.format());
+        }
         boolean own = sharedEntityManager == null;
         EntityManager em = own ? emf.createEntityManager() : sharedEntityManager;
         try {
@@ -586,6 +767,7 @@ public final class QueryContext {
      * @return the result of the work
      */
     <R> R withEntityManager(Function<EntityManager, R> work) {
+        guard();
         if (sharedEntityManager != null) return work.apply(sharedEntityManager);
         EntityManager em = emf.createEntityManager();
         try {

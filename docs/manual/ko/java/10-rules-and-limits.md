@@ -387,7 +387,7 @@ lambdaQL은 이 목록의 형태에 대해 대부분 명확한 오류를 던집�
 | 정렬 함수와 함께 쓴 `Direction` 인자(`orderBy(o -> desc(o.getPrice()), dir)`, `LQL-3069`) | `orderBy(o -> sort(o.getPrice(), dir))` 또는 키 하나: `orderBy(o -> o.getPrice(), dir)` |
 | 정렬 이름과 방향을 함께 담은 문자열 하나(`"price,desc_nulls_last"`) | 방향은 `Direction.parse(text)`, 이름은 `SortSpec.ofPath`. 이름은 정렬 정책이 검사([4.10](04-order-paging.md#sort-policy)) |
 | 조인 결과의 `distinct()`에서 조인한 엔티티의 컬럼이나 연관 경로로 정렬(`LQL-3046`) | 주 엔티티 자신의 컬럼으로 정렬하거나 `exists` 서브쿼리 사용 |
-| `limit` / `offset`과 함께 쓴 컬렉션 fetch join | 먼저 페이징한 뒤 컬렉션을 로드 |
+| 컬렉션을 본 쿼리의 `join fetch` 하나로 읽기(컬렉션과 페이지를 한 SQL로) | `fetch(c -> c.getOrders())`. 컬렉션은 주인 기준 별도 쿼리로 읽으므로 `limit` / `offset`과 함께 동작합니다([4.13](04-order-paging.md#413-fetching-associations)) |
 | Spring `Sort`의 `ignoreCase()`([12.5](12-spring-data-jpa.md#125-spring-sort-and-pageable)) | `ignoreCase()` 없는 정렬 |
 | 함수 키(`lower(name)`) | – |
 | 집계 별칭으로 정렬(`desc(s.total())`) | – |

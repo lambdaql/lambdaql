@@ -58,7 +58,7 @@ public class GroupedQuery<T> {
         org.lambdaql.engine.sem.SelectReader.checkGrouping(projection.columns(), keys.exprs(),
                 havings.stream().map(HqlRenderer.Bound::pred).toList(), ref.describe());
         return new ValueQuery<R>(entityClass, context, wheres, projection, ref.capturedArgs(), ref.classLoader(), keys, havings,
-                List.of(), null, 0).withHints(hints);
+                List.of(), null, 0).withHints(hints).withFetch(fetchPlan);
     }
 
     // ------------------------------------------------------------------ query hints (ROADMAP D86)
@@ -74,6 +74,21 @@ public class GroupedQuery<T> {
     /** The hints of this query. Not public API. */
     QueryHints hints() {
         return hints;
+    }
+
+    // ------------------------------------------------------------------ association fetch (ROADMAP D87)
+
+    private FetchPlan fetchPlan = new FetchPlan();
+
+    /** Shares the fetch paths of the step before; {@code select} passes them on. Not public API. */
+    GroupedQuery<T> withFetch(FetchPlan fetchPlan) {
+        this.fetchPlan = fetchPlan;
+        return this;
+    }
+
+    /** The fetch paths of this query. Not public API. */
+    FetchPlan fetchPlan() {
+        return fetchPlan;
     }
 
 }

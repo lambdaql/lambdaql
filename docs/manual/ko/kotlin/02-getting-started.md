@@ -204,6 +204,7 @@ val qb = QueryBuilder(emf)
 
 `lambdaql-spring-boot-starter-boot4`(`-boot3`)를 사용하면 Spring Boot가 `QueryBuilder` 빈을 만듭니다([12.8](12-spring-data-jpa.md#128-the-querybuilder-bean) 참고).
 스타터 없이 사용하려면 아래 예시처럼 빈을 선언하십시오.
+이 빈의 `begin()`은 Spring 트랜잭션이 아닌 로컬 트랜잭션을 엽니다. `begin()`으로 Spring 트랜잭션을 열려면 `lambdaql-spring-data-jpa`의 `SpringQueryBuilder`를 사용합니다([14.4](14-transactions.md#144-local-mode-and-spring-mode)).
 
 <!-- region: ManualKotlinStartTest.kt#spring-config -->
 ```kotlin
@@ -381,7 +382,7 @@ where c1_0.name=?
 | `count()` | `Long` | `where` 뒤에서만 | 조건에 맞는 행의 수를 반환합니다. |
 | `exists()` | `Boolean` | `where` 뒤에서만 | 맞는 행이 있으면 `true`를 반환합니다. 한 행을 읽고, 엔티티는 로드하지 않습니다. |
 | `toSet()` | `SequencedSet<T>` | `where` 뒤, 그리고 `orderBy` / `limit` / `offset` 뒤 | 모든 행(또는 한 페이지)을 행 순서를 유지하는 Set으로 반환합니다. Set의 크기가 행 수보다 작으면 `IllegalStateException`을 던집니다. |
-| `toStream()` | `Stream<T>` | `where` 뒤, 그리고 `orderBy` / `limit` / `offset` 뒤, `select` 뒤 | 모든 행을 읽으면서 하나씩 넘기는 스트림을 반환합니다. 사용한 뒤 닫아야 합니다. |
+| `toStream()` | `Stream<T>` | `where` 뒤, 그리고 `orderBy` / `limit` / `offset` 뒤, `select` 뒤 | 모든 행을 읽으면서 하나씩 넘기는 스트림을 반환합니다. 사용한 뒤 닫아야 합니다. Spring 공유 `EntityManager`는 트랜잭션(또는 open-in-view처럼 `EntityManager`가 묶인 범위) 안에서만 씁니다(`LQL-4056`). 커서를 열지 않는 경로는 예외입니다. |
 
 "`where` 뒤"는 `qb.from(...)`과 `where { }`로 얻은 쿼리(타입 `SelectQuery`)를 말합니다. 이 매뉴얼에서는 이를 **where 단계**라고 부릅니다. `where` 없이 `qb.from(...)` 바로 뒤에서도 이 함수들을 호출할 수 있습니다.
 
@@ -594,12 +595,69 @@ qb.from(Order::class.java)
 스트림은 행을 모두 메모리에 올리지 않고, 사용하는 동안 데이터베이스 커서에서 읽습니다. 많은 행을 파일로 내보낼 때처럼 목록이 클 때 씁니다.
 
 - 스트림은 데이터베이스 커서를 잡고 있으므로 사용한 뒤 닫아야 합니다(`use`).
-- Spring처럼 공유 `EntityManager`를 쓰면 트랜잭션 안에서 사용합니다.
 - 읽은 엔티티는 영속성 컨텍스트에 남습니다. 행이 아주 많으면 중간에 `EntityManager.clear()`로 비웁니다.
-- 한 번에 가져오는 행 수는 JDBC 드라이버가 정합니다. MySQL과 MariaDB는 별도 설정이 없으면 결과 전체를 메모리에 받습니다(미측정).
-- keyset 페이징의 `before`는 행을 거꾸로 읽어야 하므로, 행을 모두 읽은 뒤 스트림으로 넘깁니다.
+- keyset 페이징의 `before`는 행을 거꾸로 읽어야 하므로, 행을 모두 읽은 뒤 스트림으로 넘깁니다. `limit(0)`은 빈 스트림을 반환합니다.
+  컬렉션 `fetch`가 있으면 `toList()`와 같이 행과 컬렉션을 모두 읽은 뒤 스트림으로 넘깁니다([4.13](04-order-paging.md#413-fetching-associations) 참고). 이 세 경우는 커서를 열지 않습니다.
 
-예제 코드: [`KotlinStreamQueryTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinStreamQueryTest.kt)(`to-stream`).
+**트랜잭션 규칙.** 커서는 하나의 `EntityManager`와 트랜잭션에 묶여야 합니다. 빌더가 쓰는 `EntityManager`에 따라 `toStream()`은 다음과 같이 동작합니다.
+
+| 빌더의 `EntityManager` | `toStream()` |
+|---|---|
+| `QueryBuilder(emf)` | 스트림 전용 `EntityManager`를 열고 스트림을 닫을 때 닫습니다. 트랜잭션이 필요하지 않습니다. |
+| 일반 `EntityManager` | 그 `EntityManager`로 읽습니다. |
+| Spring 공유 `EntityManager`, 트랜잭션 안 | 그 트랜잭션 안에서 읽습니다. |
+| Spring 공유 `EntityManager`, 트랜잭션은 없고 `EntityManager`만 묶인 경우(open-in-view, `SUPPORTS`) | 읽습니다. 스트림을 소비하는 동안 같은 `EntityManager`로 다른 쿼리를 실행하면 스트림이 닫힙니다. 실측한 모든 데이터베이스가 그랬고, 예외는 기본 fetch size의 MariaDB뿐입니다(실측). |
+| Spring 공유 `EntityManager`, 묶인 `EntityManager` 없음(트랜잭션 밖) | `jakarta.persistence.TransactionRequiredException`(`LQL-4056`) |
+| 트랜잭션 핸들(`qb.begin()`) | 핸들의 트랜잭션 안에서 읽습니다. 핸들이 끝나기 전에 스트림을 닫아야 합니다([14. 트랜잭션 핸들](14-transactions.md#handle-states)). |
+
+묶인 `EntityManager`가 없을 때의 오류는 `toStream()`을 호출하는 시점에 나며, 커서를 열기 전이고 첫 행을 읽기 전입니다.
+`@Transactional` 안에서 호출하거나, `TransactionTemplate`처럼 Spring이 시작한 트랜잭션 안에서 호출합니다.
+lambdaQL의 트랜잭션 핸들(`qb.begin()`) 안에서 호출해도 됩니다. Spring 밖에서도 핸들로 여러 쿼리와 스트림을 한 트랜잭션에서 읽을 수 있습니다([14. 트랜잭션 핸들](14-transactions.md)).
+
+<!-- region: KotlinStreamTransactionTest.kt#stream-needs-transaction -->
+```kotlin
+// a shared entity manager (Spring) without a transaction: the cursor is not opened, no row is read
+val e = assertThrows(TransactionRequiredException::class.java) {
+    qb.from(Order::class.java).orderBy { o -> asc(o.price) }.toStream()
+}
+```
+
+**대량 내보내기.** 엔티티 대신 필요한 값만 `select`로 골라 `fetchSize`와 함께 읽으면, 행을 하나씩 처리하고 영속성 컨텍스트에 쌓지 않습니다.
+
+<!-- region: KotlinStreamTransactionTest.kt#stream-export -->
+```kotlin
+// a large export inside a transaction: values (not entities) are read in parts and not kept in memory
+qb.from(Order::class.java)
+    .orderBy { o -> asc(o.price) }
+    .select { o -> OrderView(o.id, o.price) }
+    .fetchSize(500)
+    .toStream()
+    .use { rows -> rows.forEach { lines += "${it.id},${it.price}" } }
+```
+
+**엔티티 스트림의 메모리.** `readOnly()`는 엔티티마다 드는 비용(변경 감지용 스냅샷)만 줄입니다. 읽은 엔티티는 여전히 영속성 컨텍스트에 남으므로, 메모리는 읽은 행 수에 비례해 늘어납니다.
+행이 아주 많으면 엔티티 대신 값을 `select`합니다.
+
+**나눠 읽는 조건과 비용.** 스트림이라고 해서 JDBC 드라이버가 항상 결과를 나눠 읽는 것은 아닙니다. 아래는 드라이버 문서 기준이며 측정하지 않았습니다.
+
+- PostgreSQL은 트랜잭션 안에서 `fetchSize`가 있을 때 나눠 읽습니다.
+- MySQL은 연결 설정 `useCursorFetch=true`와 `fetchSize`가 있을 때 나눠 읽습니다. 설정이 없으면 결과 전체를 메모리에 받습니다.
+- MariaDB는 `fetchSize`를 지정하면 나눠 읽습니다. 지정하지 않으면 결과 전체를 메모리에 받습니다.
+- Oracle은 항상 커서로 읽으며 `fetchSize`가 한 번에 가져오는 행 수를 정합니다.
+- 스트림을 닫기 전까지 연결과 트랜잭션을 점유하고, 나눠 읽는 만큼 데이터베이스 왕복이 늘어납니다.
+- 트랜잭션이 길어지면 데이터베이스에 부담이 됩니다. PostgreSQL은 vacuum이 늦어지고, MySQL은 undo 기록이 늘고, Oracle은 ORA-01555(snapshot too old)가 날 수 있습니다.
+
+**MySQL 스트리밍 모드.** JDBC fetch size 힌트에 `Int.MIN_VALUE`를 쓰는 MySQL의 스트리밍 모드는 다음과 같이 동작했습니다(실측).
+
+- 스트림을 읽는 동안 같은 연결의 다른 SQL이 실패하고, `LAZY` 연관을 읽는 SQL도 실패합니다.
+- `useCursorFetch=true`와 함께 쓰면 스트림을 닫을 때 무기한 기다릴 수 있습니다.
+
+`fetchSize(n)`은 1 이상만 받으므로(`LQL-4055`) 이 값은 `hint("org.hibernate.fetchSize", Int.MIN_VALUE)`로 넘깁니다. 이 힌트와 `useCursorFetch=true`는 함께 쓰지 않습니다.
+
+**스트림과 연관.** 스트림을 읽는 동안 `LAZY` 연관을 읽으면 행마다 SQL이 하나씩 더 실행되고, MySQL 스트리밍 모드에서는 그 SQL이 실패합니다.
+스트림에서 연관을 쓰려면 to-one `fetch`로 본 쿼리에서 함께 읽습니다. to-one `fetch`는 본 쿼리의 조인이므로 커서 하나로 읽습니다([4.13](04-order-paging.md#413-fetching-associations) 참고).
+
+예제 코드: [`KotlinStreamQueryTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinStreamQueryTest.kt)(`to-stream`), [`KotlinStreamTransactionTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinStreamTransactionTest.kt)(`stream-needs-transaction`, `stream-export`).
 
 <a id="read-only-and-hints"></a>
 ### 읽기 전용과 쿼리 힌트

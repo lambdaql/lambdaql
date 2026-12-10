@@ -18,7 +18,7 @@ Spring Data JPA에서는 리포지토리 인터페이스를 작성합니다. lam
 | `LambdaQlExecutor<T>` | 모든 리포지토리에서 람다 표현식 조건으로 `findAll`, `findSet`, `findFirst`, `findOne`, `count`, `exists`, `query()` 실행 | [12.3](#123-repository-setup), [12.4](#124-executor-methods) |
 | Spring `Sort`와 `Pageable` | `findAll(where, sort)`, `findSet(where, sort)`, Spring `Page`를 반환하는 `findAll(where, pageable)`, `Slice`를 반환하는 `findSlice(where, pageable)`, `Window`를 반환하는 `findScroll(where, sort, limit, position)`, `Stream`을 반환하는 `findStream`, Spring `FluentQuery` 형태의 `findBy(where, q -> ...)` | [12.5](#125-spring-sort-and-pageable) |
 | 수정, 삭제, 삽입, 업서트 | `deleteAll { ... }`, `updateOne({ ... }) { ... }` 같은 단축 메서드가 호출 한 번으로 문장을 실행. `updateQuery()`, `deleteQuery()`, `insertQuery()`, `upsertQuery()`가 리포지토리 엔티티에 대해 [7. 수정, 삽입, 삭제](07-dml.md)의 문장을 시작. 모두 호출자의 트랜잭션 필요 | [12.4](#124-executor-methods), [12.6](#126-transactions-and-exceptions) |
-| `QueryBuilder` 빈 | 서비스에서 사용할 `QueryBuilder` 빈을 Spring Boot가 생성 | [12.8](#128-the-querybuilder-bean) |
+| `QueryBuilder` 빈 | 서비스에서 사용할 `QueryBuilder` 빈을 Spring Boot가 생성. `begin()`은 Spring 트랜잭션 핸들을 엶([14. 트랜잭션 핸들](14-transactions.md)) | [12.8](#128-the-querybuilder-bean) |
 
 <a id="122-modules"></a>
 ## 12.2 모듈
@@ -409,6 +409,9 @@ val firstOfAll: Optional<Member> = repository.findBy { q -> q.sortBy(byName).fir
 
 `findStream`은 행을 모두 메모리에 올리지 않고, 사용하는 동안 데이터베이스 커서에서 읽습니다([`toStream()`](02-getting-started.md#tostream) 참고). Spring Data JPA의 `Stream` 메서드와 같이 트랜잭션 안에서 사용하고, 사용한 뒤 닫습니다.
 
+트랜잭션 밖에서 호출하면 커서를 열기 전에 `jakarta.persistence.TransactionRequiredException`(`LQL-4056`)이 나고, 리포지토리를 거치면 Spring이 `InvalidDataAccessApiUsageException`으로 바꿉니다. 원인 예외가 `TransactionRequiredException`입니다.
+`@Transactional` 안, Spring 모드 트랜잭션 핸들([14.4](14-transactions.md#spring-mode)) 안, open-in-view에서는 동작합니다. 대량 내보내기 예시와 나눠 읽는 조건은 [`toStream()`](02-getting-started.md#tostream)에 있습니다.
+
 `findBy(where, q -> ...)`는 `JpaSpecificationExecutor.findBy`와 같은 형태입니다. `q`는 Spring의 `FluentQuery.FetchableFluentQuery<T>`입니다.
 
 - `sortBy(Sort)`와 `limit(int)`를 지정한 뒤 `all()`, `first()`, `firstValue()`, `one()`, `oneValue()`, `page(Pageable)`, `slice(Pageable)`, `scroll(ScrollPosition)`, `stream()`, `count()`, `exists()` 중 하나로 실행합니다.
@@ -485,9 +488,13 @@ open class KtLambdaQlConfig {
             .alias("level") { it.grade })
 
     @Bean
-    open fun queryBuilder(entityManagerFactory: EntityManagerFactory) =
-        // the same as the auto-configuration: a shared, transaction-bound EntityManager
-        QueryBuilder(SharedEntityManagerCreator.createSharedEntityManager(entityManagerFactory))
+    open fun queryBuilder(
+        entityManagerFactory: EntityManagerFactory,
+        transactionManagers: ObjectProvider<PlatformTransactionManager>,
+    ): QueryBuilder =
+        // the same as the auto-configuration: a shared, transaction-bound EntityManager, and begin() opens
+        // Spring transactions (a plain QueryBuilder here would open local transactions in begin())
+        SpringQueryBuilder(SharedEntityManagerCreator.createSharedEntityManager(entityManagerFactory), transactionManagers)
 }
 ```
 
@@ -521,12 +528,14 @@ assertThrows<SortNotAllowedException> { repository.findAll({ it.isActive }, Sort
 수정, 삭제, 삽입, 업서트에는 호출자의 트랜잭션이 필요합니다. 단축 메서드(`deleteAll`, `updateOne` 등), 빌더(`updateQuery()` 등), `QueryBuilder` 빈 모두 같습니다.
 
 서비스 메서드에 `@Transactional`을 붙이거나 `TransactionTemplate`을 사용하십시오. 트랜잭션이 없으면 SQL을 보내기 전에 호출이 실패합니다.
+`QueryBuilder` 빈의 트랜잭션 핸들(`qb.begin()`, `qb.transaction(...)`)도 Spring 트랜잭션을 엽니다([14. 트랜잭션 핸들](14-transactions.md)).
 
 | 경우 | 동작 |
 |---|---|
 | `@Transactional` 안의 조회 | lambdaQL은 같은 트랜잭션에서 실행되며, 아직 flush되지 않은 변경 사항도 조회합니다. 롤백 후에는 lambdaQL에서도 그 변경 사항이 조회되지 않습니다 |
 | `@Transactional` 또는 `TransactionTemplate` 안의 수정, 삭제, 삽입, 업서트 | 그 트랜잭션에서 실행되고, 트랜잭션과 함께 롤백됩니다 |
 | 트랜잭션 밖의 수정, 삭제, 삽입, 업서트 | SQL을 보내기 전에 실패합니다. 아무것도 변경하지 않습니다(다음 표 참고) |
+| 트랜잭션 핸들(`qb.begin()`) 안의 조회, 수정, 삭제, 삽입, 업서트 | 핸들이 시작한 `REQUIRES_NEW` 트랜잭션에서 실행됩니다. 리포지토리 호출도 같은 트랜잭션에 참여합니다([14.4](14-transactions.md#spring-mode)) |
 
 DML을 자체 트랜잭션에서 실행하는 빌더는 `QueryBuilder(entityManagerFactory)` 하나뿐입니다([7.8](07-dml.md#transactions) 참고). Spring 애플리케이션에서는 이 빌더를 사용하지 마십시오([12.8](#128-the-querybuilder-bean) 참고).
 
@@ -583,6 +592,7 @@ class KtMemberRepositoryCustomImpl(private val em: EntityManager) : KtMemberRepo
 Spring Boot에서는 자동 구성 `org.lambdaql.spring.boot.LambdaQlAutoConfiguration`이 `QueryBuilder` 빈을 만듭니다. 리포지토리 하나에 속하지 않는 쿼리는 이 빈을 서비스에 주입하여 작성합니다.
 
 - 빈은 트랜잭션에 연결되는 Spring의 공유 `EntityManager`를 사용합니다. 따라서 리포지토리 메서드와 마찬가지로 쿼리가 현재 트랜잭션에 참여합니다.
+- 빈의 클래스는 `QueryBuilder`를 상속한 `org.lambdaql.spring.SpringQueryBuilder`입니다. `begin()`이 Spring `REQUIRES_NEW` 트랜잭션을 여는 점만 다릅니다([14.4](14-transactions.md#spring-mode)). 주입은 `QueryBuilder` 타입으로 받습니다.
 - 빈은 `EntityManagerFactory`가 정확히 하나이고, 사용자가 `QueryBuilder` 빈을 따로 정의하지 않은 경우에만 생성됩니다.
 - 리포지토리 메서드(`LambdaQlExecutor<T>`)에는 이 빈이 필요하지 않습니다.
 - 이 빈으로 만든 수정, 삭제, 삽입, 업서트 문장에도 리포지토리 메서드와 마찬가지로 호출자의 트랜잭션이 필요합니다. 트랜잭션이 없으면 SQL을 보내기 전에 `TransactionRequiredException`이 발생합니다.
@@ -603,6 +613,28 @@ open class KtMemberService(private val qb: QueryBuilder) {
 
 Spring Boot 없이 사용하거나 `EntityManagerFactory` 빈이 둘 이상이면 빈을 직접 만드십시오. 자동 구성과 마찬가지로 공유 `EntityManager`를 사용합니다.
 [12.5](#sort-policy-with-spring)의 `KtLambdaQlConfig`에 있는 `queryBuilder` 빈이 그 예입니다. 이 빈은 자동 구성의 빈을 대신하고(`QueryBuilder` 빈은 `queryBuilder` 하나), 호출자의 트랜잭션에 참여합니다.
+이 빈은 `SpringQueryBuilder`이므로 `begin()`이 Spring 트랜잭션을 엽니다. `QueryBuilder(공유 EntityManager)`로 만든 빈도 쿼리는 현재 트랜잭션에 참여하지만, `begin()`은 로컬 트랜잭션을 엽니다([14.4](14-transactions.md#144-local-mode-and-spring-mode)).
+`begin()`은 트랜잭션 매니저가 하나이거나 `@Primary`인 것을 사용하며, 그 트랜잭션 매니저가 이 빈의 영속성 단위를 관리해야 합니다.
+
+**영속성 단위가 둘 이상인 경우.** `EntityManagerFactory` 빈이 둘 이상이면 영속성 단위마다 빌더를 만들고, 각 빌더에 그 단위의 트랜잭션 매니저를 전달합니다.
+`ObjectProvider`를 받는 생성자는 `@Primary` 트랜잭션 매니저를 사용합니다. 그 트랜잭션 매니저가 관리하지 않는 영속성 단위의 빌더에서는 `begin()`이 시작한 트랜잭션을 롤백하고 `LQL-4064`로 실패합니다([14.4](14-transactions.md#spring-mode)).
+아래의 빈 이름(`secondEntityManagerFactory`, `secondTransactionManager`)은 예시입니다.
+
+<!-- region: ManualKotlinBeansTest.kt#second-unit-query-builder -->
+```kotlin
+/** A QueryBuilder for a second persistence unit, with that unit's own transaction manager. */
+@Configuration
+open class KtSecondUnitConfig {
+
+    @Bean
+    open fun secondQueryBuilder(
+        @Qualifier("secondEntityManagerFactory") second: EntityManagerFactory,
+        @Qualifier("secondTransactionManager") secondTransactionManager: PlatformTransactionManager,
+    ): QueryBuilder =
+        // begin() uses the transaction manager of this persistence unit, not the @Primary one
+        SpringQueryBuilder(SharedEntityManagerCreator.createSharedEntityManager(second), secondTransactionManager)
+}
+```
 
 `SharedEntityManagerCreator`는 Spring 클래스(`org.springframework.orm.jpa`)입니다.
 Spring 애플리케이션에서는 `QueryBuilder(entityManagerFactory)`를 사용하지 마십시오. 이 빌더는 쿼리마다 자체 `EntityManager`를 열며, 이 `EntityManager`는 Spring 트랜잭션에 참여하지 않습니다.
@@ -613,7 +645,7 @@ Spring 애플리케이션에서는 `QueryBuilder(entityManagerFactory)`를 사�
 첫 요청에서 약 110ms와 26ms(실측, 새 JVM 기준)가 빠지는 대신 앱 시작이 그만큼 늘어납니다. 데이터베이스에는 아무것도 보내지 않고, 실패해도 경고 로그만 남기고 시작을 계속합니다.
 끄려면 `lambdaql.warm-up.enabled=false`를 설정합니다.
 
-예제 코드: [`ManualKotlinRepositories.kt`](https://github.com/lambdaql/lambdaql/blob/main/spring-data-jpa/src/test/kotlin/org/lambdaql/spring/ManualKotlinRepositories.kt)(`service`).
+예제 코드: [`ManualKotlinRepositories.kt`](https://github.com/lambdaql/lambdaql/blob/main/spring-data-jpa/src/test/kotlin/org/lambdaql/spring/ManualKotlinRepositories.kt)(`service`), [`ManualKotlinBeansTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/spring-data-jpa/src/test/kotlin/org/lambdaql/spring/ManualKotlinBeansTest.kt)(`beans`, `second-unit-query-builder`).
 
 <a id="129-kotlin-compile-settings"></a>
 ## 12.9 Kotlin 컴파일 설정

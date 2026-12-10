@@ -5,6 +5,7 @@ import org.lambdaql.LambdaAnalysisException;
 import org.lambdaql.engine.decode.Decoder;
 import org.lambdaql.engine.decode.Node;
 import org.lambdaql.engine.ir.Expr;
+import org.lambdaql.engine.ir.FetchPath;
 import org.lambdaql.engine.ir.Pred;
 import org.lambdaql.engine.load.BytecodeLoader;
 import org.lambdaql.engine.load.LambdaRef;
@@ -76,6 +77,47 @@ public final class SelectReader {
             return new Projection(columns(inv.args(), ref, roots, model, true), "kotlin/Pair", "(Ljava/lang/Object;Ljava/lang/Object;)V");
         }
         return new Projection(List.of(Normalizer.normalizeSelected(body, roots, model, ref.classLoader(), ref.describe())), null, null);
+    }
+
+    /**
+     * Reads a fetch lambda (ROADMAP D87): a getter chain from an entity parameter whose parts before the last are
+     * to-one associations, and whose last part is a to-one association or a collection. The body is read like a
+     * select value ({@link #readSelect}), and each part is then checked with the entity model.
+     *
+     * <p>Example (from the test <a href="https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/FetchQueryTest.java">FetchQueryTest</a>):
+     * {@snippet class="org.lambdaql.query.FetchQueryTest" region="fetch-path"}
+     *
+     * @param ref   the lambda, or a getter reference such as {@code Order::getCustomer}
+     * @param roots entity class of each entity parameter
+     * @param model entity information
+     * @return the path
+     * @throws org.lambdaql.LambdaQLException {@code LQL-3072} if a part is not an association (a column, an embedded
+     *                                        value), {@code LQL-3073} if the body is not a getter chain (the entity
+     *                                        itself, a calculation, a constructor), {@code LQL-3074} if the path goes
+     *                                        past a collection
+     */
+    public static FetchPath readFetchPath(LambdaRef ref, List<Class<?>> roots, EntityModel model) {
+        Expr body = unwrap(body(ref));
+        if (body instanceof Expr.NewObject) throw LqlMessage.FETCH_NOT_PATH.exceptionAt(ref.describe(), body);
+        Expr value = Normalizer.normalizeFetchPath(body, roots, model, ref.classLoader(), ref.describe());
+        if (!(value instanceof Expr.Column c)) throw LqlMessage.FETCH_NOT_PATH.exceptionAt(ref.describe(), value);
+        Class<?> owner = roots.get(c.root());
+        String text = owner.getSimpleName() + "." + String.join(".", c.path());
+        List<String> names = c.path();
+        for (int i = 0; i < names.size(); i++) {
+            String name = names.get(i);
+            Class<?> type = owner;
+            EntityModel.Property prop = model.property(owner, name)
+                    .orElseThrow(() -> LqlMessage.PROPERTY_NOT_FOUND.exceptionAt(ref.describe(), type.getSimpleName() + "." + name));
+            boolean last = i == names.size() - 1;
+            if (prop.kind() == EntityModel.Kind.COLLECTION) {
+                if (!last) throw LqlMessage.FETCH_PAST_COLLECTION.exceptionAt(ref.describe(), text);
+                return new FetchPath(c.root(), names, true);
+            }
+            if (prop.kind() != EntityModel.Kind.ASSOCIATION) throw LqlMessage.FETCH_NOT_ASSOCIATION.exceptionAt(ref.describe(), text);
+            owner = prop.javaType();
+        }
+        return new FetchPath(c.root(), names, false);
     }
 
     /**

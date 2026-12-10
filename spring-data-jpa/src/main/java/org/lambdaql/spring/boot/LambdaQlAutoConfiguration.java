@@ -7,13 +7,17 @@ import org.lambdaql.query.SargablePolicy;
 import org.lambdaql.query.SortMode;
 import org.lambdaql.query.SortPolicy;
 import org.lambdaql.query.SortRules;
+import org.springframework.beans.factory.BeanFactory;
+import org.springframework.beans.factory.BeanFactoryAware;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.SmartInitializingSingleton;
+import org.springframework.beans.factory.support.StaticListableBeanFactory;
 import org.springframework.boot.context.properties.bind.Bindable;
 import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.core.ResolvableType;
 import org.springframework.core.env.Environment;
 import org.lambdaql.query.QueryBuilder;
+import org.lambdaql.spring.SpringQueryBuilder;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
@@ -21,6 +25,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnSingleCandidate;
 import org.springframework.context.annotation.Bean;
 import org.springframework.orm.jpa.SharedEntityManagerCreator;
+import org.springframework.transaction.PlatformTransactionManager;
 
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -32,9 +37,10 @@ import java.util.Set;
  * Spring Boot auto-configuration: a {@link QueryBuilder} bean you can inject into services.
  * <p>
  * The bean uses a shared, transaction-bound {@code EntityManager}, so queries join the current
- * {@code @Transactional} transaction. It is made only when there is exactly one {@link EntityManagerFactory}
- * and you did not define your own {@link QueryBuilder}. The repository executor ({@code LambdaQlExecutor})
- * does not need this bean.
+ * {@code @Transactional} transaction, and its {@code begin()} opens Spring transactions ({@link SpringQueryBuilder}).
+ * It is made only when there is exactly one {@link EntityManagerFactory} and you did not define your own
+ * {@link QueryBuilder} (a builder you define yourself uses the local mode for {@code begin()}). The repository
+ * executor ({@code LambdaQlExecutor}) does not need this bean.
  * <p>
  * It runs after Hibernate JPA auto-configuration. Both class names (Spring Boot 3 and Spring Boot 4)
  * are given as text, so this class loads on both versions.
@@ -48,12 +54,28 @@ import java.util.Set;
 })
 @ConditionalOnClass({QueryBuilder.class, EntityManagerFactory.class})
 @ConditionalOnSingleCandidate(EntityManagerFactory.class)
-public class LambdaQlAutoConfiguration {
+public class LambdaQlAutoConfiguration implements BeanFactoryAware {
+
+    /** The bean factory of the context; set by Spring before the beans of this class are made. */
+    private BeanFactory beanFactory;
 
     /**
      * Creates the auto-configuration (Spring Boot does this).
      */
     public LambdaQlAutoConfiguration() {
+    }
+
+    /**
+     * Receives the bean factory of the context (Spring calls this). The {@link QueryBuilder} bean looks up the
+     * transaction managers in it when {@code begin()} is called.
+     *
+     * <p>Example: nothing needs to be done; Spring Boot calls it when it makes the auto-configuration.
+     *
+     * @param beanFactory the bean factory of the application context
+     */
+    @Override
+    public void setBeanFactory(BeanFactory beanFactory) {
+        this.beanFactory = beanFactory;
     }
 
     /**
@@ -80,7 +102,15 @@ public class LambdaQlAutoConfiguration {
     }
 
     /**
-     * Makes the {@link QueryBuilder} bean.
+     * Makes the {@link QueryBuilder} bean: a {@link SpringQueryBuilder} (the Spring mode, ROADMAP D88 8.2). Its queries
+     * join the current transaction, and its {@code begin()} starts a Spring REQUIRES_NEW transaction with the
+     * transaction manager of the context. The transaction manager is looked up at {@code begin()}, so a context with
+     * none, or with more than one and no {@code @Primary}, still starts; {@code begin()} then fails with
+     * {@code LQL-4062}. Called outside Spring (on an instance that got no bean factory), the builder has no
+     * transaction manager: its queries work, and {@code begin()} fails with {@code LQL-4062}.
+     *
+     * <p>Example (from the test <a href="https://github.com/lambdaql/lambdaql/blob/main/spring-data-jpa/src/test/java/org/lambdaql/spring/SpringTransactionTest.java">SpringTransactionTest</a>):
+     * {@snippet class="org.lambdaql.spring.SpringTransactionTest" region="tx-spring"}
      *
      * @param entityManagerFactory the only entity manager factory
      * @return a query builder on a shared, transaction-bound entity manager
@@ -88,7 +118,11 @@ public class LambdaQlAutoConfiguration {
     @Bean
     @ConditionalOnMissingBean
     public QueryBuilder lambdaQlQueryBuilder(EntityManagerFactory entityManagerFactory) {
-        return new QueryBuilder(SharedEntityManagerCreator.createSharedEntityManager(entityManagerFactory));
+        // the transaction managers come from the bean factory, so this method keeps its 1.0.0 signature; without one
+        // (called outside Spring) an empty bean factory gives none, and begin() fails with LQL-4062
+        BeanFactory managers = beanFactory != null ? beanFactory : new StaticListableBeanFactory();
+        return new SpringQueryBuilder(SharedEntityManagerCreator.createSharedEntityManager(entityManagerFactory),
+                managers.getBeanProvider(PlatformTransactionManager.class));
     }
 
     /**

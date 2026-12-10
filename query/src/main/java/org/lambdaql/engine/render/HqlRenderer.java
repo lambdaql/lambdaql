@@ -6,6 +6,7 @@ import org.lambdaql.engine.ir.ArithOp;
 import org.lambdaql.engine.ir.Assignment;
 import org.lambdaql.engine.ir.CmpOp;
 import org.lambdaql.engine.ir.Expr;
+import org.lambdaql.engine.ir.FetchPath;
 import org.lambdaql.engine.ir.Pred;
 import org.lambdaql.engine.ir.SortItem;
 import org.lambdaql.engine.sem.EntityModel;
@@ -42,6 +43,9 @@ import java.util.Objects;
  *       and emulates it when the database has no such syntax (MariaDB), so the order is the same everywhere.</li>
  *   <li>A paged query gets {@code <id> asc} as the last key when the keys do not contain the id (S9),
  *       so rows do not move between pages.</li>
+ *   <li>A to-one fetch path ({@link #withFetch}) makes the join of its path a fetch join in the entity select (D87):
+ *       an inner join of a condition becomes {@code join fetch}, a left join (null guard or sort path) becomes
+ *       {@code left join fetch}, and a path with no join gets {@code left join fetch}, so no row is lost.</li>
  * </ul>
  * One renderer instance renders one query; it collects joins and parameters.
  *
@@ -146,8 +150,160 @@ public final class HqlRenderer {
      *
      * @param alias the alias, for example {@code j1}
      * @param left  {@code true} for {@code left join} (sort-only path), {@code false} for {@code join}
+     * @param root  the root the path starts at
+     * @param fetch {@code true} for a fetch join ({@code join fetch}, D87): the association is loaded with the row
      */
-    private record Join(String alias, boolean left, int root) {
+    private record Join(String alias, boolean left, int root, boolean fetch) {
+        /** The join words before the path: {@code " left join fetch "}, {@code " join "} ... */
+        String keyword() {
+            return (left ? " left join " : " join ") + (fetch ? "fetch " : "");
+        }
+    }
+
+    /** The to-one paths to fetch in the entity select (D87), or empty. */
+    private List<FetchPath> fetches = List.of();
+
+    /**
+     * Fetches to-one associations in the entity select (D87): the join of each path becomes a fetch join, so the
+     * association is loaded by the same query. {@code count} and {@code exists} ignore the paths.
+     * <ul>
+     *   <li>A path that a condition joins with an inner join (D36) gives {@code join fetch e0.customer j1}; the
+     *       condition keeps the alias {@code j1}.</li>
+     *   <li>A path joined with a left join (null guard, D36, or sort path, D48) gives {@code left join fetch}.</li>
+     *   <li>Any other path gives {@code left join fetch}, so rows without the association stay.</li>
+     * </ul>
+     * Every step of a longer path ({@code customer.region}) is a fetch join, and each path has one alias.
+     *
+     * <p>Example (from the test <a href="https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/FetchQueryTest.java">FetchQueryTest</a>):
+     * {@snippet class="org.lambdaql.query.FetchQueryTest" region="fetch-to-one"}
+     * The HQL is {@code select e0 from Order e0 left join fetch e0.customer j1}.
+     *
+     * @param toOne the to-one paths, each from root 0 or a joined root; an empty list fetches nothing
+     * @return this renderer
+     * @throws NullPointerException if {@code toOne} is null
+     */
+    public HqlRenderer withFetch(List<FetchPath> toOne) {
+        this.fetches = List.copyOf(toOne);
+        return this;
+    }
+
+    /**
+     * Marks the joins of the fetch paths as fetch joins, after the conditions and sort keys made their joins: an
+     * existing join keeps its alias and kind, a missing one is added as a left join (D87 6.1).
+     */
+    private void addFetchJoins() {
+        for (FetchPath path : fetches) fetchJoins(aliasOf(path.root()), path.root(), path.names());
+    }
+
+    /**
+     * Makes each step of a to-one path a fetch join, from an alias: an existing join keeps its alias and kind, a missing
+     * one is added as a left join, so no row is lost.
+     *
+     * @param from  the alias the path starts at, for example {@code e0} or {@code j1}
+     * @param root  the root of that alias, for the place of the joins in the from clause
+     * @param names the property names of the path
+     */
+    private void fetchJoins(String from, int root, List<String> names) {
+        String expr = from;
+        for (String name : names) {
+            String key = expr + "." + name;
+            Join old = joins.get(key);
+            Join join = old == null
+                    ? new Join(joinPrefix + (joins.size() + 1), true, root, true)
+                    : new Join(old.alias(), old.left(), old.root(), true);
+            joins.put(key, join);           // an existing key keeps its place in the from clause
+            expr = join.alias();
+        }
+    }
+
+    /**
+     * A to-one path to fetch past an entity in the select list (D87 6.4): the path continues from the selected value
+     * {@code column}, which is the entity itself ({@code o}, {@code c}) or an association path
+     * ({@code i.getOrder()}).
+     *
+     * <p>Example: for {@code select(i -> new ItemView(i.getId(), i.getOrder()))} and
+     * {@code fetch(i -> i.getOrder().getCustomer())}, the select fetch is {@code SelectFetch(1, [customer])}.
+     *
+     * @param column the index of the selected value, from 0
+     * @param names  the property names from that value, for example {@code [customer]}
+     */
+    public record SelectFetch(int column, List<String> names) {
+        /** Makes an unmodifiable copy of the names. */
+        public SelectFetch {
+            names = List.copyOf(names);
+        }
+    }
+
+    /** The to-one paths to fetch past selected entities in a value select (D87 6.4), or empty. */
+    private List<SelectFetch> selectFetches = List.of();
+
+    /**
+     * Fetches to-one associations of the entities in a value select ({@link #values}, D87 6.4). Hibernate fetches an
+     * association only when its owner is in the select list (measured: "the owner of the fetched association was not
+     * present in the select list"), so the fetch joins start at the selected entity:
+     * <ul>
+     *   <li>A selected entity itself ({@code o}, {@code c} of a join) gives {@code left join fetch e0.customer j1}.</li>
+     *   <li>A selected association path ({@code i.getOrder()}) is written with an alias join instead of the path
+     *       ({@code select j1 ... join e0.order j1}), and the fetch join starts at that alias
+     *       ({@code left join fetch j1.customer j2}). The alias join is the join that a condition or sort key already
+     *       made for the path, else an inner join: Hibernate joins a selected path {@code e0.order} the same way
+     *       (measured on Hibernate 6.6 and 7), so the rows are the same as without fetch.</li>
+     * </ul>
+     *
+     * <p>Example (from the test <a href="https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/FetchQueryTest.java">FetchQueryTest</a>):
+     * {@snippet class="org.lambdaql.query.FetchQueryTest" region="fetch-projection-to-one"}
+     * The HQL is {@code select e0.id, j1 from Item e0 join e0.order j1 left join fetch j1.customer j2}.
+     *
+     * @param fetches the paths, each past a selected entity; an empty list fetches nothing
+     * @return this renderer
+     * @throws NullPointerException if {@code fetches} is null
+     */
+    public HqlRenderer withSelectFetch(List<SelectFetch> fetches) {
+        this.selectFetches = List.copyOf(fetches);
+        return this;
+    }
+
+    /**
+     * Writes the selected entities that have a select fetch as aliases, and adds the fetch joins (D87 6.4). Runs after
+     * the conditions and sort keys made their joins, so a selected path uses the join they made (as Hibernate does
+     * for a path in the select list).
+     *
+     * @param exprs the selected values
+     * @param cols  the rendered values; the entries of the selected paths are filled here
+     */
+    private void addSelectFetchJoins(List<Expr> exprs, List<String> cols) {
+        for (SelectFetch f : selectFetches) {
+            Expr e = exprs.get(f.column());
+            int root = e instanceof Expr.Root r ? r.root() : ((Expr.Column) e).root();
+            if (cols.get(f.column()) == null) cols.set(f.column(), selectedAlias((Expr.Column) e));
+            fetchJoins(cols.get(f.column()), root, f.names());
+        }
+    }
+
+    /**
+     * Joins every step of a selected association path and gives the alias of the last one. A step that already has a
+     * join keeps it; a missing step before the last is joined like a path in select (a left join, rule J1), and a
+     * missing last step gets an inner join, as Hibernate joins a selected path.
+     *
+     * @param c the selected path, for example {@code i.getOrder()}
+     * @return the alias of the selected entity, for example {@code j1}
+     */
+    private String selectedAlias(Expr.Column c) {
+        String expr = aliasOf(c.root());
+        List<String> names = c.path();
+        for (int i = 0; i < names.size(); i++) {
+            boolean last = i == names.size() - 1;
+            if (!last && !c.association().get(i)) {
+                expr = expr + "." + names.get(i);       // a step inside an embedded value
+                continue;
+            }
+            String key = expr + "." + names.get(i);
+            boolean left = !last && (!requiredStep(c, i)
+                    || whereLeftJoins.contains(JoinPlanner.key(c.root(), names.subList(0, i + 1))));
+            int owner = c.root();
+            expr = joins.computeIfAbsent(key, k -> new Join(joinPrefix + (joins.size() + 1), left, owner, false)).alias();
+        }
+        return expr;
     }
 
     /**
@@ -361,7 +517,7 @@ public final class HqlRenderer {
     private void pathJoins(StringBuilder from, int root) {
         joins.forEach((path, j) -> {
             if (j.root() == root || (root == mainRoot() && j.root() > entityJoins.size()))
-                from.append(j.left() ? " left join " : " join ").append(path).append(' ').append(j.alias());
+                from.append(j.keyword()).append(path).append(' ').append(j.alias());
         });
     }
 
@@ -460,7 +616,7 @@ public final class HqlRenderer {
      * @return the HQL and its parameters; the result is one {@code Long}
      */
     public RenderedQuery count(Class<?> root, List<Bound> wheres) {
-        return render(distinctRows ? "count(distinct e0)" : "count(e0)", root, wheres, List.of(), false);
+        return render(distinctRows ? "count(distinct e0)" : "count(e0)", root, wheres, List.of(), false, false);
     }
 
     /**
@@ -472,7 +628,7 @@ public final class HqlRenderer {
      * @return the HQL and its parameters; the result is one {@code Long}
      */
     public RenderedQuery countAll(Class<?> root, List<Bound> wheres) {
-        return render("count(*)", root, wheres, List.of(), false);
+        return render("count(*)", root, wheres, List.of(), false, false);
     }
 
     /**
@@ -486,12 +642,13 @@ public final class HqlRenderer {
      * @return the HQL and its parameters; the result rows are {@code Integer} 1
      */
     public RenderedQuery exists(Class<?> root, List<Bound> wheres) {
-        return render("1", root, wheres, List.of(), false);
+        return render("1", root, wheres, List.of(), false, false);
     }
 
     /**
      * Renders {@code select e0 from Entity e0 [join ...] [where ...] [order by ...]}.
      * Paging values are not part of the HQL; the caller passes them to Hibernate.
+     * The to-one paths of {@link #withFetch} become fetch joins.
      *
      * <p>Example (from the test <a href="https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/SortQueryTest.java">SortQueryTest</a>):
      * {@snippet class="org.lambdaql.query.SortQueryTest" region="sort-path"}
@@ -505,14 +662,22 @@ public final class HqlRenderer {
      * @throws LambdaAnalysisException if a host value cannot be computed, or a run-time direction is null
      */
     public RenderedQuery select(Class<?> root, List<Bound> wheres, List<SortBound> sorts, boolean paged) {
-        return render((distinctRows ? "distinct " : "") + rootPrefix + "0", root, wheres, sorts, paged);
+        return render((distinctRows ? "distinct " : "") + rootPrefix + "0", root, wheres, sorts, paged, true);
     }
 
-    private RenderedQuery render(String select, Class<?> root, List<Bound> wheres, List<SortBound> sorts, boolean paged) {
+    /**
+     * Renders one select.
+     *
+     * @param fetch {@code true} for the entity select, which writes the fetch joins ({@link #withFetch}); count and
+     *              exists give {@code false}
+     */
+    private RenderedQuery render(String select, Class<?> root, List<Bound> wheres, List<SortBound> sorts, boolean paged,
+                                 boolean fetch) {
         mainRootClass = root;
         List<String> parts = whereParts(wheres);
         List<OrderKey> keys = orderKeys(root, sorts, paged || keyset != null);
         addKeyset(keys, parts);
+        if (fetch) addFetchJoins();
         List<String> orders = orderTexts(keys);
         StringBuilder hql = new StringBuilder("select ").append(select).append(fromClause(root));
         if (!parts.isEmpty()) hql.append(" where ").append(String.join(" and ", parts));
@@ -528,7 +693,7 @@ public final class HqlRenderer {
      * @return the HQL and its parameters; the result is one {@code Long}
      */
     public RenderedQuery countRows(Class<?> root, List<Bound> wheres) {
-        return render("count(*)", root, wheres, List.of(), false);
+        return render("count(*)", root, wheres, List.of(), false, false);
     }
 
     /**
@@ -689,7 +854,7 @@ public final class HqlRenderer {
      * @throws LambdaAnalysisException if the entity has a composite id
      */
     public RenderedQuery ids(Class<?> root, List<Bound> wheres) {
-        return render(rootPrefix + "0." + idOf(root), root, wheres, List.of(), false);
+        return render(rootPrefix + "0." + idOf(root), root, wheres, List.of(), false, false);
     }
 
     private String idOf(Class<?> root) {
@@ -746,7 +911,7 @@ public final class HqlRenderer {
         if (scope.limit() != null) {
             HqlRenderer inner = new HqlRenderer(model, evaluator, params, "x", "k");
             String id = idOf(root);
-            String nested = inner.render("x0." + id + " as id", root, wheres, scope.sorts(), true).hql() + " limit " + scope.limit();
+            String nested = inner.render("x0." + id + " as id", root, wheres, scope.sorts(), true, false).hql() + " limit " + scope.limit();
             return "e0." + id + " in (select t.id from (" + nested + ") t)";
         }
         String where = dmlWhere(wheres);
@@ -1029,7 +1194,8 @@ public final class HqlRenderer {
     /**
      * Renders {@code select [distinct] a, b from Entity e0 [joins] [where] [group by] [having] [order by]} (ROADMAP M9).
      * Paths in select, group by and having use left joins (rule J1), so rows without the association stay.
-     * The id tie-breaker for paging (S9) is added only without grouping and distinct.
+     * The id tie-breaker for paging (S9) is added only without grouping and distinct. The paths of
+     * {@link #withSelectFetch} become fetch joins on the selected entities (D87 6.4).
      *
      * <p>Example (from the test <a href="https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/ProjectionTest.java">ProjectionTest</a>):
      * {@snippet class="org.lambdaql.query.ProjectionTest" region="group-by"}
@@ -1052,10 +1218,12 @@ public final class HqlRenderer {
         leftJoins = true;
         captured = select.captured();
         List<String> cols = new ArrayList<>();
-        for (Expr e : select.exprs()) cols.add(value(e, null));
-        List<String> plainCols = List.copyOf(cols);
-        if (!aliases.isEmpty()) {
-            for (int i = 0; i < cols.size() && i < aliases.size(); i++) cols.set(i, cols.get(i) + " as " + aliases.get(i));
+        for (int i = 0; i < select.exprs().size(); i++) {
+            Expr e = select.exprs().get(i);
+            int column = i;
+            // a selected path with a fetch past it is written as an alias after the other joins (D87 6.4)
+            boolean later = e instanceof Expr.Column && selectFetches.stream().anyMatch(f -> f.column() == column);
+            cols.add(later ? null : value(e, null));
         }
         List<String> keys = groupKeys(groupBy);
         List<String> having = havingParts(havings);
@@ -1064,6 +1232,11 @@ public final class HqlRenderer {
         List<OrderKey> orderKeys = orderKeys(root, sorts, (paged || keyset != null) && !grouped && !distinct);
         addKeyset(orderKeys, grouped ? having : parts);       // grouped rows are compared after grouping
         List<String> orders = orderTexts(orderKeys);
+        addSelectFetchJoins(select.exprs(), cols);
+        List<String> plainCols = List.copyOf(cols);
+        if (!aliases.isEmpty()) {
+            for (int i = 0; i < cols.size() && i < aliases.size(); i++) cols.set(i, cols.get(i) + " as " + aliases.get(i));
+        }
         if (distinct) {
             for (String o : orders) {
                 if (plainCols.stream().noneMatch(c -> o.startsWith(c + " "))) {
@@ -1396,8 +1569,28 @@ public final class HqlRenderer {
         return out;
     }
 
-    /** Reads one property with its getter ({@code getName}, {@code isActive}, {@code name}), else with the field. */
+    /** Reads one property of a row for a keyset key; see {@link #readProperty(Object, String, java.util.function.Function)}. */
     private static Object readProperty(Object obj, String name, String key) {
+        return readProperty(obj, name, cause -> new IllegalArgumentException(LqlMessage.KEYSET_KEY_NOT_READABLE.format(key), cause));
+    }
+
+    /**
+     * Reads one property of an object: with its public getter ({@code getName}, {@code isActive}, {@code name}), else
+     * with the field (ROADMAP D83). The keyset values of a row and the owners of a fetched collection (D87) are read
+     * this way. A getter comes first, so an entity proxy gives the value of the entity, not of the proxy's own field.
+     *
+     * <p>Example: {@code readProperty(order, "customer", cause -> new IllegalStateException(cause))} calls
+     * {@code order.getCustomer()}.
+     *
+     * @param obj         the object, not null
+     * @param name        the property name, for example {@code customer}
+     * @param notReadable makes the exception to throw when the value cannot be read; it gets the exception of the
+     *                    getter, or null when there is no getter and no field
+     * @return the value, may be null
+     * @throws RuntimeException the exception from {@code notReadable} if neither a getter nor a field can be read, or if
+     *                          the getter throws (for example a lazy association of a closed persistence context)
+     */
+    public static Object readProperty(Object obj, String name, java.util.function.Function<Throwable, RuntimeException> notReadable) {
         String cap = Character.toUpperCase(name.charAt(0)) + name.substring(1);
         for (String m : List.of("get" + cap, "is" + cap, name)) {
             try {
@@ -1407,7 +1600,7 @@ public final class HqlRenderer {
                 // try the next name
             } catch (java.lang.reflect.InvocationTargetException e) {
                 // for example a lazy association of a row read in a closed persistence context
-                throw new IllegalArgumentException(LqlMessage.KEYSET_KEY_NOT_READABLE.format(key), e.getCause());
+                throw notReadable.apply(e.getCause());
             } catch (IllegalAccessException e) {
                 break;
             }
@@ -1423,7 +1616,7 @@ public final class HqlRenderer {
                 break;
             }
         }
-        throw new IllegalArgumentException(LqlMessage.KEYSET_KEY_NOT_READABLE.format(key));
+        throw notReadable.apply(null);
     }
 
     /**
@@ -1950,7 +2143,7 @@ public final class HqlRenderer {
                 boolean left = (leftJoins && !requiredStep(c, i)) || whereLeftJoins.contains(JoinPlanner.key(c.root(), names.subList(0, i + 1)));
                 int owner = c.root();
                 if (parent != null) noteRead(stepClass(rootClass(c.root()), names, i));
-                expr = joins.computeIfAbsent(key, k -> new Join(joinPrefix + (joins.size() + 1), left, owner)).alias();
+                expr = joins.computeIfAbsent(key, k -> new Join(joinPrefix + (joins.size() + 1), left, owner, false)).alias();
             } else {
                 expr = expr + "." + names.get(i);
             }

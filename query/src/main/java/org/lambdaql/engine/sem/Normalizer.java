@@ -62,6 +62,8 @@ public final class Normalizer {
     private boolean aggregates;
     /** Whether an entity itself may be a value ({@code select((o, c) -> c)}, ROADMAP D70): only in a select lambda. */
     private boolean entities;
+    /** Whether a path may end at a collection ({@code fetch(c -> c.getOrders())}, ROADMAP D87): only in a fetch lambda. */
+    private boolean collections;
     private final EntityModel model;
     private final ClassLoader loader;
     private final String where;
@@ -182,6 +184,46 @@ public final class Normalizer {
         n.aggregates = true;
         n.entities = true;
         return n.done(n.value(value));
+    }
+
+    /**
+     * Normalizes the body of a fetch lambda (ROADMAP D87). It is read like a select value
+     * ({@link #normalizeSelected}), and a path may also end at a collection: {@code c -> c.getOrders()} gives the column
+     * {@code orders}. A getter or method call on a collection is refused with {@code LQL-3074}. The caller checks that
+     * the result is a path of associations.
+     *
+     * <p>Example: {@code o -> o.getCustomer().getOrders()} gives the column {@code customer.orders};
+     * {@code c -> c.getOrders().size()} fails with {@code LQL-3074}.
+     *
+     * @param value  the decoded value
+     * @param roots  entity class of each lambda parameter
+     * @param model  entity information
+     * @param loader class loader
+     * @param where  a name for error messages
+     * @return the normalized value: an {@link Expr.Column} for a path, an {@link Expr.Root} for the entity itself
+     * @throws LambdaQLException if the value cannot become SQL, or goes past a collection
+     */
+    public static Expr normalizeFetchPath(Expr value, List<Class<?>> roots, EntityModel model, ClassLoader loader, String where) {
+        Normalizer n = new Normalizer(roots, model, loader, where);
+        n.aggregates = true;
+        n.entities = true;
+        n.collections = true;
+        V v = n.value(value);
+        // an embedded value is in the same table: done() would call it a comparison error
+        if (v instanceof Path p && p.kind().equals("EMBEDDED")) throw n.error(LqlMessage.FETCH_NOT_ASSOCIATION, n.pathText(p));
+        return n.done(v);
+    }
+
+    /**
+     * Writes a path for a fetch message: the root entity and the property names.
+     *
+     * <p>Example: the path {@code customer.orders} from {@code Order} gives {@code Order.customer.orders}.
+     *
+     * @param p the path
+     * @return the text
+     */
+    private String pathText(Path p) {
+        return rootTypes.get(p.root()).getSimpleName() + "." + String.join(".", p.names());
     }
 
     /**
@@ -737,7 +779,7 @@ public final class Normalizer {
      * @param names    property names so far
      * @param assoc    association flag per name
      * @param type     the class at the end of the path
-     * @param kind     ROOT (the parameter itself), ASSOCIATION or EMBEDDED
+     * @param kind     ROOT (the parameter itself), ASSOCIATION, EMBEDDED, or COLLECTION (only in a fetch lambda)
      * @param nonNull  {@code true} if the association can never be null
      * @param safe     per name: {@code true} if the next part was read with the Kotlin safe call {@code ?.} (D54)
      */
@@ -802,6 +844,7 @@ public final class Normalizer {
 
     private V invoke(Expr.Invoke inv) {
         MethodRef m = inv.method();
+        if (collections) pastCollection(inv);
         // a database function declared with @SqlFunction (ROADMAP M11, D31); the Kotlin Companion receiver is skipped
         java.util.Optional<SqlFunctions.Info> dbFn = SqlFunctions.find(m, loader, where);
         if (dbFn.isPresent()) {
@@ -859,7 +902,24 @@ public final class Normalizer {
         throw error(LqlMessage.METHOD_NOT_SUPPORTED, m.ownerSimpleName() + "." + m.name());
     }
 
+    /**
+     * In a fetch lambda, refuses a call on a collection path ({@code c.getOrders().get(0)}, Kotlin
+     * {@code c.orders.first()}): a fetch path ends at the collection (ROADMAP D87).
+     *
+     * @param inv the call
+     * @throws LambdaQLException {@code LQL-3074} if the receiver of the call (or the first argument of a static call,
+     *                           such as a Kotlin extension function) is a collection path
+     */
+    private void pastCollection(Expr.Invoke inv) {
+        Expr target = inv.receiver() != null ? inv.receiver() : inv.args().isEmpty() ? null : inv.args().get(0);
+        if (target == null || !usesEntity(target)) return;
+        if (value(target) instanceof Path p && p.kind().equals("COLLECTION")) {
+            throw error(LqlMessage.FETCH_PAST_COLLECTION, pathText(p));
+        }
+    }
+
     private V step(Path p, MethodRef getter) {
+        if (p.kind().equals("COLLECTION")) throw error(LqlMessage.FETCH_PAST_COLLECTION, pathText(p));
         EntityModel.Property prop = findProperty(p.type(), getter.name())
                 .orElseThrow(() -> error(LqlMessage.PROPERTY_NOT_FOUND, p.type().getSimpleName() + "." + getter.name()));
         return stepTo(p, prop);
@@ -885,7 +945,11 @@ public final class Normalizer {
                 assoc.add(true);
                 yield new Path(p.root(), names, assoc, prop.javaType(), "ASSOCIATION", prop.nonNull(), safe);
             }
-            case COLLECTION -> throw error(LqlMessage.COLLECTION_PATH, prop.name());
+            case COLLECTION -> {
+                if (!collections) throw error(LqlMessage.COLLECTION_PATH, prop.name());
+                assoc.add(false);                                       // a fetch path may end here (D87)
+                yield new Path(p.root(), names, assoc, prop.javaType(), "COLLECTION", prop.nonNull(), safe);
+            }
         };
     }
 

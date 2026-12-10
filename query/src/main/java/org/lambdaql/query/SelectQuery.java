@@ -126,6 +126,7 @@ public class SelectQuery<T> {
      * @return the HQL and its parameters
      */
     public RenderedQuery toHql() {
+        fetchPlan.requireMainEntity(roots());      // the rows are main entities only (D87 5.3)
         return renderer().select(entityClass, wheres);
     }
 
@@ -138,21 +139,29 @@ public class SelectQuery<T> {
      * @return the matching entities
      */
     public List<T> toList() {
-        return context.resultList(entityClass, toHql(), 0, null, hints);
+        return context.resultListWithFetch(entityClass, toHql(), 0, null, hints, fetchPlan);
     }
 
     /**
      * Runs the query and returns the rows as a stream that reads them from the database while it is used, instead of
      * loading every row first (ROADMAP D85). Close the stream after use (try-with-resources): it holds a database
-     * cursor. With a shared entity manager (Spring), use it inside a transaction. The entities read stay in the
+     * cursor. With a shared entity manager (Spring), use it inside a transaction (or with open-in-view): without
+     * one it fails with {@code LQL-4056} when you call this method. The entities read stay in the
      * persistence context until it is cleared.
+     * With a collection {@code fetch} the rows are read first, as {@link #toList()} does, and then given as a stream:
+     * the queries run when you call this method, no cursor is opened, and no transaction is needed (ROADMAP D87).
      *
      * <p>Example (from the test <a href="https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/StreamQueryTest.java">StreamQueryTest</a>):
      * {@snippet class="org.lambdaql.query.StreamQueryTest" region="to-stream"}
      *
      * @return the matching entities; close it after use
+     * @throws jakarta.persistence.TransactionRequiredException if a Spring shared entity manager has no transaction or
+     *                                                          open-in-view entity manager (not with a collection
+     *                                                          {@code fetch}, which opens no cursor)
      */
     public java.util.stream.Stream<T> toStream() {
+        // a collection fetch reads the rows first (D87 6.7): its owner queries cannot run while a cursor is open
+        if (!fetchPlan.collections().isEmpty()) return toList().stream();
         return context.resultStream(entityClass, toHql(), 0, null, hints);
     }
 
@@ -181,7 +190,9 @@ public class SelectQuery<T> {
      * @throws NonUniqueResultException if two or more rows match
      */
     public Optional<T> one() {
-        List<T> rows = context.resultList(entityClass, toHql(), 0, 2, hints);
+        // with a collection fetch, the collections of both rows are read before the error below: one more query on the
+        // error path only, so the main query and the owner queries keep one persistence context (D87 6.3)
+        List<T> rows = context.resultListWithFetch(entityClass, toHql(), 0, 2, hints, fetchPlan);
         if (rows.size() > 1) {
             throw new NonUniqueResultException(LqlMessage.MORE_THAN_ONE_ROW.format(toHql().hql()));
         }
@@ -306,7 +317,7 @@ public class SelectQuery<T> {
     public OrderedSelectQuery<T> orderBy(SortBy<T> spec) {
         LambdaRef ref = QueryContext.read(spec);
         List<SortItem> items = context.analyzeSortBy(ref, List.of(entityClass));
-        return new OrderedSelectQuery<>(entityClass, context, wheres, List.of(new HqlRenderer.SortBound(items, ref.capturedArgs()))).withJoins(joins).withDistinct(distinct).withHints(hints);
+        return new OrderedSelectQuery<>(entityClass, context, wheres, List.of(new HqlRenderer.SortBound(items, ref.capturedArgs()))).withJoins(joins).withDistinct(distinct).withHints(hints).withFetch(fetchPlan);
     }
 
     /**
@@ -326,7 +337,7 @@ public class SelectQuery<T> {
         if (!spec.type().isAssignableFrom(entityClass)) {
             throw new IllegalArgumentException(LqlMessage.SORT_SPEC_TYPE.format(spec.type().getName(), entityClass.getName()));
         }
-        return new OrderedSelectQuery<>(entityClass, context, wheres, spec.bind(context, entityClass)).withJoins(joins).withDistinct(distinct).withHints(hints);
+        return new OrderedSelectQuery<>(entityClass, context, wheres, spec.bind(context, entityClass)).withJoins(joins).withDistinct(distinct).withHints(hints).withFetch(fetchPlan);
     }
 
     /**
@@ -347,7 +358,7 @@ public class SelectQuery<T> {
         LambdaRef ref = QueryContext.read(key);
         Expr k = context.analyzeSortKey(ref, entityClass);
         SortItem item = new SortItem(k, SortItem.Kind.SORT, new Expr.Const(direction, Type.getType(Direction.class)));
-        return new OrderedSelectQuery<>(entityClass, context, wheres, List.of(new HqlRenderer.SortBound(List.of(item), ref.capturedArgs()))).withJoins(joins).withDistinct(distinct).withHints(hints);
+        return new OrderedSelectQuery<>(entityClass, context, wheres, List.of(new HqlRenderer.SortBound(List.of(item), ref.capturedArgs()))).withJoins(joins).withDistinct(distinct).withHints(hints).withFetch(fetchPlan);
     }
 
     /**
@@ -363,7 +374,7 @@ public class SelectQuery<T> {
      * @throws IllegalArgumentException if {@code count} is negative
      */
     public OrderedSelectQuery<T> limit(int count) {
-        return new OrderedSelectQuery<>(entityClass, context, wheres, List.of()).limit(count).withJoins(joins).withDistinct(distinct).withHints(hints);
+        return new OrderedSelectQuery<>(entityClass, context, wheres, List.of()).limit(count).withJoins(joins).withDistinct(distinct).withHints(hints).withFetch(fetchPlan);
     }
 
     /**
@@ -379,7 +390,7 @@ public class SelectQuery<T> {
      * @throws IllegalArgumentException if {@code count} is negative
      */
     public OrderedSelectQuery<T> offset(int count) {
-        return new OrderedSelectQuery<>(entityClass, context, wheres, List.of()).offset(count).withJoins(joins).withDistinct(distinct).withHints(hints);
+        return new OrderedSelectQuery<>(entityClass, context, wheres, List.of()).offset(count).withJoins(joins).withDistinct(distinct).withHints(hints).withFetch(fetchPlan);
     }
 
     /**
@@ -402,7 +413,7 @@ public class SelectQuery<T> {
         var projection = context.analyzeSelect(ref, List.of(entityClass));
         org.lambdaql.engine.sem.SelectReader.checkGrouping(projection.columns(), List.of(), List.of(), ref.describe());
         return new ValueQuery<R>(entityClass, context, wheres, projection, ref.capturedArgs(), ref.classLoader(), null, List.of(),
-                List.of(), null, 0).withJoins(joins).withHints(hints);
+                List.of(), null, 0).withJoins(joins).withHints(hints).withFetch(fetchPlan);
     }
 
     /**
@@ -418,7 +429,7 @@ public class SelectQuery<T> {
     public GroupedQuery<T> groupBy(GroupBy<T> keys) {
         LambdaRef ref = QueryContext.read(keys);
         return new GroupedQuery<>(entityClass, context, wheres,
-                new HqlRenderer.ValueBound(context.analyzeGroupKeys(ref, List.of(entityClass)), ref.capturedArgs())).withHints(hints);
+                new HqlRenderer.ValueBound(context.analyzeGroupKeys(ref, List.of(entityClass)), ref.capturedArgs())).withHints(hints).withFetch(fetchPlan);
     }
 
     /**
@@ -565,8 +576,18 @@ public class SelectQuery<T> {
         return distinct;
     }
 
+    /** The entity class of each entity parameter: the main entity, then the joined ones (for fetch messages). */
+    private List<Class<?>> roots() {
+        List<Class<?>> roots = new java.util.ArrayList<>();
+        roots.add(entityClass);
+        for (HqlRenderer.JoinBound j : joins) roots.add(j.entity());
+        return roots;
+    }
+
     private HqlRenderer renderer() {
-        return new HqlRenderer(context.model(), entityClass.getClassLoader()).withJoins(joins).withDistinct(distinct);
+        // the to-one fetch paths are written only by the entity select, not by count and exists (D87)
+        return new HqlRenderer(context.model(), entityClass.getClassLoader()).withJoins(joins).withDistinct(distinct)
+                .withFetch(fetchPlan.toOne());
     }
 
     /** Adds a condition that was analyzed with all join roots. Not public API. */
@@ -605,12 +626,80 @@ public class SelectQuery<T> {
         return hints;
     }
 
+    // ------------------------------------------------------------------ association fetch (ROADMAP D87)
+
+    private FetchPlan fetchPlan = new FetchPlan();
+
+    /** Shares the fetch paths of the step before. Not public API. */
+    SelectQuery<T> withFetch(FetchPlan fetchPlan) {
+        this.fetchPlan = fetchPlan;
+        return this;
+    }
+
+    /** The fetch paths of this query. Not public API. */
+    FetchPlan fetchPlan() {
+        return fetchPlan;
+    }
+
+    /**
+     * Reads an association together with the entities (ROADMAP D87), so using it later sends no more SQL (no N+1
+     * selects). The path is a getter chain from the entity: every part before the last is a to-one association
+     * ({@code @ManyToOne}, {@code @OneToOne}), and the last part is a to-one association or a collection.
+     * <ul>
+     *   <li>A to-one association is read by the same query ({@code left join fetch}).</li>
+     *   <li>A collection ({@code @OneToMany}, {@code @ElementCollection}, also a value {@code Map}; {@code @ManyToMany},
+     *       sets and maps of entities are not tested) is read by its own query after the rows: {@code select x
+     *       from Owner x left join fetch x.collection where x in :owners}, for at most 500 owners at a time. So the
+     *       rows are not repeated for each element, an owner on many rows is read once, and {@code limit} and {@code
+     *       offset} still count rows of this entity.</li>
+     * </ul>
+     * Both queries use one EntityManager, so the collections are filled on the entities you get. It is the
+     * EntityManager of the builder when it keeps the rows: a plain EntityManager, or a Spring shared EntityManager in a
+     * transaction or with open-in-view (the entities stay managed). Otherwise ({@code new QueryBuilder(emf)}, or a Spring
+     * shared EntityManager with no transaction) a new EntityManager is opened and closed after, and the entities come
+     * back detached with their collections loaded. If the EntityManager of the builder does not keep the rows
+     * ({@code contains} is false, for example a container's transaction-scoped EntityManager outside a transaction),
+     * the main query runs again on a new EntityManager. A collection is read when its query runs, so a change that
+     * another transaction makes between the two queries can be seen.
+     * Call it again for more paths; a path given twice is read once, and {@code o.getCustomer().getOrders()} also reads
+     * {@code o.getCustomer()}. The paths apply to the whole query, also when they are given before {@code orderBy},
+     * {@code limit} or {@code select}. {@code count()} and {@code exists()} ignore them.
+     * With {@code select}, the paths are read for the entities in the selected values, such as
+     * {@code o.getCustomer()} in {@code select(o -> new OrderView(o.getId(), o.getCustomer()))}: a path must start at a
+     * selected entity or go through one, so a select of values only fails with {@code LQL-3075}, and {@code groupBy}
+     * with {@code LQL-3076}, when the query runs (see {@link ValueQuery}).
+     * {@code fetch} changes the query object it is called on, which the earlier steps share (like hints). So if you
+     * use the same base query later for a select of values only or for {@code groupBy}, it fails with
+     * {@code LQL-3075} or {@code LQL-3076}.
+     *
+     * <p>Example (from the test <a href="https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/FetchQueryTest.java">FetchQueryTest</a>):
+     * {@snippet class="org.lambdaql.query.FetchQueryTest" region="fetch-path"}
+     *
+     * <p>Example of a collection (from the same test):
+     * {@snippet class="org.lambdaql.query.FetchQueryTest" region="fetch-collection"}
+     *
+     * <p>Example with {@code select} (from the same test):
+     * {@snippet class="org.lambdaql.query.FetchQueryTest" region="fetch-projection"}
+     *
+     * @param path the path lambda, for example {@code o -> o.getCustomer()} or {@code o -> o.getCustomer().getOrders()};
+     *             a getter reference such as {@code Order::getCustomer} also works
+     * @return this query
+     * @throws org.lambdaql.TranslationException if the path does not end at an association ({@code LQL-3072}), is not a
+     *                                           getter chain ({@code LQL-3073}), or goes past a collection
+     *                                           ({@code LQL-3074})
+     */
+    public SelectQuery<T> fetch(Select<T, ?> path) {
+        LambdaRef ref = QueryContext.read(path);
+        fetchPlan.add(context.analyzeFetch(ref, List.of(entityClass)));
+        return this;
+    }
+
     /**
      * Reads the entities as read-only (ROADMAP D86). Hibernate keeps no snapshot of them for dirty checking, so a large
      * read uses less memory and the flush has less to check. Changes made to these entities are not written to the
      * database. Entities that are already in the persistence context stay as they are. This sends the JPA hint
      * {@code org.hibernate.readOnly}; a provider that does not know it ignores it. The hint applies to the whole
-     * query, also when it is given before {@code orderBy} or {@code select}.
+     * query, also when it is given before {@code orderBy}, {@code select} or {@code join}.
      *
      * <p>Example (from the test <a href="https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/QueryHintsTest.java">QueryHintsTest</a>):
      * {@snippet class="org.lambdaql.query.QueryHintsTest" region="read-only"}

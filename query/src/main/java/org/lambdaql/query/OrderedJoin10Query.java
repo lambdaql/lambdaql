@@ -53,7 +53,42 @@ public class OrderedJoin10Query<T, U, V, W, X, Y, Z, A, B, C> extends OrderedSel
         ValueQuery<R> q = SelectJoinQuery.selectValues(root, ctx, conditions, order, joinBounds, roots, clause);
         q.withKeyset(keyset());
         q.withHints(hints());
+        q.withFetch(fetchPlan());
         return isDistinct() ? q.distinct() : q;
+    }
+
+    // ------------------------------------------------------------------ association fetch (ROADMAP D87)
+
+    /**
+     * Reads an association together with the main entities (ROADMAP D87), so using it later sends no more SQL (no N+1
+     * selects). The lambda gets all entities of the join, {@code (o, c, i, e3, e4, e5, e6, e7, e8, e9) ->
+     * o.getCustomer()}, and the path is a getter chain: every part before the last is a to-one association, and the
+     * last part is a to-one association or a collection. A to-one association is read by the same query ({@code left
+     * join fetch}); a collection is read by its own query after the rows, as {@link SelectQuery#fetch} tells, so {@code
+     * limit} still counts the rows of this query. {@code toList()} and the other entity results return the main entity,
+     * so there the path must start at it (the first parameter): a path from a joined entity, such as {@code (o, c, i,
+     * e3, e4, e5, e6, e7, e8, e9) -> c.getOrders()}, fails when the query runs ({@code LQL-3075}), because no entity of
+     * the result is on it. With {@code select}, the path may start at any entity in the selected values, such as {@code
+     * (o, c, i, e3, e4, e5, e6, e7, e8, e9) -> c.getOrders()} with {@code select((o, c, i, e3, e4, e5, e6, e7, e8, e9)
+     * -> new OrderWithCustomer(o, c))} (see {@link ValueQuery#toList()}). Call it again for more paths. The paths apply
+     * to the whole query, also when they are given before {@code join} or {@code orderBy}.
+     * {@code fetch} changes the query object it is called on, which the earlier steps share (like hints). So if you
+     * use the same base query later for a select of values only or for {@code groupBy}, it fails with
+     * {@code LQL-3075} or {@code LQL-3076}.
+     *
+     * <p>Example (from the test <a href="https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/FetchQueryTest.java">FetchQueryTest</a>):
+     * {@snippet class="org.lambdaql.query.FetchQueryTest" region="fetch-join"}
+     *
+     * @param path the path lambda with all entities, for example {@code (o, c, i, e3, e4, e5, e6, e7, e8, e9) -> o.getCustomer()}
+     * @return this query
+     * @throws org.lambdaql.TranslationException if the path does not end at an association ({@code LQL-3072}), is not a
+     *                                           getter chain ({@code LQL-3073}), or goes past a collection
+     *                                           ({@code LQL-3074})
+     */
+    public OrderedJoin10Query<T, U, V, W, X, Y, Z, A, B, C> fetch(SelectJoin10Query.Select<T, U, V, W, X, Y, Z, A, B, C, ?> path) {
+        var ref = QueryContext.read(path);
+        fetchPlan().add(ctx.analyzeFetch(ref, roots));
+        return this;
     }
 
     // ------------------------------------------------------------------ query hints (ROADMAP D86)

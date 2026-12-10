@@ -25,8 +25,8 @@ assertEquals("[LQL-4014] limit은 0 이상이어야 합니다: -1", LqlMessage.L
 |---|---|---|---|
 | `LQL-1xxx` | 입력과 람다 표현식 로딩 | `LQL-1001`~`LQL-1013` | `LambdaAnalysisException` |
 | `LQL-2xxx` | 바이트 opcode 디코딩 | `LQL-2001`~`LQL-2025` | `UnsupportedLambdaShapeException` |
-| `LQL-3xxx` | 의미 해석과 Java에서 계산하는 값 | `LQL-3001`~`LQL-3069` | `TranslationException`(`LQL-3066`은 하위 클래스 `NonSargableException`) |
-| `LQL-4xxx` | 렌더링, 바인딩, 실행 | `LQL-4001`~`LQL-4055`, `LQL-4999`(내부 오류) | `LambdaQLException` 자체, 또는 JDK/JPA 표준 예외([예외](#exceptions) 참고). `LQL-4045`는 `WARN` 로그(자기 기본형 언박싱만 있는 비교는 `DEBUG`) |
+| `LQL-3xxx` | 의미 해석과 Java에서 계산하는 값 | `LQL-3001`~`LQL-3076` | `TranslationException`(`LQL-3066`은 하위 클래스 `NonSargableException`) |
+| `LQL-4xxx` | 렌더링, 바인딩, 실행 | `LQL-4001`~`LQL-4064`, `LQL-4999`(내부 오류) | `LambdaQLException` 자체, 또는 JDK/JPA 표준 예외([예외](#exceptions) 참고). `LQL-4045`는 `WARN` 로그(자기 기본형 언박싱만 있는 비교는 `DEBUG`) |
 | `LQL-5xxx` | 경고(로그에 기록) | `LQL-5001`~`LQL-5013` | –(로그 한 줄. 레벨은 `WARN`이며, `LQL-5004`~`LQL-5006`, `LQL-5008`과 기본 정렬 모드의 `LQL-5003`은 `INFO`, `LQL-5009`~`LQL-5011`, `LQL-5013`은 `DEBUG`) |
 
 실제 코드의 예:
@@ -44,6 +44,11 @@ assertEquals("[LQL-4014] limit은 0 이상이어야 합니다: -1", LqlMessage.L
 | `LQL-3067` | `TranslationException` | 파생 테이블·CTE의 행에는 id가 없어 null과 비교할 수 없습니다. 열을 비교하세요(예: x.customerId() == null): {0} |
 | `LQL-3068` | `TranslationException` | @Version 컬럼에는 대입할 수 없습니다. Hibernate가 update마다 1씩 올립니다: {0} |
 | `LQL-3069` | `TranslationException` | Direction 인자를 함께 쓰면 정렬 람다 표현식은 키 하나여야 합니다. By의 정렬 함수를 쓰려면 orderBy(o -> sort(o.getPrice(), direction))처럼 쓰세요. |
+| `LQL-3072` | `TranslationException` | fetch 경로는 o -> o.getCustomer(), o -> o.getCustomer().getOrders()처럼 to-one 연관을 이어 연관이나 컬렉션에서 끝나야 합니다. 컬럼과 임베디드 값은 fetch할 수 없습니다: {0} |
+| `LQL-3073` | `TranslationException` | fetch의 람다는 o -> o.getCustomer()처럼 엔티티에서 시작하는 getter 사슬이어야 합니다. 엔티티 자체, 계산, 조건은 쓸 수 없습니다: {0} |
+| `LQL-3074` | `TranslationException` | fetch 경로는 컬렉션을 지나갈 수 없습니다. c -> c.getOrders()처럼 컬렉션에서 끝내세요: {0} |
+| `LQL-3075` | `TranslationException` | 결과에 fetch 경로가 지나는 엔티티가 없어 fetch가 효과를 내지 못합니다. 경로가 지나는 엔티티를 결과에 넣거나 fetch를 지우세요. 경로: {0}(fetch 람다의 {1}번째 엔티티 인자에서 시작) |
+| `LQL-3076` | `TranslationException` | 그룹 결과에는 엔티티가 없어 fetch가 효과를 내지 못합니다. 이 쿼리에서 fetch를 지우세요: {0} |
 | `LQL-4009` | `LambdaQLException` | null 값은 <, <=, >, >=로 비교할 수 없습니다(Java에서는 NullPointerException): {0} |
 | `LQL-4014` | `IllegalArgumentException` | limit은 0 이상이어야 합니다: {0} |
 | `LQL-4025` | `NonUniqueResultException` | one()의 조건에 맞는 행이 2개 이상입니다. 조건을 좁히거나 first()를 쓰세요: {0} |
@@ -63,6 +68,15 @@ assertEquals("[LQL-4014] limit은 0 이상이어야 합니다: -1", LqlMessage.L
 | `LQL-4053` | `IllegalArgumentException` | 스크롤 위치에 정렬 속성 {0}의 값이 없습니다. 위치의 키: {1} |
 | `LQL-4054` | `UnsupportedOperationException` | findBy의 {0}는 지원하지 않습니다. 값 선택은 query().where(...).select(...)를 쓰십시오. |
 | `LQL-4055` | `IllegalArgumentException` | fetchSize는 1 이상이어야 합니다: {0} |
+| `LQL-4056` | `jakarta.persistence.TransactionRequiredException` | toStream()은 트랜잭션이 필요한 DB 커서를 엽니다. @Transactional 안에서 실행하거나 QueryBuilder.begin()으로 트랜잭션을 여세요. |
+| `LQL-4057` | `IllegalStateException` | 이미 커밋, 롤백 또는 닫힌 트랜잭션 핸들입니다. QueryBuilder.begin()으로 새 핸들을 여세요. |
+| `LQL-4058` | `IllegalStateException` | 읽기 전용 트랜잭션에서는 UPDATE·INSERT·DELETE를 실행할 수 없습니다. readOnly() 없이 트랜잭션을 여세요. |
+| `LQL-4059` | `IllegalStateException` | JTA 영속성 단위에서는 QueryBuilder.begin()으로 로컬 트랜잭션을 시작할 수 없습니다. lambdaQL Spring Boot 자동 설정의 QueryBuilder 빈이나 @Transactional을 쓰세요(직접 정의한 QueryBuilder 빈은 로컬 모드입니다). |
+| `LQL-4060` | `IllegalStateException` | 이 트랜잭션 핸들은 다른 스레드에서 열렸고, 그 Spring 트랜잭션은 연 스레드에 묶여 있습니다. 핸들은 연 스레드에서만 사용하세요. |
+| `LQL-4061` | `IllegalStateException` | 나중에 연 트랜잭션 핸들이 열린 채로 이 핸들을 닫아, 나중에 연 핸들과 이 핸들을 모두 롤백했습니다. 마지막에 연 핸들부터 닫으세요(try-with-resources 사용). |
+| `LQL-4062` | `IllegalStateException` | Spring 트랜잭션 매니저를 하나로 정할 수 없어 begin()으로 트랜잭션을 시작할 수 없습니다. PlatformTransactionManager 빈을 하나만 등록하거나 하나에 @Primary를 붙이세요. |
+| `LQL-4063` | `IllegalStateException` | 이 트랜잭션 핸들은 이 스레드의 현재 트랜잭션이 아닙니다(핸들 안에서 다른 트랜잭션이 시작됨). 안쪽 트랜잭션을 먼저 끝내세요. |
+| `LQL-4064` | `IllegalStateException` | 이 빌더가 사용하는 트랜잭션 매니저는 빌더의 영속성 단위를 관리하지 않습니다. 그 영속성 단위의 트랜잭션 매니저를 빌더에 전달하세요. |
 | `LQL-5001` | –(`WARN` 로그) | 함수 {0}가 열 {1}에 씌워져 있어 열의 일반 인덱스를 쓸 수 없고 전체 스캔이 될 수 있습니다. 열을 값과 비교하도록 바꾸거나 (Oracle, PostgreSQL) 같은 식의 함수 기반 인덱스를 만드세요: {2} |
 | `LQL-5002` | –(`WARN` 로그) | limit 없는 서브쿼리 정렬은 결과에 영향이 없어 제거했습니다: {0} |
 | `LQL-5003` | –(`INFO` 또는 `WARN` 로그) | 외부 정렬이 {0}의 정렬 규칙에 없습니다: {1}. 지금은 실행하지만 SortMode.STRICT에서는 거부됩니다. |
@@ -110,10 +124,10 @@ assertEquals("[LQL-4014] limit은 0 이상이어야 합니다: -1", LqlMessage.L
 | 예외 | 예 | 코드 |
 |---|---|---|
 | `IllegalArgumentException` | `limit(-1)`. keyset 값의 개수가 정렬 키와 다름. 행에서 읽을 수 없는 정렬 키. 정렬 속성 값이 없는 스크롤 위치. `fetchSize(0)` | `LQL-4014`, `LQL-4050`, `LQL-4051`, `LQL-4053`, `LQL-4055` |
-| `IllegalStateException` | primitive 생성자 인자에 들어가는 NULL 값. 람다 표현식 밖에서 호출한 `Agg.sum(...)`. 정렬 람다 표현식 밖에서 호출한 `By`의 정렬 함수(`desc(...)` 등). 행 수보다 요소 수가 적은 `toSet()`. `orderBy` 없는 keyset 페이징. 파생 테이블과 CTE 쿼리의 `before` | `LQL-4021`, `LQL-4032`, `LQL-4046`, `LQL-4019`, `LQL-4049`, `LQL-4052` |
+| `IllegalStateException` | primitive 생성자 인자에 들어가는 NULL 값. 람다 표현식 밖에서 호출한 `Agg.sum(...)`. 정렬 람다 표현식 밖에서 호출한 `By`의 정렬 함수(`desc(...)` 등). 행 수보다 요소 수가 적은 `toSet()`. `orderBy` 없는 keyset 페이징. 파생 테이블과 CTE 쿼리의 `before`. 종료되거나 닫힌 트랜잭션 핸들의 사용. 읽기 전용 트랜잭션의 update, insert, delete. 트랜잭션 핸들을 열 수 없는 설정(JTA 영속성 단위의 로컬 모드, 하나로 정할 수 없는 Spring 트랜잭션 매니저, 빌더의 영속성 단위를 관리하지 않는 트랜잭션 매니저). Spring 모드 핸들의 다른 스레드 사용, 현재 트랜잭션이 아닌 핸들의 사용, 역순이 아닌 닫기 | `LQL-4021`, `LQL-4032`, `LQL-4046`, `LQL-4019`, `LQL-4049`, `LQL-4052`, `LQL-4057`~`LQL-4064` |
 | `UnsupportedOperationException` | Spring `Sort`의 `ignoreCase()`. `findBy`의 `as`, `project` | `LQL-4033`, `LQL-4054` |
 | `jakarta.persistence.NonUniqueResultException` | `one()`의 결과가 2행 이상. `executeOne()`의 조건에 맞는 행이 2행 이상 | `LQL-4025`, `LQL-4023` |
-| `jakarta.persistence.TransactionRequiredException` | 트랜잭션 없는 update, insert, delete | `LQL-4024` |
+| `jakarta.persistence.TransactionRequiredException` | 트랜잭션 없는 update, insert, delete. Spring 공유 `EntityManager`로 트랜잭션 밖에서 호출한 `toStream()` | `LQL-4024`, `LQL-4056` |
 
 `LambdaQLException`의 메서드:
 

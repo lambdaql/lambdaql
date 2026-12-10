@@ -130,6 +130,37 @@ export LQL_DB_PASSWORD="$(docker inspect lql-oracle --format '{{range .Config.En
 **한 번에 한 세션만 테스트한다.** 빌드 폴더(`query/build`)와 두 DB 스키마를 공유하므로 두 세션이 동시에 돌리면 결과 파일이 지워지고 서로의 테이블을 지운다(2026-11-19 발생). 다른 세션이 작업 트리의 미커밋 파일을 함께 커밋한 일도 있었다.
 
 **테스트 컨텍스트 캐시**: 테스트 클래스마다 Spring 컨텍스트가 하나씩(약 64개) 생기고 모두 같은 `SQ_` 테이블을 `create-drop`으로 쓴다. Spring 기본 캐시(32개)를 넘으면 오래된 컨텍스트가 닫히면서 테이블을 지워, 다른 테스트의 `seed`가 실패하고 연결 풀(2개)이 바닥나 실행이 멈춘다(2026-11-26 Boot 3 + MariaDB). `query/src/test/resources/spring.properties`의 `spring.test.context.cache.maxSize=128`과 `lql-db-*.yaml`의 `idle-timeout: 10000`으로 막았다. 테스트 클래스가 128개 가까이 늘면 한도를 올리거나 컨텍스트를 합친다.
+중첩 테스트 클래스의 `@SpringBootTest`(다른 설정의 컨텍스트)도 컨텍스트마다 연결 풀을 따로 가진다(MariaDB는 컨텍스트마다 풀 크기 2). DB 실행이 연결 대기로 멈추면 풀 설정을 바꾸기 전에 컨텍스트 수부터 확인한다. 매뉴얼 예제처럼 빈 메서드만 확인하면 되는 경우는 새 컨텍스트 대신 빈 메서드를 직접 호출한다(`ManualJavaSpringTest.ownSpringQueryBuilderBean`).
+
+**잠금 대기 제한**: 두 모듈의 `lql-db-mariadb.yaml`, `lql-db-mysql.yaml`은 Hikari `connection-init-sql`로 연결마다 `innodb_lock_wait_timeout=20`, `lock_wait_timeout=60`을 건다(확인: `DatabaseSelectionTest.lockWaitsAreLimited`). 원인: REPEATABLE READ에서 인덱스 없는 조건의 `UPDATE`는 읽은 행과 간격을 모두 잠가, 동시에 열린 두 트랜잭션의 테스트(`SpringTransactionTest`)가 서로 기다렸고 남은 잠금 때문에 다음 컨텍스트의 스키마 삭제가 메타데이터 잠금을 기다려 2시간 멈췄다(2026-12-10 MariaDB). 동시에 열린 트랜잭션의 DML은 기본 키 조건으로 쓴다.
+
+**전체 재실행**: Gradle은 환경 변수(`LQL_DB_PASSWORD` 등)를 작업 입력으로 보지 않으므로, DB만 바꿔 다시 돌리면 테스트 작업이 최신으로 판정되어 건너뛸 수 있다. `--rerun`은 바로 앞의 작업 하나에만 적용되므로 `test`, `testBoot3`, `testClassFile`을 모두 다시 실행하려면 `--rerun-tasks`를 쓴다(작업 하나만 돌리는 `testJta`는 `--rerun`으로 충분).
+
+**JTA(Atomikos) 검증 환경(D87, D88)**: JTA는 `spring-data-jpa` 모듈의 소스 세트 `jtaTest`(`src/jtaTest`)와 작업 `testJta`가 맡는다. 구성은 Boot 4, Atomikos 6.0.1 스타터 자동 설정, XA 대상 DataSource를 `LazyConnectionDataSourceProxy`로 감싼 형태이다. DB는 MariaDB XA(`AtomikosDataSourceBean` + `org.mariadb.jdbc.MariaDbDataSource`)이다.
+
+```bash
+export LQL_DB_PASSWORD="$(docker inspect mariadb --format '{{range .Config.Env}}{{println .}}{{end}}' | sed -n 's/^MARIADB_ROOT_PASSWORD=//p')"
+./gradlew :spring-data-jpa:testJta -Dlql.db=mariadb --rerun
+unset LQL_DB_PASSWORD
+```
+
+- 실행 조건: `-Dlql.db=mariadb`일 때만 실행하고 그 밖에는 건너뛴다(`SKIPPED`). `test`, `testBoot3`, `check`에 연결하지 않았다. 접속 값은 `LQL_MARIADB_URL`, `LQL_MARIADB_USER`, `LQL_DB_PASSWORD`이고 기본값은 `lql-db-mariadb.yaml`과 같다.
+- 클래스패스 분리: `jtaTest`는 `test`의 클래스패스와 섞이지 않는다. Atomikos 스타터가 `test`나 `testBoot3`에 들어가면 자동 설정이 기존 모든 테스트 컨텍스트를 JTA로 바꾼다. Boot 3 + Atomikos는 범위 밖이다(Boot 4 기준).
+- Atomikos 트랜잭션 로그: `testJta`는 `com.atomikos.icatch.log_base_dir`을 `spring-data-jpa/build/jta-tmlog`로 지정한다. 기본값은 작업 디렉터리라 모듈 폴더에 `tmlog*.log`가 생기고, 남은 로그는 다음 실행의 복구에 쓰일 수 있다.
+- 테이블: `SQ_JTA_BOX`, `SQ_JTA_PART`(`create-drop`). 정리 확인은 위 `SQ_` 개수와 같은 방식(`bash .claude/tools/test/leftovers.sh`)에 `xa recover`(`docker exec mariadb sh -c 'mariadb -uroot -p"$MARIADB_ROOT_PASSWORD" -N -e "xa recover"'`)를 더한다. 둘 다 비어 있거나 0이어야 한다.
+- 필수 설정 `spring.jpa.properties.hibernate.connection.handling_mode=DELAYED_ACQUISITION_AND_RELEASE_BEFORE_TRANSACTION_COMPLETION`(`application-jta.properties`): 이 설정이 없으면 JTA 트랜잭션의 두 번째 문장에서 `XAER_INVAL`로 실패하고, lambdaQL 없는 일반 JPA 코드도 같다(임시 프로젝트 실측). 이 설정을 빼면 `jtaTest`의 6개 테스트가 모두 실패한다(2026-12-09 실측, 원인 메시지는 다시 확인하지 않음). 원인은 다음으로 추정한다(기전 미측정). JTA에서 Hibernate의 기본값은 문장마다 연결을 돌려주는 `DELAYED_ACQUISITION_AND_RELEASE_AFTER_STATEMENT`이므로, Atomikos가 문장마다 XA 브랜치를 중단하고 재개하고 MariaDB가 재개를 거부하는 것으로 보인다.
+- 확인 범위(실측, 2026-12-09, Boot 4.1.2, Hibernate 7, Atomikos 6.0.1, MariaDB 10.11): `JtaTransactionManager` 등록, JTA 트랜잭션 안의 컬렉션 `fetch`(엔티티가 영속성 컨텍스트에 속하고 컬렉션이 초기화됨), 트랜잭션 밖의 `fetch`(준영속, 초기화됨), JTA 트랜잭션 안의 `toStream()`(LAZY 접근과 스트림 도중의 다른 쿼리 포함 전체 행), 트랜잭션 밖의 `toStream()`(`LQL-4056`)과 DML(`LQL-4024`)의 실패. 테스트는 `JtaFetchStreamTest`이다.
+- 트랜잭션 핸들(D88, 실측 2026-12-09): `JtaTransactionHandleTest`. 자동 설정의 빌더가 `SpringQueryBuilder`이고 핸들이 `JtaTransactionManager`의 `REQUIRES_NEW`로 동작(바깥 트랜잭션 중단과 재개), 격리 수준 지정은 기본 설정에서 `InvalidIsolationLevelException`, `allowCustomIsolationLevels`만 켜면 무시(lambdaQL은 연결에 설정하지 않음), 읽기 전용 DML `LQL-4058`, 로컬 모드 `LQL-4059`. 격리 수준을 실제로 적용하는 DataSource 계층(설계 D88의 세 조건)은 설계 단계에 저장소 밖 구성(Spring Boot 4, Atomikos 6.0.1, MariaDB 10.11 XA)에서 실측했고, 이 구성에는 재현하지 않았다.
+
+**가상 스레드 pinning 확인(D88, 실측 2026-12-09, JDK 21.0.7)**: 트랜잭션 핸들을 코루틴, Reactor, 가상 스레드 100개에서 쓰는 테스트를 JFR 이벤트 `jdk.VirtualThreadPinned`(임계값 0ms)를 켜고 실행했다.
+
+- 실행한 테스트: 세 DB 모두 `KotlinTransactionTest` 11개, `ReactiveStreamTest` 5개, `VirtualThreadTransactionTest` 2개(합계 18개)를 `test` 작업에서 실행했다. DB는 H2, MariaDB(Connector/J 3.5.6, 풀 크기 2), PostgreSQL(pgjdbc)이다. Oracle과 MySQL은 실행하지 않았다.
+- SQL 로그를 켠 기본 설정(`spring.jpa.show-sql: true`, `org.hibernate.SQL: trace`)의 결과(실측): H2 1건, MariaDB 18건, PostgreSQL 7건. 모든 이벤트의 스택에 Gradle 테스트 작업자의 출력 캡처(`TestOutputRedirector`) 프레임이 있었고, lambdaQL, JDBC 드라이버(H2, MariaDB, pgjdbc), HikariCP의 프레임에서 난 이벤트는 없었다. 이전 실행은 범위가 달라 직접 비교하지 않는다. MariaDB 15건은 `VirtualThreadTransactionTest`만 실행했을 때이고, PostgreSQL 13건은 세 클래스를 실행했을 때이다(당시 테스트 구성이 지금과 조금 달랐다). 같은 범위로 반복한 실행의 건수 차이는 확인하지 않았다.
+- 기전(추정, 기전 미측정): Hibernate의 SQL 로그가 `System.out`에 쓰고, 가상 스레드가 Gradle의 출력 캡처 잠금을 기다리는 동안 pinning이 일어나는 것으로 보인다.
+- 원인 확인 실험(실측): 같은 JFR 설정으로 SQL 로그를 끄고(`SPRING_JPA_SHOW_SQL=false`와 `org.hibernate.SQL`, `orm.jdbc.bind`, `type.descriptor.sql` 로그 수준 `OFF`, SQL 출력이 테스트 결과에 없음을 확인) 세 DB에서 같은 18개 테스트를 다시 실행하니 세 DB 모두 0건이었다. 풀 크기를 넘는 스레드의 연결 대기(MariaDB 풀 크기 2)도 pinning 없이 끝났다.
+- 방법: 저장소 밖의 init script로 테스트 JVM에 `-XX:StartFlightRecording:...jdk.VirtualThreadPinned#threshold=0ms`를 준다. `-Djdk.tracePinnedThreads=full`도 함께 주었으나 Gradle 작업자 안에서는 아무것도 출력되지 않았다(같은 코드를 단독 `java`로 실행하면 출력됨). 그래서 보고는 JFR(`jfr print --stack-depth 80 --events jdk.VirtualThreadPinned`)로 읽는다.
+- 범위: 핸들의 begin, update, commit, close(`VirtualThreadTransactionTest`), 코루틴 재개 중의 핸들 사용, 취소와 시간 초과의 롤백, Spring 패턴 1, 2(`KotlinTransactionTest`), `Flux.using`(`ReactiveStreamTest`)이다. `ReactiveStreamTest`의 `toStream()`은 `boundedElastic` 스레드에서 실행하므로 가상 스레드에서의 `toStream()`이 아니다.
+- 미측정: 가상 스레드에서의 `toStream()`과 `fetch`, Oracle, MySQL.
 
 ### 6.2 실측 근거의 위치(⚠️ `/tmp`, 재부팅하면 사라질 수 있음)
 
@@ -321,6 +352,8 @@ export LQL_DB_PASSWORD="$(docker inspect lql-oracle --format '{{range .Config.En
 | Spring `findSlice`(count 없는 `Slice`), `findScroll`(offset·keyset `Window`) | 2026-12-03 구현 | 예(`ExecutorTest`, `ManualKotlinRepositoryTest`) | D84 |
 | 코어 `toStream()`, Spring `findStream`, `findBy`(`FetchableFluentQuery`), `findScroll` 오버로드와 조건 없는 형태 | 2026-12-03 구현 | 예(`StreamQueryTest`, `ExecutorTest`, `ManualKotlinRepositoryTest`) | D85 |
 | `readOnly()`, `fetchSize(n)`, `hint(name, value)`, `QueryBuilder.warmUp()`, Spring Boot 시작 예열(`lambdaql.warm-up.enabled`) | 2026-12-03 구현 | 예(`QueryHintsTest`, `KotlinQueryHintsTest`, `WarmUpDisabledTest`) | D86 |
+| 연관 함께 읽기 `fetch(path)`: to-one은 본 쿼리 `join fetch`, 컬렉션(`@ElementCollection`, `Map` 포함)은 주인 기준 별도 쿼리(500개 단위), 엔티티를 담은 projection, 명시적 조인 쿼리, `LQL-3072`~`LQL-3076` | 2026-12-08 구현, 다섯 DB 테스트(Hibernate 6/7, 2026-12-09) | 예(`KotlinFetchQueryTest`: `?.` 경로, data class와 `Pair` projection) | D87 |
+| 트랜잭션 핸들 `qb.begin()`, `transaction`, `runTransaction`, `TxOptions`(격리 수준, 읽기 전용), 공통 인터페이스 `Queries`, 로컬 모드(새 세션, 격리 수준 원복)와 Spring 모드(`SpringQueryBuilder`, `REQUIRES_NEW`, 스레드/현재 트랜잭션/닫는 순서 검사, 영속성 단위를 관리하지 않는 트랜잭션 매니저 검사, 영속성 단위별 트랜잭션 매니저 생성자), JTA, `LQL-4057`~`LQL-4064` | 2026-12-09 구현, H2 세 태스크 테스트(2026-12-09, 792개 실패 0). 최종 검토 반영 뒤 H2 세 태스크 각 800개 실패 0(2026-12-10, query 724개, spring-data-jpa 76개). 실측: 핸들 안에서 Spring API로 시작한 트랜잭션이 진행 중일 때 바깥 핸들을 닫으면 `close()`는 성공하지만 안쪽 커밋이 `IllegalStateException`으로 실패하고 연결 하나가 남는다(H2, `SpringTransactionTest.closeWithOpenInnerSpringTransaction`). 다섯 DB와 `testJta`의 브랜치 전체 실행은 최종 검토 뒤(미실행) | 예(`KotlinTransactionTest`: `use`, 코루틴 스레드 전환, 취소와 시간 초과, 타입 인자 콜백, Spring 방법 1, 2. `ManualKotlinBeansTest`: Spring 모드 핸들) | D88 |
 | 분석 캐시(EntityManagerFactory별 공유) | 구현됨 | – | D47 |
 | Spring Data JPA 모듈(`LambdaQlExecutor<T>`, `Sort`, `Pageable`, DML 단축 메서드, 자동 구성) | 구현됨, 다섯 DB·Spring Boot 3.5.16·4.1.2 테스트. DML에는 호출자 트랜잭션 필요 | 예(`spring-data-jpa/src/test/kotlin`, 2026-11-23) | D34, D39, M12 |
 
@@ -336,4 +369,5 @@ export LQL_DB_PASSWORD="$(docker inspect lql-oracle --format '{{range .Config.En
 | 복합 키 엔티티의 `limit`·`executeOne()` | 미구현 |
 | U11, U12 검사 | 미구현(U15 `@Version` 대입 거부는 2026-11-23 구현, `LQL-3068`) |
 | 그 밖의 미구현·미검증 항목 | ROADMAP 4장 "매뉴얼에서 옮긴 미구현·미검증 항목"(D56) |
+| 간헐 실패 테스트 `ManualKotlinSelectTest.derivedInnerLimit` | 시드 데이터에 가격 150.0인 주문이 2건이라 바깥 쿼리 `orderBy { asc(r.price) }.first()`의 동순위를 DB가 정한다(파생 테이블 행에는 id가 없어 보조 정렬 없음). 2026-12-08 MariaDB 전체 실행에서 `test`·`testBoot3` 실패(기대 id 50, 실제 54), 같은 날 단독 실행 3회는 통과. 테스트와 파생 쿼리 코드는 `feature/fetch-tx`에서 바뀌지 않았다. 테스트 데이터 또는 기대값 수정 필요(미수정) |
 | Maven Central 배포 | 0.0.1, 0.0.2 배포. `main`의 버전 변경 시 자동 배포(D72, 저장소 Secrets 등록 대기) |

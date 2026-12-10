@@ -332,6 +332,21 @@ public enum LqlMessage {
     /** LQL-3071: A column of a derived table or CTE cannot be an entity; select its id or columns instead (J5): &#123;0&#125; */
     DERIVED_ENTITY_COLUMN("LQL-3071", 1),
 
+    /** LQL-3072: A fetch path must be a chain of to-one associations that ends at an association or a collection, such as o -&gt; o.getCustomer() or o -&gt; o.getCustomer().getOrders(); a column or an embedded value cannot be fetched: &#123;0&#125; */
+    FETCH_NOT_ASSOCIATION("LQL-3072", 1),
+
+    /** LQL-3073: The lambda of fetch must be a getter chain from an entity, such as o -&gt; o.getCustomer(); not the entity itself, a calculation or a condition: &#123;0&#125; */
+    FETCH_NOT_PATH("LQL-3073", 1),
+
+    /** LQL-3074: A fetch path cannot go past a collection; it must end at the collection, such as c -&gt; c.getOrders(): &#123;0&#125; */
+    FETCH_PAST_COLLECTION("LQL-3074", 1),
+
+    /** LQL-3075: No entity in the result is on the fetch path, so the fetch has no effect. Select an entity on the path, or remove the fetch. Path: &#123;0&#125;, from entity parameter &#123;1&#125; of the fetch lambda */
+    FETCH_NO_TARGET("LQL-3075", 2),
+
+    /** LQL-3076: A group result holds no entity, so a fetch has no effect on it. Remove the fetch from this query: &#123;0&#125; */
+    FETCH_ON_GROUPS("LQL-3076", 1),
+
     /** LQL-4001: limit and the one-row protection are not supported yet for an entity with a composite key: &#123;0&#125; */
     COMPOSITE_KEY_LIMIT("LQL-4001", 1),
 
@@ -496,6 +511,33 @@ public enum LqlMessage {
 
     /** LQL-4055: fetchSize must be 1 or more: &#123;0&#125; */
     FETCH_SIZE_INVALID("LQL-4055", 1),
+
+    /** LQL-4056: toStream() opens a database cursor that needs a transaction. Run it inside &#64;Transactional, or open one with QueryBuilder.begin(). */
+    STREAM_NEEDS_TRANSACTION("LQL-4056", 0),
+
+    /** LQL-4057: This transaction handle is already committed, rolled back or closed. Open a new one with QueryBuilder.begin(). */
+    TX_ENDED("LQL-4057", 0),
+
+    /** LQL-4058: A read-only transaction cannot run UPDATE, INSERT or DELETE. Open the transaction without readOnly(). */
+    TX_READ_ONLY_DML("LQL-4058", 0),
+
+    /** LQL-4059: QueryBuilder.begin() cannot start a local transaction on a JTA persistence unit. Use the QueryBuilder bean of lambdaQL's Spring Boot auto-configuration, or &#64;Transactional (a QueryBuilder bean you define yourself uses the local mode). */
+    TX_JTA_LOCAL("LQL-4059", 0),
+
+    /** LQL-4060: This transaction handle was opened on another thread, and its Spring transaction is bound to that thread. Use the handle only on the thread that opened it. */
+    TX_WRONG_THREAD("LQL-4060", 0),
+
+    /** LQL-4061: A transaction handle was closed while handles opened after it were still open, so the handles opened after it and this handle itself were rolled back. Close the last opened handle first (use try-with-resources). */
+    TX_CLOSE_ORDER("LQL-4061", 0),
+
+    /** LQL-4062: begin() cannot start a transaction because no single Spring transaction manager was found. Register one PlatformTransactionManager bean, or mark one with &#64;Primary. */
+    TX_NO_TRANSACTION_MANAGER("LQL-4062", 0),
+
+    /** LQL-4063: This transaction handle is not the current transaction on this thread (another transaction was started inside it). Finish the inner transaction first. */
+    TX_NOT_CURRENT("LQL-4063", 0),
+
+    /** LQL-4064: The transaction manager used by this builder does not manage its persistence unit. Pass the matching transaction manager to the builder. */
+    TX_UNMANAGED_UNIT("LQL-4064", 0),
 
     /** LQL-4999: Internal error in lambdaQL. Please report it: &#123;0&#125; */
     INTERNAL_ERROR("LQL-4999", 1),

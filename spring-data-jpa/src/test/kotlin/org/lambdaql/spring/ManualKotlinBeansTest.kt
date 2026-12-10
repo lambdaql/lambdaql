@@ -2,6 +2,7 @@ package org.lambdaql.spring
 
 import jakarta.persistence.EntityManagerFactory
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertInstanceOf
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
@@ -12,7 +13,9 @@ import org.lambdaql.query.SortPolicy
 import org.lambdaql.query.SortRules
 import org.lambdaql.spring.sample.Member
 import org.lambdaql.spring.sample.Team
+import org.springframework.beans.factory.ObjectProvider
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.beans.factory.annotation.Qualifier
 import org.springframework.boot.autoconfigure.AutoConfigurationPackage
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration
 import org.springframework.boot.test.context.SpringBootTest
@@ -37,9 +40,28 @@ open class KtLambdaQlConfig {
             .alias("level") { it.grade })
 
     @Bean
-    open fun queryBuilder(entityManagerFactory: EntityManagerFactory) =
-        // the same as the auto-configuration: a shared, transaction-bound EntityManager
-        QueryBuilder(SharedEntityManagerCreator.createSharedEntityManager(entityManagerFactory))
+    open fun queryBuilder(
+        entityManagerFactory: EntityManagerFactory,
+        transactionManagers: ObjectProvider<PlatformTransactionManager>,
+    ): QueryBuilder =
+        // the same as the auto-configuration: a shared, transaction-bound EntityManager, and begin() opens
+        // Spring transactions (a plain QueryBuilder here would open local transactions in begin())
+        SpringQueryBuilder(SharedEntityManagerCreator.createSharedEntityManager(entityManagerFactory), transactionManagers)
+}
+// @end
+
+// @start region="second-unit-query-builder"
+/** A QueryBuilder for a second persistence unit, with that unit's own transaction manager. */
+@Configuration
+open class KtSecondUnitConfig {
+
+    @Bean
+    open fun secondQueryBuilder(
+        @Qualifier("secondEntityManagerFactory") second: EntityManagerFactory,
+        @Qualifier("secondTransactionManager") secondTransactionManager: PlatformTransactionManager,
+    ): QueryBuilder =
+        // begin() uses the transaction manager of this persistence unit, not the @Primary one
+        SpringQueryBuilder(SharedEntityManagerCreator.createSharedEntityManager(second), secondTransactionManager)
 }
 // @end
 
@@ -66,6 +88,9 @@ class ManualKotlinBeansTest {
 
     @Autowired
     private lateinit var txManager: PlatformTransactionManager
+
+    @Autowired
+    private lateinit var entityManagerFactory: EntityManagerFactory
 
     private lateinit var all: List<Member>
 
@@ -98,12 +123,49 @@ class ManualKotlinBeansTest {
     fun ownQueryBuilder() {
         // the bean of KtLambdaQlConfig replaces the one of the auto-configuration (lambdaQlQueryBuilder)
         assertEquals(setOf("queryBuilder"), context.getBeansOfType(QueryBuilder::class.java).keys)
+        assertInstanceOf(SpringQueryBuilder::class.java, qb)
         // it joins the caller's transaction: the new member is not flushed yet
         val seen = TransactionTemplate(txManager).execute {
             repository.save(Member("New", true, 9, null))
             qb.from(Member::class.java).where { it.name == "New" }.count()
         }
         assertEquals(1L, seen)
+    }
+
+    @Test
+    fun springModeHandle() {
+        // @start region="tx-spring"
+        qb.begin().use { tx ->
+            tx.update(Member::class.java).set { it.grade = 9 }.where { it.name == "Kim" }.execute()
+            // a Spring Data repository joins the transaction of the handle
+            repository.save(Member("Yoon", true, 2, null))
+            tx.commit()
+        }
+        // @end
+        assertEquals(9, repository.findAll().single { it.name == "Kim" }.grade)
+        assertEquals(1, repository.findAll().count { it.name == "Yoon" })
+
+        // closed without commit(): the update and the repository's save are both rolled back
+        qb.begin().use { tx ->
+            tx.update(Member::class.java).set { it.grade = 1 }.where { it.name == "Kim" }.execute()
+            repository.save(Member("Moon", true, 2, null))
+        }
+        assertEquals(9, repository.findAll().single { it.name == "Kim" }.grade)
+        assertEquals(0, repository.findAll().count { it.name == "Moon" })
+    }
+
+    @Test
+    fun secondUnitQueryBuilder() {
+        // the bean method of KtSecondUnitConfig, called directly; this context has one persistence unit, so its
+        // factory and its JpaTransactionManager stand in for the second unit's
+        val second = KtSecondUnitConfig().secondQueryBuilder(entityManagerFactory, txManager)
+        second.begin().use { tx ->
+            tx.update(Member::class.java).set { it.grade = 9 }.where { it.name == "Kim" }.execute()
+            repository.save(Member("Moon", true, 2, null))
+            tx.commit()
+        }
+        assertEquals(9, repository.findAll().single { it.name == "Kim" }.grade)
+        assertEquals(1, repository.findAll().count { it.name == "Moon" })
     }
 
     /** The datasource chosen by application-test.yaml, the test entities, the Kotlin repositories and the beans. */

@@ -182,24 +182,33 @@ public class OrderedSelectQuery<T> {
      * @return the rows
      */
     public List<T> toList() {
-        List<T> rows = context.resultList(entityClass, toHql(), offset, limit, hints);
+        List<T> rows = context.resultListWithFetch(entityClass, toHql(), offset, limit, hints, fetchPlan);
         return backwards() ? reversed(rows) : rows;
     }
 
     /**
      * Runs the query and returns the rows as a stream that reads them from the database while it is used, instead of
      * loading every row first (ROADMAP D85). Close the stream after use (try-with-resources): it holds a database
-     * cursor. With a shared entity manager (Spring), use it inside a transaction. The entities read stay in the
-     * persistence context until it is cleared.
+     * cursor. With a shared entity manager (Spring), use it inside a transaction (or with open-in-view): without
+     * one it fails with {@code LQL-4056} when you call this method (not for {@code limit(0)}, {@code before} or a
+     * collection {@code fetch}, which open no cursor). The entities read stay in the persistence context until it is
+     * cleared.
      * With {@code before} the rows are read first, because they come from the database backwards.
+     * With a collection {@code fetch} the rows are read first too, as {@link #toList()} does: the queries run when you
+     * call this method, no cursor is opened, and no transaction is needed (ROADMAP D87).
      *
      * <p>Example (from the test <a href="https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/StreamQueryTest.java">StreamQueryTest</a>):
      * {@snippet class="org.lambdaql.query.StreamQueryTest" region="to-stream"}
      *
      * @return the rows in order; close it after use
+     * @throws jakarta.persistence.TransactionRequiredException if a Spring shared entity manager has no transaction or
+     *                                                          open-in-view entity manager (not with {@code limit(0)},
+     *                                                          {@code before} or a collection {@code fetch}, which open
+     *                                                          no cursor)
      */
     public java.util.stream.Stream<T> toStream() {
-        if (backwards()) return toList().stream();
+        // before and a collection fetch read the rows first (D85, D87 6.7): owner queries cannot run while a cursor is open
+        if (backwards() || !fetchPlan.collections().isEmpty()) return toList().stream();
         return context.resultStream(entityClass, toHql(), offset, limit, hints);
     }
 
@@ -230,11 +239,11 @@ public class OrderedSelectQuery<T> {
             if (limit != null || offset > 0) return toList().stream().findFirst();
             RenderedQuery q = renderer().withKeyset(new HqlRenderer.Keyset(true, keyset.row(), keyset.keys(), true))
                     .select(entityClass, wheres, sorts, true);
-            return context.resultList(entityClass, q, 0, 1, hints).stream().findFirst();
+            return context.resultListWithFetch(entityClass, q, 0, 1, hints, fetchPlan).stream().findFirst();
         }
         RenderedQuery q = renderer().withKeyset(keyset)
                 .select(entityClass, wheres, sorts, true);
-        return context.resultList(entityClass, q, offset, 1, hints).stream().findFirst();
+        return context.resultListWithFetch(entityClass, q, offset, 1, hints, fetchPlan).stream().findFirst();
     }
 
     private boolean isPaged() {
@@ -272,7 +281,7 @@ public class OrderedSelectQuery<T> {
         var projection = context.analyzeSelect(ref, List.of(entityClass));
         org.lambdaql.engine.sem.SelectReader.checkGrouping(projection.columns(), List.of(), List.of(), ref.describe());
         return new ValueQuery<R>(entityClass, context, wheres, projection, ref.capturedArgs(), ref.classLoader(), null, List.of(),
-                sorts, limit, offset).withJoins(joins).withKeyset(keyset).withHints(hints);
+                sorts, limit, offset).withJoins(joins).withKeyset(keyset).withHints(hints).withFetch(fetchPlan);
     }
 
     // ------------------------------------------------------------------ explicit joins (ROADMAP D44)
@@ -303,8 +312,19 @@ public class OrderedSelectQuery<T> {
         return distinct;
     }
 
+    /** The entity class of each entity parameter: the main entity, then the joined ones (for fetch messages). */
+    private List<Class<?>> roots() {
+        List<Class<?>> roots = new java.util.ArrayList<>();
+        roots.add(entityClass);
+        for (HqlRenderer.JoinBound j : joins) roots.add(j.entity());
+        return roots;
+    }
+
     private HqlRenderer renderer() {
-        return new HqlRenderer(context.model(), entityClass.getClassLoader()).withJoins(joins).withDistinct(distinct);
+        // used only by the entity select, whose rows are main entities only (D87 5.3)
+        fetchPlan.requireMainEntity(roots());
+        return new HqlRenderer(context.model(), entityClass.getClassLoader()).withJoins(joins).withDistinct(distinct)
+                .withFetch(fetchPlan.toOne());
     }
 
     // ------------------------------------------------------------------ query hints (ROADMAP D86)
@@ -320,6 +340,73 @@ public class OrderedSelectQuery<T> {
     /** The hints of this query. Not public API. */
     QueryHints hints() {
         return hints;
+    }
+
+    // ------------------------------------------------------------------ association fetch (ROADMAP D87)
+
+    private FetchPlan fetchPlan = new FetchPlan();
+
+    /** Shares the fetch paths of the step before. Not public API. */
+    OrderedSelectQuery<T> withFetch(FetchPlan fetchPlan) {
+        this.fetchPlan = fetchPlan;
+        return this;
+    }
+
+    /** The fetch paths of this query. Not public API. */
+    FetchPlan fetchPlan() {
+        return fetchPlan;
+    }
+
+    /**
+     * Reads an association together with the entities (ROADMAP D87), so using it later sends no more SQL (no N+1
+     * selects). The path is a getter chain from the entity: every part before the last is a to-one association
+     * ({@code @ManyToOne}, {@code @OneToOne}), and the last part is a to-one association or a collection.
+     * <ul>
+     *   <li>A to-one association is read by the same query ({@code left join fetch}).</li>
+     *   <li>A collection ({@code @OneToMany}, {@code @ElementCollection}, also a value {@code Map}; {@code @ManyToMany},
+     *       sets and maps of entities are not tested) is read by its own query after the rows: {@code select x
+     *       from Owner x left join fetch x.collection where x in :owners}, for at most 500 owners at a time. So the
+     *       rows are not repeated for each element, an owner on many rows is read once, and {@code limit}, {@code
+     *       offset}, {@code first()} and keyset paging still count rows of this entity.</li>
+     * </ul>
+     * Both queries use one EntityManager, so the collections are filled on the entities you get. It is the
+     * EntityManager of the builder when it keeps the rows: a plain EntityManager, or a Spring shared EntityManager in a
+     * transaction or with open-in-view (the entities stay managed). Otherwise ({@code new QueryBuilder(emf)}, or a Spring
+     * shared EntityManager with no transaction) a new EntityManager is opened and closed after, and the entities come
+     * back detached with their collections loaded. If the EntityManager of the builder does not keep the rows
+     * ({@code contains} is false, for example a container's transaction-scoped EntityManager outside a transaction),
+     * the main query runs again on a new EntityManager. A collection is read when its query runs, so a change that
+     * another transaction makes between the two queries can be seen.
+     * Call it again for more paths; a path given twice is read once, and {@code o.getCustomer().getOrders()} also reads
+     * {@code o.getCustomer()}. The paths apply to the whole query, also when they are given before {@code orderBy}
+     * or {@code select}. With {@code select}, the paths are read for the entities in the selected values, such as
+     * {@code o.getCustomer()} in {@code select(o -> new OrderView(o.getId(), o.getCustomer()))}: a path must start at a
+     * selected entity or go through one, so a select of values only fails with {@code LQL-3075} when the query runs
+     * (see {@link ValueQuery}).
+     * {@code fetch} changes the query object it is called on, which the earlier steps share (like hints). So if you
+     * use the same base query later for a select of values only or for {@code groupBy}, it fails with
+     * {@code LQL-3075} or {@code LQL-3076}.
+     *
+     * <p>Example (from the test <a href="https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/FetchQueryTest.java">FetchQueryTest</a>):
+     * {@snippet class="org.lambdaql.query.FetchQueryTest" region="fetch-path"}
+     *
+     * <p>Example of a collection (from the same test):
+     * {@snippet class="org.lambdaql.query.FetchQueryTest" region="fetch-collection"}
+     *
+     * <p>Example with {@code select} (from the same test):
+     * {@snippet class="org.lambdaql.query.FetchQueryTest" region="fetch-projection"}
+     *
+     * @param path the path lambda, for example {@code o -> o.getCustomer()} or {@code o -> o.getCustomer().getOrders()};
+     *             a getter reference such as {@code Order::getCustomer} also works
+     * @return this query
+     * @throws org.lambdaql.TranslationException if the path does not end at an association ({@code LQL-3072}), is not a
+     *                                           getter chain ({@code LQL-3073}), or goes past a collection
+     *                                           ({@code LQL-3074})
+     */
+    public OrderedSelectQuery<T> fetch(SelectQuery.Select<T, ?> path) {
+        var ref = QueryContext.read(path);
+        fetchPlan.add(context.analyzeFetch(ref, List.of(entityClass)));
+        return this;
     }
 
     /**
