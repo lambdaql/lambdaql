@@ -151,3 +151,7 @@ Kotlin 09장의 "네 가지 결정"은 표에 D54가 더해져 네 언어 모두
 - README 첫 앵커 `lambdaql-user-manual-english`: 링크가 쓸 수 있어 이름을 바꾸지 않음
 - 영어 번역본: 영어 제목은 `Insert ... select`, `Group by`, `Having`처럼 문장형 대문자이고 Java와 Kotlin이 이미 같아 제목을 바꾸지 않음
 - 3.5, 6.6, `BigDecimal` 제목의 앵커: 번역본은 제목 자체가 같은 id를 만들어 명시 앵커를 넣지 않음(한국어 원본에만 명시 앵커 추가). 일본어와 중국어 Kotlin 06의 6.5는 제목을 Java에 맞추면서 id가 달라져 명시 앵커를 추가함
+
+## D87 보완: fetch graph와 컬렉션 쿼리(2026-12-10, 번역 대기)
+
+1. Java·Kotlin 04장 4.13 컬렉션 쿼리 힌트 목록: 새 글머리 "본 쿼리에 `jakarta.persistence.fetchgraph`가 있으면 컬렉션 쿼리에는 부모 엔티티의 빈 fetch graph를 줌"과 실측 문장

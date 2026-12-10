@@ -1235,6 +1235,8 @@ List<Order> orders = qb.from(Order.class)
 - `readOnly()`, `fetchSize(n)`, `hint(...)`는 컬렉션 쿼리에도 적용합니다. 읽기 전용 쿼리의 컬렉션 원소도 읽기 전용입니다.
 - entity graph(`jakarta.persistence.fetchgraph`, `loadgraph`), 쿼리 캐시(`org.hibernate.cacheable` 등), 잠금(`org.hibernate.lockMode` 등) 힌트는 컬렉션 쿼리에 넘기지 않습니다.
   entity graph는 본 쿼리의 엔티티를 위한 것이고, 캐시에서 답한 쿼리는 컬렉션을 채우지 않을 수 있으며, 잠금은 본 쿼리가 이미 걸었기 때문입니다. 이 이유는 구현의 판단 기준이며 측정하지 않았습니다.
+- 본 쿼리에 `jakarta.persistence.fetchgraph`가 있으면 컬렉션 쿼리에는 부모 엔티티의 빈 fetch graph를 줍니다.
+  컬렉션 쿼리는 부모를 다시 읽으므로, 그래프가 없으면 부모의 다른 EAGER 연관이 다시 적재됩니다(실측: EAGER `@ManyToOne`이 있는 부모 3건에서 select 3개 추가).
 - flush 모드는 바꾸지 않습니다. 기본값 `AUTO`에서는 flush하지 않은 새 원소가 컬렉션 쿼리 전에 기록되어 컬렉션에 포함됩니다.
 
 **동시 변경.** 본 쿼리와 컬렉션 쿼리 사이에 다른 트랜잭션이 컬렉션을 바꾸면, 컬렉션은 컬렉션 쿼리 시점의 내용입니다. 결과 행(페이지)은 본 쿼리 시점의 내용입니다.

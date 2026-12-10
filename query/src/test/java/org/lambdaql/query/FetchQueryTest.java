@@ -655,6 +655,52 @@ class FetchQueryTest {
         assertEquals(Integer.valueOf(3), shelves.get(2).getStock().get("i3"));
     }
 
+    @Test
+    void fetchGraphKeepsEagerUnloadedInCollectionQueries() {
+        // an empty fetchgraph makes the EAGER customer lazy; the owner query of the fetched tags must not load it again
+        seed(false);
+        EntityManager em = emf.createEntityManager();
+        try {
+            em.getTransaction().begin();
+            for (long i = 1; i <= 3; i++) {
+                Crate crate = new Crate(i, "k" + i, em.find(Customer.class, (int) i));
+                for (int k = 1; k <= i; k++) crate.getTags().add("t" + k);
+                em.persist(crate);
+            }
+            em.getTransaction().commit();
+        } finally {
+            if (em.getTransaction().isActive()) em.getTransaction().rollback();
+            em.close();
+        }
+        EntityManager run = emf.createEntityManager();
+        try {
+            QueryBuilder local = new QueryBuilder(run);
+            SqlCapture.start();
+            List<Crate> crates = local.from(Crate.class)
+                    .hint("jakarta.persistence.fetchgraph", run.createEntityGraph(Crate.class))
+                    .fetch(k -> k.getTags())
+                    .orderBy(k -> asc(k.getId())).toList();
+            List<String> sql = SqlCapture.stop();
+            assertEquals(2, sql.size(), "the main query and the tags query, no customer query: " + sql);
+            for (Crate k : crates) {
+                assertTrue(Hibernate.isInitialized(k.getTags()));
+                assertFalse(emf.getPersistenceUnitUtil().isLoaded(k, "customer"), "customer stays unloaded");
+            }
+            assertEquals(List.of(1, 2, 3), crates.stream().map(k -> k.getTags().size()).toList());
+        } finally {
+            run.close();
+            EntityManager clean = emf.createEntityManager();
+            try {
+                clean.getTransaction().begin();
+                clean.createQuery("select k from Crate k", Crate.class).getResultList().forEach(clean::remove);
+                clean.getTransaction().commit();
+            } finally {
+                if (clean.getTransaction().isActive()) clean.getTransaction().rollback();
+                clean.close();
+            }
+        }
+    }
+
     // ------------------------------------------------------------------ explicit join queries (D87 5.1, 5.3)
 
     @Test
