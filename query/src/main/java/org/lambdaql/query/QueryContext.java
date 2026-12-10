@@ -441,7 +441,7 @@ public final class QueryContext {
     @SuppressWarnings("unchecked")
     private static List<Object> values(EntityManager em, RenderedQuery query, int offset, Integer limit, QueryHints hints) {
         var q = em.createQuery(query.hql());
-        if (hints != null) hints.apply(q);
+        if (hints != null) hints.apply(em, q);
         query.parameters().forEach((k, v) -> bindParameter(q, k, v));
         if (offset > 0) q.setFirstResult(offset);
         if (limit != null) q.setMaxResults(limit);
@@ -602,7 +602,7 @@ public final class QueryContext {
 
     private static <T> List<T> select(EntityManager em, Class<T> type, RenderedQuery query, int offset, Integer limit, QueryHints hints) {
         TypedQuery<T> q = em.createQuery(query.hql(), type);
-        if (hints != null) hints.apply(q);
+        if (hints != null) hints.apply(em, q);
         query.parameters().forEach((k, v) -> bindParameter(q, k, v));
         if (offset > 0) q.setFirstResult(offset);
         if (limit != null) q.setMaxResults(limit);
@@ -735,7 +735,7 @@ public final class QueryContext {
         EntityManager em = own ? emf.createEntityManager() : sharedEntityManager;
         try {
             jakarta.persistence.Query q = type == null ? em.createQuery(query.hql()) : em.createQuery(query.hql(), type);
-            if (hints != null) hints.apply(q);
+            if (hints != null) hints.apply(em, q);
             query.parameters().forEach((k, v) -> bindParameter(q, k, v));
             if (offset > 0) q.setFirstResult(offset);
             if (limit != null) q.setMaxResults(limit);

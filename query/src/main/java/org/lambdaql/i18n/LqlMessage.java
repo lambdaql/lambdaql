@@ -539,6 +539,9 @@ public enum LqlMessage {
     /** LQL-4064: The transaction manager used by this builder does not manage its persistence unit. Pass the matching transaction manager to the builder. */
     TX_UNMANAGED_UNIT("LQL-4064", 0),
 
+    /** LQL-4065: lazyOthers() cannot be used with the entity graph hint &#123;0&#125;. Use lazyOthers() with fetch(...), or give the graph hint without lazyOthers(). */
+    LAZY_OTHERS_WITH_GRAPH("LQL-4065", 1),
+
     /** LQL-4999: Internal error in lambdaQL. Please report it: &#123;0&#125; */
     INTERNAL_ERROR("LQL-4999", 1),
 

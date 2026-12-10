@@ -43,7 +43,8 @@ import java.util.Set;
  * <ul>
  *   <li>Entity graphs ({@code jakarta.persistence.fetchgraph}, {@code loadgraph}): a graph is made for the entity of
  *       the main query and does not fit a query of the owner entity, and the owner query already names what it reads.
- *       When the main query has a fetch graph, the owner query gets an empty fetch graph of the owner entity instead:
+ *       When the main query has a fetch graph or {@code lazyOthers()} (ROADMAP D89), the owner query gets an empty
+ *       fetch graph of the owner entity instead:
  *       the owner query reads the owners again, and without a graph their other EAGER associations would be loaded
  *       after all (measured: 3 extra selects for 3 owners with an EAGER {@code @ManyToOne}).</li>
  *   <li>The query cache ({@code org.hibernate.cacheable}, {@code org.hibernate.cacheRegion},
@@ -89,23 +90,6 @@ final class FetchLoader {
      */
     static boolean passOn(String name) {
         return !MAIN_QUERY_ONLY.contains(name) && !name.startsWith(ALIAS_LOCK);
-    }
-
-    /** The JPA hint name of a fetch graph. */
-    private static final String FETCH_GRAPH = "jakarta.persistence.fetchgraph";
-
-    /**
-     * Checks if the main query has a fetch graph hint.
-     *
-     * <p>Example: a query with {@code hint("jakarta.persistence.fetchgraph", graph)} gives true; with a
-     * {@code loadgraph} it gives false, because a load graph keeps the EAGER associations as mapped.
-     *
-     * @param hints the hints of the main query
-     * @return true if a {@code jakarta.persistence.fetchgraph} or {@code javax.persistence.fetchgraph} hint is set
-     */
-    private static boolean hasFetchGraph(QueryHints hints) {
-        Map<String, Object> map = hints.asMap();
-        return map.get(FETCH_GRAPH) != null || map.get("javax.persistence.fetchgraph") != null;
     }
 
     private FetchLoader() {
@@ -209,13 +193,13 @@ final class FetchLoader {
                               EntityModel model, QueryHints hints) {
         String hql = "select x from " + model.entityName(ownerType) + " x left join fetch x." + collection
                 + " where x in :owners";
-        boolean fetchGraph = hints != null && hasFetchGraph(hints);
+        boolean fetchGraph = hints != null && hints.lazyAssociations();
         int size = chunk;
         for (int from = 0; from < owners.size(); from += size) {
             Query q = em.createQuery(hql);
             if (hints != null) hints.apply(q, FetchLoader::passOn);
             // the owner query reads the owners again; an empty graph keeps their other EAGER associations unloaded
-            if (fetchGraph) q.setHint(FETCH_GRAPH, em.createEntityGraph(ownerType));
+            if (fetchGraph) q.setHint(QueryHints.FETCH_GRAPH, em.createEntityGraph(ownerType));
             q.setParameter("owners", owners.subList(from, Math.min(owners.size(), from + size)));
             q.getResultList();
         }

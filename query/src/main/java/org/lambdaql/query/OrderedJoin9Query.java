@@ -145,4 +145,29 @@ public class OrderedJoin9Query<T, U, V, W, X, Y, Z, A, B> extends OrderedSelectQ
         super.hint(name, value);
         return this;
     }
+
+    /**
+     * Reads only the associations named by {@code fetch}; every other association mapped EAGER stays lazy for this
+     * query (ROADMAP D89). Use it to make one read light when the entities have many EAGER associations. When the query
+     * runs, it gets the JPA hint {@code jakarta.persistence.fetchgraph} with a graph of the main entity that names no
+     * attribute, so Hibernate makes the other associations proxies or uninitialized collections. Associations named by
+     * {@code fetch} are still read: a to-one one by the same query, a collection by its own query, which keeps the
+     * other associations of its owners lazy too. An inverse one-to-one ({@code @OneToOne(mappedBy)}) cannot be lazy
+     * without bytecode enhancement, so it is named in the graph and read with a join instead of one select per row.
+     * The columns of the entities are still all read. Using a lazy association after the transaction or the entity
+     * manager is closed fails with Hibernate's {@code LazyInitializationException}. Like hints, it applies to the
+     * whole query, also when it is given before {@code join}, {@code orderBy} or {@code select}.
+     *
+     * <p>Example (from the test <a href="https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/LazyOthersTest.java">LazyOthersTest</a>):
+     * {@snippet class="org.lambdaql.query.LazyOthersTest" region="lazy-others-fetch"}
+     *
+     * @return this query
+     * @throws IllegalStateException when the query runs, if an entity graph hint ({@code jakarta.persistence.fetchgraph}
+     *                               or {@code loadgraph}) is given too ({@code LQL-4065})
+     */
+    @Override
+    public OrderedJoin9Query<T, U, V, W, X, Y, Z, A, B> lazyOthers() {
+        super.lazyOthers();
+        return this;
+    }
 }
