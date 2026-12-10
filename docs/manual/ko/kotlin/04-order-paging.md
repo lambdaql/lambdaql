@@ -972,6 +972,72 @@ val orders = qb.from(Order::class.java)
 
 예제 코드: [`KotlinFetchQueryTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinFetchQueryTest.kt)(`fetch-to-one`, `fetch-where-join`, `fetch-collection`, `fetch-projection`, `fetch-pair`, `fetch-join`).
 
+<a id="lazy-others"></a>
+## 4.14 나머지 EAGER 지연(`lazyOthers()`)
+
+`lazyOthers()`는 `fetch`로 지정한 연관만 읽고, 엔티티에 EAGER로 매핑된 나머지 연관은 이 쿼리에서 지연 로딩으로 둡니다.
+EAGER 연관이 많은 엔티티 모델에서 매핑을 바꾸지 않고 특정 조회만 가볍게 할 때 사용합니다.
+
+예제의 `Crate`는 고객(`@ManyToOne`, fetch 타입을 적지 않아 EAGER)과 태그 목록(`@ElementCollection`)을 가집니다.
+
+<!-- region: KotlinLazyOthersTest.kt#lazy-others -->
+```kotlin
+// the crates only: the customer, mapped EAGER, stays lazy for this query
+val crates = qb.from(Crate::class.java)
+    .lazyOthers()
+    .orderBy { asc(it.id) }
+    .toList()
+```
+
+<!-- region: KotlinLazyOthersTest.kt#lazy-others-fetch -->
+```kotlin
+// the customer is named by fetch, so it is read with a join; other EAGER associations stay lazy
+val crates = qb.from(Crate::class.java)
+    .fetch { it.customer }
+    .lazyOthers()
+    .toList()
+```
+
+### 읽는 연관과 SQL 수
+
+`Crate` 3건 기준입니다(H2, Hibernate 7.4와 6.6 실측).
+
+| 쿼리 | 읽는 연관 | SQL 수 |
+|---|---|---|
+| `from(Crate.class).toList()` | 고객(EAGER) | 고객마다 select가 더해짐 |
+| `.lazyOthers()` | 없음 | 1 |
+| `.fetch(고객).lazyOthers()` | 고객(조인) | 1 |
+| `.fetch(태그).lazyOthers()` | 태그 | 2(본 쿼리와 컬렉션 쿼리) |
+
+- 쿼리를 실행할 때 본 쿼리에 JPA 힌트 `jakarta.persistence.fetchgraph`를 줍니다. 그래프는 결과 엔티티의 빈 그래프이며, HQL은 바뀌지 않습니다.
+- `fetch`로 지정한 to-one 연관은 본 쿼리의 조인으로, 컬렉션은 컬렉션 쿼리로 읽습니다. 컬렉션 쿼리도 부모의 다른 EAGER 연관을 지연으로 둡니다([4.13](#fetch-entity-manager) 참고).
+- 엔티티를 담은 `select` 결과와 조인 쿼리의 결과 엔티티에도 적용됩니다. 값만 고른 `select`에는 효과가 없습니다.
+- `toStream()`에도 적용됩니다.
+- `where`, `orderBy`, `join`, `select` 앞뒤 어디에서 호출해도 쿼리 전체에 적용됩니다. 힌트처럼 앞 단계와 같은 쿼리 객체를 바꿉니다.
+
+### 역방향 일대일
+
+역방향 `@OneToOne(mappedBy)`는 바이트코드 향상(bytecode enhancement) 없이 지연 로딩으로 바꿀 수 없습니다.
+그대로 두면 행마다 select가 실행되므로(N+1), `lazyOthers()`는 이 연관을 그래프에 넣어 조인 하나로 읽습니다(실측: 3건에서 SQL 4개가 1개로 감소).
+`@OneToOne(mappedBy)` 어노테이션으로 판별하므로 `orm.xml`로만 매핑한 역방향 일대일은 조인되지 않습니다.
+
+### 주의 사항
+
+- 지연된 연관을 트랜잭션이나 `EntityManager`가 닫힌 뒤에 읽으면 Hibernate의 `LazyInitializationException`이 발생합니다. EAGER 매핑은 이 예외를 피하려고 쓰는 경우가 많으므로, 연관을 쓰지 않는 조회나 트랜잭션 안에서 읽는 조회에 사용합니다.
+- 컬럼은 줄지 않습니다. 바이트코드 향상이 없으면 엔티티의 모든 컬럼을 읽습니다(실측). 컬럼을 줄이려면 `select(...)`로 필요한 값만 고릅니다.
+- 이미 영속성 컨텍스트에 있는 엔티티는 적재된 상태 그대로입니다.
+- 명세상 JPA 제공자는 그래프보다 더 많이 읽을 수 있습니다. 위 동작은 Hibernate 7.4와 6.6에서 측정한 결과입니다.
+
+### 오류
+
+| 경우 | 코드 | 시점 |
+|---|---|---|
+| `lazyOthers()`와 entity graph 힌트(`jakarta.persistence.fetchgraph`, `loadgraph`, `javax` 이름 포함)를 함께 사용 | `LQL-4065`(`IllegalStateException`) | 실행. SQL을 보내기 전 |
+
+두 방법은 어느 쪽 그래프를 따를지 모호하므로 함께 쓸 수 없습니다. 남길 연관은 `fetch`로 지정합니다.
+
+예제 코드: [`KotlinLazyOthersTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinLazyOthersTest.kt)(`lazy-others`, `lazy-others-fetch`).
+
 ---
 
 [Kotlin 트랙](README.md) | 이전: [3. 조건(`where`)](03-where.md) | 다음: [5. 서브쿼리](05-subquery.md) | [이 페이지의 Java 버전](../java/04-order-paging.md)

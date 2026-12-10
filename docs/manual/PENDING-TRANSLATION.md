@@ -155,3 +155,8 @@ Kotlin 09장의 "네 가지 결정"은 표에 D54가 더해져 네 언어 모두
 ## D87 보완: fetch graph와 컬렉션 쿼리(2026-12-10, 번역 대기)
 
 1. Java·Kotlin 04장 4.13 컬렉션 쿼리 힌트 목록: 새 글머리 "본 쿼리에 `jakarta.persistence.fetchgraph`가 있으면 컬렉션 쿼리에는 부모 엔티티의 빈 fetch graph를 줌"과 실측 문장
+
+## D89 `lazyOthers()`(2026-12-10, 번역 대기)
+
+1. Java·Kotlin 04장 새 절 4.14 "나머지 EAGER 지연(`lazyOthers()`)"(예제 `lazy-others`, `lazy-others-fetch`, 표, 역방향 일대일, 주의 사항, 오류)
+2. 11장: `LQL-4xxx` 범위(`LQL-4065`까지), `LQL-4065` 행, 예외 표의 `IllegalStateException` 행
