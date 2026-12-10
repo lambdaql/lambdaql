@@ -972,7 +972,7 @@ val orders = qb.from(Order::class.java)
 
 예제 코드: [`KotlinFetchQueryTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinFetchQueryTest.kt)(`fetch-to-one`, `fetch-where-join`, `fetch-collection`, `fetch-projection`, `fetch-pair`, `fetch-join`).
 
-<a id="lazy-others"></a>
+<a id="414-lazy-others"></a>
 ## 4.14 나머지 EAGER 지연(`lazyOthers()`)
 
 `lazyOthers()`는 `fetch`로 지정한 연관만 읽고, 엔티티에 EAGER로 매핑된 나머지 연관은 이 쿼리에서 지연 로딩으로 둡니다.
@@ -1004,22 +1004,22 @@ val crates = qb.from(Crate::class.java)
 
 | 쿼리 | 읽는 연관 | SQL 수 |
 |---|---|---|
-| `from(Crate.class).toList()` | 고객(EAGER) | 고객마다 select가 더해짐 |
+| `from(Crate::class.java).toList()` | 고객(EAGER) | 고객마다 select가 더해짐 |
 | `.lazyOthers()` | 없음 | 1 |
 | `.fetch(고객).lazyOthers()` | 고객(조인) | 1 |
 | `.fetch(태그).lazyOthers()` | 태그 | 2(본 쿼리와 컬렉션 쿼리) |
 
-- 쿼리를 실행할 때 본 쿼리에 JPA 힌트 `jakarta.persistence.fetchgraph`를 줍니다. 그래프는 결과 엔티티의 빈 그래프이며, HQL은 바뀌지 않습니다.
+- 쿼리를 실행할 때 본 쿼리에 JPA 힌트 `jakarta.persistence.fetchgraph`를 줍니다. 그래프는 `from`에 준 엔티티의 그래프로, 속성은 역방향 일대일만 담습니다. 그래프는 선택된 엔티티 모두에 적용되며(실측), HQL은 바뀌지 않습니다.
 - `fetch`로 지정한 to-one 연관은 본 쿼리의 조인으로, 컬렉션은 컬렉션 쿼리로 읽습니다. 컬렉션 쿼리도 부모의 다른 EAGER 연관을 지연으로 둡니다([4.13](#fetch-entity-manager) 참고).
 - 엔티티를 담은 `select` 결과와 조인 쿼리의 결과 엔티티에도 적용됩니다. 값만 고른 `select`에는 효과가 없습니다.
 - `toStream()`에도 적용됩니다.
-- `where`, `orderBy`, `join`, `select` 앞뒤 어디에서 호출해도 쿼리 전체에 적용됩니다. 힌트처럼 앞 단계와 같은 쿼리 객체를 바꿉니다.
+- `where`, `orderBy`, `join` 앞뒤와 `select` 앞 어디에서 호출해도 쿼리 전체에 적용됩니다(`select`나 `groupBy` 뒤의 쿼리에는 없음). 힌트처럼 앞 단계와 같은 쿼리 객체를 바꿉니다.
 
 ### 역방향 일대일
 
 역방향 `@OneToOne(mappedBy)`는 바이트코드 향상(bytecode enhancement) 없이 지연 로딩으로 바꿀 수 없습니다.
 그대로 두면 행마다 select가 실행되므로(N+1), `lazyOthers()`는 이 연관을 그래프에 넣어 조인 하나로 읽습니다(실측: 3건에서 SQL 4개가 1개로 감소).
-`@OneToOne(mappedBy)` 어노테이션으로 판별하므로 `orm.xml`로만 매핑한 역방향 일대일은 조인되지 않습니다.
+`@OneToOne(mappedBy)` 어노테이션으로 판별하므로 `orm.xml`로만 매핑한 역방향 일대일, 하위 클래스나 임베디드 안의 역방향 일대일, `fetch`로 읽은 엔티티의 역방향 일대일은 조인되지 않아 행마다 select가 실행됩니다. 바이트코드 향상을 쓰는 빌드에서는 실제로 지연 가능한 역방향 일대일도 조인됩니다.
 
 ### 주의 사항
 

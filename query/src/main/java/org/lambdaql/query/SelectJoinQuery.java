@@ -474,7 +474,7 @@ public class SelectJoinQuery<T, U> {
      * query (ROADMAP D89). Use it to make one read light when the entities have many EAGER associations. When the query
      * runs, it gets the JPA hint {@code jakarta.persistence.fetchgraph} with a graph of the main entity that names no
      * attribute, so Hibernate makes the other associations proxies or uninitialized collections. Associations named by
-     * {@code fetch} are still read: a to-one one by the same query, a collection by its own query, which keeps the
+     * {@code fetch} are still read: a to-one association by the same query, a collection by its own query, which keeps the
      * other associations of its owners lazy too. An inverse one-to-one ({@code @OneToOne(mappedBy)}) cannot be lazy
      * without bytecode enhancement, so it is named in the graph and read with a join instead of one select per row.
      * The columns of the entities are still all read. Using a lazy association after the transaction or the entity
