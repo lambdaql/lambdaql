@@ -35,7 +35,7 @@ jobs:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Version
         id: version
@@ -52,7 +52,7 @@ jobs:
           fi
 
       # JDK 21 compiles and runs the default tests; JDK 25 runs Gradle, compiles src/main/java24 and runs testClassFile
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         if: steps.version.outputs.published == 'false'
         with:
           distribution: temurin
@@ -60,7 +60,7 @@ jobs:
             21
             25
 
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v5
         if: steps.version.outputs.published == 'false'
 
       - name: Test
