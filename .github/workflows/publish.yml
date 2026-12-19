@@ -60,8 +60,12 @@ jobs:
             21
             25
 
-      - uses: gradle/actions/setup-gradle@v5
+      # v6: 'basic' is the open-source cache (GitHub Actions cache of Gradle User Home); the default 'enhanced'
+      # loads the commercial gradle-actions-caching component under separate terms of use
+      - uses: gradle/actions/setup-gradle@v6
         if: steps.version.outputs.published == 'false'
+        with:
+          cache-provider: basic
 
       - name: Test
         if: steps.version.outputs.published == 'false' && !inputs.skipTests
