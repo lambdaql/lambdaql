@@ -1,9 +1,11 @@
 package org.lambdaql.spring
 
 import jakarta.persistence.EntityManagerFactory
+import jakarta.persistence.TransactionRequiredException
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertInstanceOf
 import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.lambdaql.SortNotAllowedException
@@ -22,11 +24,18 @@ import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import org.springframework.context.annotation.Import
+import org.springframework.context.annotation.Primary
 import org.springframework.data.domain.Sort
+import org.springframework.orm.jpa.JpaTransactionManager
 import org.springframework.orm.jpa.SharedEntityManagerCreator
+import org.springframework.stereotype.Service
 import org.springframework.test.context.ActiveProfiles
+import org.springframework.test.context.NestedTestConfiguration
 import org.springframework.transaction.PlatformTransactionManager
+import org.springframework.transaction.TransactionDefinition
+import org.springframework.transaction.annotation.Transactional
 import org.springframework.transaction.support.TransactionTemplate
+import java.util.concurrent.atomic.AtomicInteger
 
 // @start region="beans"
 /** Beans of your own: a sort policy, and a QueryBuilder (for example with two EntityManagerFactory beans). */
@@ -64,6 +73,58 @@ open class KtSecondUnitConfig {
         SpringQueryBuilder(SharedEntityManagerCreator.createSharedEntityManager(second), secondTransactionManager)
 }
 // @end
+
+// @start region="composed-transactional"
+/** `@Transactional` with the transaction manager of the second unit, written once. */
+@Target(AnnotationTarget.CLASS, AnnotationTarget.FUNCTION)
+@Retention(AnnotationRetention.RUNTIME)
+@Transactional(transactionManager = "secondTransactionManager")
+annotation class SecondTx
+
+@Service
+open class KtSecondUnitService(@Qualifier("secondQueryBuilder") private val qb: QueryBuilder) {
+
+    @SecondTx
+    open fun gradeInactive(grade: Int): Int =
+        // runs in a transaction of secondTransactionManager, like @Transactional(transactionManager = "...")
+        qb.update(Member::class.java).set { it.grade = grade }.where { !it.isActive }.execute()
+}
+// @end
+
+/** A JPA transaction manager that counts the transactions it began. */
+class KtCountingTransactionManager(emf: EntityManagerFactory) : JpaTransactionManager(emf) {
+
+    val begun = AtomicInteger()
+
+    override fun doBegin(transaction: Any, definition: TransactionDefinition) {
+        begun.incrementAndGet()
+        super.doBegin(transaction, definition)
+    }
+}
+
+/**
+ * Two JPA transaction managers and the beans of the composed-annotation example. The context has one persistence
+ * unit, so its factory stands in for the second unit's.
+ */
+@Configuration(proxyBeanMethods = false)
+class KtComposedTxConfig {
+
+    @Bean
+    @Primary
+    fun transactionManager(emf: EntityManagerFactory) = KtCountingTransactionManager(emf)
+
+    @Bean
+    fun secondTransactionManager(emf: EntityManagerFactory) = KtCountingTransactionManager(emf)
+
+    @Bean
+    fun secondQueryBuilder(
+        emf: EntityManagerFactory,
+        @Qualifier("secondTransactionManager") tm: PlatformTransactionManager,
+    ): QueryBuilder = KtSecondUnitConfig().secondQueryBuilder(emf, tm)
+
+    @Bean
+    fun secondUnitService(@Qualifier("secondQueryBuilder") qb: QueryBuilder) = KtSecondUnitService(qb)
+}
 
 /**
  * Kotlin beans for lambdaQL in Spring Boot (manual chapter 12, Kotlin track): a SortPolicy bean, which the
@@ -168,9 +229,59 @@ class ManualKotlinBeansTest {
         assertEquals(1, repository.findAll().count { it.name == "Moon" })
     }
 
+    /** A context with two transaction managers: [SecondTx] picks the second one. */
+    @Nested
+    @NestedTestConfiguration(NestedTestConfiguration.EnclosingConfiguration.OVERRIDE)
+    @SpringBootTest(classes = [ComposedTxContext::class])
+    @ActiveProfiles("test")
+    inner class WithComposedTransactional {
+
+        @Autowired
+        private lateinit var service: KtSecondUnitService
+
+        @Autowired
+        private lateinit var unitMembers: KtMemberRepository
+
+        @Autowired
+        @Qualifier("secondQueryBuilder")
+        private lateinit var secondQb: QueryBuilder
+
+        @Autowired
+        @Qualifier("transactionManager")
+        private lateinit var primary: KtCountingTransactionManager
+
+        @Autowired
+        @Qualifier("secondTransactionManager")
+        private lateinit var second: KtCountingTransactionManager
+
+        @Test
+        fun composedAnnotationUsesTheSecondManager() {
+            unitMembers.deleteAll()
+            unitMembers.save(Member("Kim", true, 3, null))
+            unitMembers.save(Member("Park", false, null, null))
+            // the repositories use the bean named "transactionManager", so count from here
+            val primaryBefore = primary.begun.get()
+            val secondBefore = second.begun.get()
+            assertEquals(1, service.gradeInactive(7))
+            assertEquals(1, second.begun.get() - secondBefore)
+            assertEquals(0, primary.begun.get() - primaryBefore)
+            assertEquals(7, unitMembers.findAll().single { it.name == "Park" }.grade)
+            // the annotation is what opens the transaction: the same update without it fails before any SQL (12.6)
+            assertThrows<TransactionRequiredException> {
+                secondQb.update(Member::class.java).set { it.grade = 1 }.where { !it.isActive }.execute()
+            }
+        }
+    }
+
     /** The datasource chosen by application-test.yaml, the test entities, the Kotlin repositories and the beans. */
     @EnableAutoConfiguration
     @AutoConfigurationPackage(basePackages = ["org.lambdaql.spring"])
     @Import(KtLambdaQlConfig::class)
     class Context
+
+    /** The same, with the two transaction managers and the service of the composed-annotation example. */
+    @EnableAutoConfiguration
+    @AutoConfigurationPackage(basePackages = ["org.lambdaql.spring"])
+    @Import(KtComposedTxConfig::class)
+    class ComposedTxContext
 }

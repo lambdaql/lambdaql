@@ -24,6 +24,11 @@
 이전 대기 항목(D48~D51 등)은 모두 반영되어 지웠습니다. 내용은 git 기록에 있습니다.
 앞으로 한국어 원본이 바뀌면 이 문서에 다시 항목을 적습니다.
 
+## 합성 `@Transactional`과 설정 목록(2026-12-19, 번역 대기)
+
+1. Java·Kotlin 12장 12.8: 새 문단 "서비스의 트랜잭션 지정"(예제 `composed-transactional`과 글머리 목록, Kotlin은 `open` 항목 포함), "시작할 때 예열" 문단 끝의 12.11 링크 문장, 예제 코드 출처 줄의 `composed-transactional`
+2. Java·Kotlin 12장: 새 절 "12.11 설정 목록"(앵커 `1211-settings`, 설정 표와 글머리 목록 세 개)
+
 ## D83 keyset 페이징, D84 Spring `Slice`와 `Window`, D85 스트림과 `findBy`, D86 읽기 전용·힌트·예열(2026-12-03, 번역 대기)
 
 1. Java·Kotlin 04장 4.8: 새 절 "keyset 페이징(`after`, `before`)"(예제 `keyset-after`, `keyset-before`, `keyset-keys`, `keyset-values`, `keyset-nulls`와 SQL 블록, 오류 목록). Kotlin은 예제 `keyset-after`, `keyset-keys`

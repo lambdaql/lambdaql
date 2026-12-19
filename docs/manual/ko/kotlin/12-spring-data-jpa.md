@@ -636,6 +636,34 @@ open class KtSecondUnitConfig {
 }
 ```
 
+**서비스의 트랜잭션 지정.** 두 번째 단위의 빌더로 수정, 삭제, 삽입, 업서트를 실행하는 서비스 메서드는 그 단위의 트랜잭션 매니저가 연 트랜잭션 안에서 실행해야 합니다.
+이름 없는 `@Transactional`은 `@Primary` 트랜잭션 매니저를 사용하고, 그 트랜잭션에는 두 번째 단위의 공유 `EntityManager`가 참여하지 않습니다.
+`@Transactional(transactionManager = "secondTransactionManager")`를 메서드마다 반복하는 대신, 이 설정을 담은 합성 애너테이션을 한 번 정의해 사용합니다.
+합성 애너테이션은 Spring의 일반 기능입니다. lambdaQL은 트랜잭션 매니저를 따로 등록하지 않으므로 lambdaQL 전용 애너테이션은 없습니다.
+
+<!-- region: ManualKotlinBeansTest.kt#composed-transactional -->
+```kotlin
+/** `@Transactional` with the transaction manager of the second unit, written once. */
+@Target(AnnotationTarget.CLASS, AnnotationTarget.FUNCTION)
+@Retention(AnnotationRetention.RUNTIME)
+@Transactional(transactionManager = "secondTransactionManager")
+annotation class SecondTx
+
+@Service
+open class KtSecondUnitService(@Qualifier("secondQueryBuilder") private val qb: QueryBuilder) {
+
+    @SecondTx
+    open fun gradeInactive(grade: Int): Int =
+        // runs in a transaction of secondTransactionManager, like @Transactional(transactionManager = "...")
+        qb.update(Member::class.java).set { it.grade = grade }.where { !it.isActive }.execute()
+}
+```
+
+- `@SecondTx`를 붙인 함수는 `secondTransactionManager`가 시작한 트랜잭션에서 실행됩니다.
+- 같은 수정을 트랜잭션 없이 호출하면 SQL을 보내기 전에 `TransactionRequiredException`이 발생합니다([12.6](#126-transactions-and-exceptions) 참고).
+- 클래스와 함수의 `open`은 Spring이 트랜잭션 프록시를 만들 때 필요합니다. Kotlin Spring 컴파일러 플러그인(`kotlin("plugin.spring")`)을 쓰면 생략할 수 있습니다.
+- 테스트는 영속성 단위 하나에 트랜잭션 매니저 두 개를 두고, 두 번째 트랜잭션 매니저만 트랜잭션을 시작했는지 확인합니다.
+
 `SharedEntityManagerCreator`는 Spring 클래스(`org.springframework.orm.jpa`)입니다.
 Spring 애플리케이션에서는 `QueryBuilder(entityManagerFactory)`를 사용하지 마십시오. 이 빌더는 쿼리마다 자체 `EntityManager`를 열며, 이 `EntityManager`는 Spring 트랜잭션에 참여하지 않습니다.
 
@@ -643,9 +671,9 @@ Spring 애플리케이션에서는 `QueryBuilder(entityManagerFactory)`를 사�
 
 **시작할 때 예열.** lambdaQL 자동 설정은 모든 싱글턴 빈을 만든 뒤, 웹 서버가 요청을 받기 전에 HQL 파서와 람다 분석기를 예열합니다([결과 가져오기의 예열](02-getting-started.md#read-only-and-hints) 참고).
 첫 요청에서 약 110ms와 26ms(실측, 새 JVM 기준)가 빠지는 대신 앱 시작이 그만큼 늘어납니다. 데이터베이스에는 아무것도 보내지 않고, 실패해도 경고 로그만 남기고 시작을 계속합니다.
-끄려면 `lambdaql.warm-up.enabled=false`를 설정합니다.
+끄려면 `lambdaql.warm-up.enabled=false`를 설정합니다. 다른 설정은 [12.11](#1211-settings)에 모아 두었습니다.
 
-예제 코드: [`ManualKotlinRepositories.kt`](https://github.com/lambdaql/lambdaql/blob/main/spring-data-jpa/src/test/kotlin/org/lambdaql/spring/ManualKotlinRepositories.kt)(`service`), [`ManualKotlinBeansTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/spring-data-jpa/src/test/kotlin/org/lambdaql/spring/ManualKotlinBeansTest.kt)(`beans`, `second-unit-query-builder`).
+예제 코드: [`ManualKotlinRepositories.kt`](https://github.com/lambdaql/lambdaql/blob/main/spring-data-jpa/src/test/kotlin/org/lambdaql/spring/ManualKotlinRepositories.kt)(`service`), [`ManualKotlinBeansTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/spring-data-jpa/src/test/kotlin/org/lambdaql/spring/ManualKotlinBeansTest.kt)(`beans`, `second-unit-query-builder`, `composed-transactional`).
 
 <a id="129-kotlin-compile-settings"></a>
 ## 12.9 Kotlin 컴파일 설정
@@ -674,6 +702,25 @@ Kotlin 2.2 미만의 동작은 `-jvm-default=disable`로 재현한 결과입니�
 
 - **Spring Boot 버전.** Spring Boot 3.5와 4.1 이외의 버전은 확인하지 않았습니다([13. Spring Boot 3과 4](../13-spring-boot-versions.md) 참고).
 - Spring `Sort`의 **`ignoreCase()`**.
+
+<a id="1211-settings"></a>
+## 12.11 설정 목록
+
+lambdaQL의 설정 이름은 모두 `lambdaql.`로 시작합니다. 설정마다 읽는 곳이 다르므로 "설정하는 곳" 열을 확인하십시오.
+
+| 설정 | 값(기본값) | 설정하는 곳 | 설명 |
+|---|---|---|---|
+| `lambdaql.sort.mode` | `OFF`, `INFO`(기본값), `WARN`, `STRICT` | Spring 프로퍼티 | 외부 정렬 정책의 모드([12.5](#sort-policy-with-spring)) |
+| `lambdaql.sort.allow.<Entity>` | 허용 경로를 쉼표로 구분(기본값 없음) | Spring 프로퍼티 | 엔티티별 허용 정렬 경로([12.5](#sort-policy-with-spring)) |
+| `lambdaql.sort.alias.<Entity>.<외부 이름>` | 경로(기본값 없음) | Spring 프로퍼티 | 외부 정렬 이름의 별칭([12.5](#sort-policy-with-spring)) |
+| `lambdaql.sargable.mode` | `OFF`, `WARN`(기본값), `STRICT` | Spring 프로퍼티 | 인덱스를 쓸 수 없는 조건의 처리([12.5](#sort-policy-with-spring), [8.9](08-procedures-functions.md#89-warning-functions-on-columns-and-indexes-sargable)) |
+| `lambdaql.warm-up.enabled` | `true`(기본값), `false` | Spring 프로퍼티 | 시작할 때 예열([12.8](#128-the-querybuilder-bean)) |
+| `lambdaql.functions.classes` | DB 함수 인터페이스의 바이너리 이름을 쉼표로 구분(기본값 없음) | Hibernate 프로퍼티. Spring Boot에서는 `spring.jpa.properties.lambdaql.functions.classes` | 시작할 때 등록할 DB 함수([8.7](08-procedures-functions.md#registration-optional)) |
+| `lambdaql.locale` | 언어 태그. 예: `en`, `ja`, `ko`, `zh`(기본값: JVM 기본 로캘) | JVM 시스템 속성. 예: `-Dlambdaql.locale=ja` | 메시지 언어([11. 오류와 언어](../11-errors-and-languages.md#how-lambdaql-chooses-the-language)) |
+
+- Spring 프로퍼티는 자동 구성이 읽습니다. 자동 구성은 `EntityManagerFactory`가 정확히 하나일 때만 동작합니다([12.8](#128-the-querybuilder-bean)). 그 밖의 경우에는 `SortPolicy.register(emf, policy)`와 `SargablePolicy.register(emf, mode)`를 직접 호출합니다.
+- `lambdaql.functions.classes`는 Hibernate가 읽습니다. Spring Boot의 `application.properties`에는 `spring.jpa.properties.` 접두어를 붙여야 Hibernate에 전달됩니다.
+- `lambdaql.locale`은 JVM 시스템 속성으로만 읽습니다. `application.properties`에 적으면 적용되지 않습니다. 코드에서는 `LqlMessages.setLocale(...)`을 호출합니다.
 
 ---
 
