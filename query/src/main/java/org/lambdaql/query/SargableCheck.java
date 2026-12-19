@@ -338,15 +338,19 @@ final class SargableCheck {
         String fn = normalize(f.fn().sql());
         fn = fn.substring(fn.lastIndexOf('.') + 1);
         String want = fn + "(" + normalize(tableColumn[1]) + ")";
-        String key = "pgix|" + tableColumn[0] + "|" + want;
+        String schema = tableColumn[2];
+        String key = "pgix|" + schema + "|" + tableColumn[0] + "|" + want;
         Boolean hit = CACHE.get(key);
         if (hit != null) return hit;
         boolean found = false;
+        // a table in a named schema (@Table(schema = ...)) is looked up in that schema; pg_table_is_visible sees only
+        // tables on the search path, so it would miss the index there
+        String where = schema == null ? " and pg_table_is_visible(t.oid)" : " and n.nspname = ?";
         try (PreparedStatement ps = c.prepareStatement("select pg_get_expr(i.indexprs, i.indrelid) from pg_index i"
-                + " join pg_class t on t.oid = i.indrelid where t.relname = ? and i.indexprs is not null"
-                + " and pg_table_is_visible(t.oid)")) {
-            // unquoted names are folded to lower case by PostgreSQL
-            ps.setString(1, tableColumn[0].toLowerCase(Locale.ROOT));
+                + " join pg_class t on t.oid = i.indrelid join pg_namespace n on n.oid = t.relnamespace"
+                + " where t.relname = ? and i.indexprs is not null" + where)) {
+            ps.setString(1, pgName(tableColumn[0]));
+            if (schema != null) ps.setString(2, pgName(schema));
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     String expr = normalize(String.valueOf(rs.getString(1))).replaceAll("::[A-Z_ ]+(\\([0-9, ]*\\))?", "");
@@ -363,6 +367,15 @@ final class SargableCheck {
         }
         CACHE.put(key, found);
         return found;
+    }
+
+    /**
+     * PostgreSQL: the name as stored in the catalog. A quoted name keeps its case; an unquoted name is folded to lower
+     * case.
+     */
+    private static String pgName(String name) {
+        if (name.length() > 1 && name.startsWith("\"") && name.endsWith("\"")) return name.substring(1, name.length() - 1);
+        return name.toLowerCase(Locale.ROOT);
     }
 
     /** PostgreSQL: is the function VOLATILE (the default)? Null when the metadata cannot be read. */

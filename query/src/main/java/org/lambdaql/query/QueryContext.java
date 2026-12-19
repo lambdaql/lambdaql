@@ -93,15 +93,16 @@ public final class QueryContext {
 
     /**
      * What every {@code QueryBuilder} on one persistence unit shares: the entity model (with the row types of derived
-     * tables) and the analysis results. The results depend only on the lambda and the entity model, so a new
-     * {@code QueryBuilder} does not analyze a lambda again. The cache is a {@link ClassValue}: an entry goes away with
-     * its lambda class, so redeploying or reloading classes does not keep old class loaders alive.
+     * tables) and the analysis results. The results depend only on the lambda, the entity types of its parameters and
+     * the entity model, so a new {@code QueryBuilder} does not analyze a lambda again. The cache is a
+     * {@link ClassValue}: an entry goes away with its lambda class, so redeploying or reloading classes does not keep
+     * old class loaders alive.
      */
     private static final class Shared {
         final org.lambdaql.engine.sem.RowModel model;
-        final ClassValue<Map<String, Object>> analyses = new ClassValue<>() {
+        final ClassValue<Map<AnalysisKey, Object>> analyses = new ClassValue<>() {
             @Override
-            protected Map<String, Object> computeValue(Class<?> type) {
+            protected Map<AnalysisKey, Object> computeValue(Class<?> type) {
                 return new ConcurrentHashMap<>();
             }
         };
@@ -161,10 +162,32 @@ public final class QueryContext {
         }
     }
 
-    /** One analysis of a lambda, shared by all builders on this persistence unit. */
-    @SuppressWarnings("unchecked")
+    /**
+     * The key of one analysis within a lambda class. A generic helper such as
+     * {@code <T extends Named> where(e -> e.getName() == null)} is one lambda class for every entity it is called
+     * with, and the analysis reads the entity model of each parameter (nullability, property kind), so the entity
+     * types are part of the key.
+     *
+     * @param kind  the kind of analysis ({@code where}, {@code select}, ...)
+     * @param roots the entity class of each entity parameter
+     * @param extra other inputs of the analysis, or null
+     */
+    private record AnalysisKey(String kind, List<Class<?>> roots, Object extra) {
+    }
+
+    /** One analysis of a lambda without entity parameters, shared by all builders on this persistence unit. */
     private <V> V cached(LambdaRef ref, String kind, java.util.function.Supplier<V> analysis) {
-        return (V) shared.analyses.get(ref.lambdaClass()).computeIfAbsent(kind, k -> {
+        return cached(ref, new AnalysisKey(kind, List.of(), null), analysis);
+    }
+
+    /** One analysis of a lambda for the given entity types, shared by all builders on this persistence unit. */
+    private <V> V cached(LambdaRef ref, String kind, List<Class<?>> roots, java.util.function.Supplier<V> analysis) {
+        return cached(ref, new AnalysisKey(kind, List.copyOf(roots), null), analysis);
+    }
+
+    @SuppressWarnings("unchecked")
+    private <V> V cached(LambdaRef ref, AnalysisKey key, java.util.function.Supplier<V> analysis) {
+        return (V) shared.analyses.get(ref.lambdaClass()).computeIfAbsent(key, k -> {
             ANALYSES.incrementAndGet();
             return analysis.get();
         });
@@ -290,7 +313,7 @@ public final class QueryContext {
         if (!ref.isLambdaBody()) {
             throw LqlMessage.METHOD_REFERENCE_IN_WHERE.exceptionAt(ref.describe());
         }
-        return cached(ref, "where", () -> {
+        return cached(ref, "where", roots, () -> {
             var graph = Decoder.decodePredicate(ref, BytecodeLoader.load(ref));
             Pred pred = ConditionReducer.reduce(graph, ref.describe());
             Pred normalized = checked(Normalizer.normalize(pred, roots, model, ref.classLoader(), ref.describe()));
@@ -312,7 +335,7 @@ public final class QueryContext {
      * @return the sort keys
      */
     List<SortItem> analyzeSortBy(LambdaRef ref, List<Class<?>> roots) {
-        return cached(ref, "sort", () -> {
+        return cached(ref, "sort", roots, () -> {
             List<SortItem> items = checked(SortReader.readSortBy(ref, roots, model));
             LobCheck.check(model, roots, items.stream().map(SortItem::key).toList(), "order by");
             return items;
@@ -327,7 +350,7 @@ public final class QueryContext {
      * @return the normalized key
      */
     Expr analyzeSortKey(LambdaRef ref, Class<?> root) {
-        return cached(ref, "sortKey", () -> {
+        return cached(ref, "sortKey", List.of(root), () -> {
             Expr key = checked(SortReader.readSortKey(ref, root, model));
             LobCheck.check(model, List.of(root), List.of(key), "order by");
             return key;
@@ -342,7 +365,7 @@ public final class QueryContext {
      * @return the projection
      */
     org.lambdaql.engine.sem.SelectReader.Projection analyzeSelect(LambdaRef ref, List<Class<?>> roots) {
-        return cached(ref, "select", () -> checked(org.lambdaql.engine.sem.SelectReader.readSelect(ref, roots, model)));
+        return cached(ref, "select", roots, () -> checked(org.lambdaql.engine.sem.SelectReader.readSelect(ref, roots, model)));
     }
 
     /**
@@ -355,7 +378,7 @@ public final class QueryContext {
      *                                        not a path of associations
      */
     FetchPath analyzeFetch(LambdaRef ref, List<Class<?>> roots) {
-        return cached(ref, "fetch", () -> org.lambdaql.engine.sem.SelectReader.readFetchPath(ref, roots, model));
+        return cached(ref, "fetch", roots, () -> org.lambdaql.engine.sem.SelectReader.readFetchPath(ref, roots, model));
     }
 
     /**
@@ -366,7 +389,7 @@ public final class QueryContext {
      * @return the group keys
      */
     List<Expr> analyzeGroupKeys(LambdaRef ref, List<Class<?>> roots) {
-        return cached(ref, "group", () -> {
+        return cached(ref, "group", roots, () -> {
             List<Expr> keys = checked(org.lambdaql.engine.sem.SelectReader.readGroupKeys(ref, roots, model));
             LobCheck.check(model, roots, keys, "group by");
             return keys;
@@ -381,7 +404,7 @@ public final class QueryContext {
      * @return the condition
      */
     Pred analyzeHaving(LambdaRef ref, List<Class<?>> roots) {
-        return cached(ref, "having", () -> {
+        return cached(ref, "having", roots, () -> {
             var graph = Decoder.decodePredicate(ref, BytecodeLoader.load(ref));
             Pred pred = ConditionReducer.reduce(graph, ref.describe());
             return checked(Normalizer.normalize(pred, roots, model, ref.classLoader(), ref.describe(), true));
@@ -448,7 +471,7 @@ public final class QueryContext {
      * @return the assignments
      */
     List<Assignment> analyzeSetters(LambdaRef ref, List<Class<?>> roots, int hostParam, boolean aggregates) {
-        return cached(ref, "assign", () -> checked(AssignmentReader.readSetters(ref, roots, hostParam, model, aggregates)));
+        return cached(ref, new AnalysisKey("assign", List.copyOf(roots), List.of(hostParam, aggregates)), () -> checked(AssignmentReader.readSetters(ref, roots, hostParam, model, aggregates)));
     }
 
     /**

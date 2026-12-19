@@ -31,7 +31,8 @@ final class HibernateFunctions {
      * @param sf     the session factory
      * @param entity the entity class
      * @param path   the property path, for example {@code price}
-     * @return {table, column}, or null when it cannot be found
+     * @return {table, column, schema}, or null when it cannot be found; the schema is null when the table name has
+     *         none (the table is then looked up in the session's default schema or search path)
      */
     static String[] tableAndColumn(org.hibernate.SessionFactory sf, Class<?> entity, String path) {
         try {
@@ -40,8 +41,15 @@ final class HibernateFunctions {
             // the mapping API of Hibernate 6 and 7 (getPropertyColumnNames is gone in 7)
             var attribute = persister.findAttributeMapping(path);
             if (!(attribute instanceof org.hibernate.metamodel.mapping.SelectableMapping column)) return null;
+            // the table expression may be qualified: [catalog.]schema.table (@Table(schema = ...), default_schema)
             String table = column.getContainingTableExpression();
-            return new String[]{table.substring(table.lastIndexOf('.') + 1), column.getSelectionExpression()};
+            int dot = table.lastIndexOf('.');
+            String schema = null;
+            if (dot > 0) {
+                String qualifier = table.substring(0, dot);
+                schema = qualifier.substring(qualifier.lastIndexOf('.') + 1);
+            }
+            return new String[]{table.substring(dot + 1), column.getSelectionExpression(), schema};
         } catch (RuntimeException | LinkageError e) {
             return null;
         }

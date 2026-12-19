@@ -2,7 +2,11 @@ package org.lambdaql.query;
 
 import static org.lambdaql.query.By.*;
 
+import jakarta.persistence.Basic;
+import jakarta.persistence.Entity;
 import jakarta.persistence.EntityManagerFactory;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
@@ -11,7 +15,9 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * The analysis cache is shared by every {@link QueryBuilder} on one persistence unit: a new builder does not analyze
@@ -53,6 +59,64 @@ class AnalysisCacheTest {
             assertEquals(first, hql(tx, 2));
             tx.commit();
         }
+        assertEquals(before, QueryContext.ANALYSES.get());
+    }
+
+    /** An entity property read through an interface, so one generic lambda can query several entities. */
+    interface Labeled {
+        String getLabel();
+    }
+
+    /** {@code label} is required: {@code label == null} is always false here. */
+    @Entity
+    @Table(name = "cache_label_required")
+    static class LabelRequired implements Labeled {
+        @Id
+        private int id;
+        @Basic(optional = false)
+        private String label;
+
+        @Override
+        public String getLabel() {
+            return label;
+        }
+    }
+
+    /** {@code label} can be NULL. */
+    @Entity
+    @Table(name = "cache_label_optional")
+    static class LabelOptional implements Labeled {
+        @Id
+        private int id;
+        private String label;
+
+        @Override
+        public String getLabel() {
+            return label;
+        }
+    }
+
+    private static <T extends Labeled> String unlabeled(Queries qb, Class<T> type) {
+        // one lambda class for every entity type this generic helper is called with
+        return qb.from(type).where(e -> e.getLabel() == null).toHql().hql();
+    }
+
+    /**
+     * The analysis depends on the entity types of the lambda parameters, not only on the lambda class: the same
+     * generic lambda on another entity is analyzed again. Before the fix the result for {@link LabelRequired} (where
+     * {@code label is null} folds to false) was reused for {@link LabelOptional}, which then found no rows.
+     */
+    @Test
+    void cachedPerEntityType() {
+        QueryBuilder qb = new QueryBuilder(emf);
+        String required = unlabeled(qb, LabelRequired.class);
+        String optional = unlabeled(qb, LabelOptional.class);
+        assertFalse(required.contains("is null"), required);
+        assertTrue(optional.contains("is null"), optional);
+        // each entity type is still analyzed once
+        long before = QueryContext.ANALYSES.get();
+        assertEquals(required, unlabeled(qb, LabelRequired.class));
+        assertEquals(optional, unlabeled(qb, LabelOptional.class));
         assertEquals(before, QueryContext.ANALYSES.get());
     }
 
