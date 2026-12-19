@@ -292,9 +292,9 @@ Gradle (Groovy DSL):
 
 ```groovy
 dependencies {
-    implementation 'io.github.lambdaql:lambdaql:1.0.0'
+    implementation 'io.github.lambdaql:lambdaql:1.1.0'
     // or, with Spring Boot 4
-    implementation 'io.github.lambdaql:lambdaql-spring-boot-starter-boot4:1.0.0'
+    implementation 'io.github.lambdaql:lambdaql-spring-boot-starter-boot4:1.1.0'
 }
 ```
 
@@ -302,7 +302,7 @@ Gradle (Kotlin DSL):
 
 ```kotlin
 dependencies {
-    implementation("io.github.lambdaql:lambdaql:1.0.0")
+    implementation("io.github.lambdaql:lambdaql:1.1.0")
 }
 ```
 
@@ -312,7 +312,7 @@ Maven:
 <dependency>
   <groupId>io.github.lambdaql</groupId>
   <artifactId>lambdaql</artifactId>
-  <version>1.0.0</version>
+  <version>1.1.0</version>
 </dependency>
 ```
 

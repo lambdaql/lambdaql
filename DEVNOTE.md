@@ -1,6 +1,6 @@
 # DEVNOTE — lambdaQL 개발 인계 노트
 
-> 최종 갱신: 2026-11-23 · 브랜치 `feature/unified-boot`(`feature/boot4`에서 갈라짐)
+> 최종 갱신: 2026-12-19(1.1.0 배포, CI 서명 키 교체) · 브랜치 `feature/unified-boot`(`feature/boot4`에서 갈라짐)
 >
 > 이 문서는 작업을 이어받는 개발자와 에이전트를 위한 요약이다. 근거와 상세는 다음 문서에 있다.
 >
@@ -57,7 +57,7 @@ Boot BOM은 모듈의 `gradle.properties`의 `lql.springBoot`로 고른다(루�
 
 테스트: 세 DB(H2 2.3.230, MariaDB 10.11.18, Oracle Free 23.26.3)에서 모듈 전체 통과(2026-11-19 실측). `main` 241개. `feature/unified-boot`는 다섯 DB(H2·MariaDB·Oracle·PostgreSQL·MySQL)에서 Boot 라인마다 250개, `test`(Boot 4, JDK 21) 250개, `testBoot3`(Boot 3, JDK 21) 250개, `testClassFile`(Boot 4, JDK 25) 250개(2026-11-23). 2026-11-26 다시 실측: 다섯 DB 모두 `test`·`testBoot3`·`testClassFile` 각 580개 통과(D74~D77 포함). 2026-12-01: D80 반영 후 다섯 DB × 세 태스크 각 584개 통과, 남은 `SQ_` 객체 0(`.claude/tools/test/all.sh`). 건너뜀은 DB별 H2 16·MariaDB 10·Oracle 9(2026-11-23 기준). Kotlin 람다 테스트는 `query/src/test/kotlin`에 별도 소스 세트로 있다.
 
-Maven Central 배포: 0.0.1(2026-11-24), 0.0.2(2026-11-25, D67~D71, 커밋 `319bb9f`, 배포 `da3fd53b-95f7-447f-988a-81a80f21d546`). 매뉴얼의 의존성 예제는 배포된 최신 버전을 쓰고, 버전을 올리면 배포한 뒤에 바꾼다.
+Maven Central 배포: 0.0.1(2026-11-24), 0.0.2(2026-11-25, D67~D71, 커밋 `319bb9f`, 배포 `da3fd53b-95f7-447f-988a-81a80f21d546`), 0.0.4와 1.0.0(2026-12-03), 1.1.0(2026-12-19, D87, D88, 분석 캐시 키 수정, GitHub Actions 배포). 상세는 6.4. 매뉴얼의 의존성 예제는 배포된 최신 버전을 쓰고, 버전을 올리면 배포한 뒤에 바꾼다.
 
 ---
 
@@ -194,8 +194,9 @@ unset LQL_DB_PASSWORD
 |---|---|---|
 | 네임스페이스 | Central Portal의 `io.github.lambdaql`. GitHub 조직 인증은 포털이 준 키 이름으로 `github.com/lambdaql`에 공개 저장소를 만들어 확인 | 인증 완료(2026-11-24, 작성자) |
 | 사용자 토큰 | central.sonatype.com > Account > Generate User Token. 저장소 Secrets `CENTRAL_USERNAME`, `CENTRAL_PASSWORD`. 이 PC는 `~/.gradle/gradle.properties`의 `centralUsername`, `centralPassword` | 이 PC 등록, 인증 확인(읽기 API 200). Secrets는 `bash .claude/tools/release/set-secrets.sh`로 등록(작성자 실행 대기) |
-| GPG 키 | ed25519 `F48A35D85635ED69`(작성자 생성, 2026-11-24), keyserver.ubuntu.com과 keys.openpgp.org(이메일 인증)에 공개 키 등록. `gpg --send-keys`는 실패를 알리지 않으므로 Ubuntu는 `/pks/add`로 올리고 조회 결과의 본문까지 확인할 것(상태 200에 "Not Found" 본문이 옴). 이 PC는 `signing.gnupg.keyName`으로 로컬 gpg가 서명. Secrets `SIGNING_KEY`(`gpg --armor --export-secret-keys F48A35D85635ED69`), `SIGNING_PASSWORD` | 공개 키 등록 완료. 이 PC는 pinentry-mac. Secrets는 같은 스크립트로 등록(작성자 실행 대기) |
-| 실행 | Actions > Publish to Maven Central > Run workflow(branch: `main`), 또는 이 PC에서 `main` 커밋으로 `./gradlew centralUpload`. 기본 `USER_MANAGED`는 검증 뒤 포털의 Publish 버튼을 기다림 | 0.0.1을 이 PC에서 업로드(커밋 `e369749`), 배포 `2741a474-e91e-42a2-9000-e430f364303e` 검증 통과(VALIDATED, 2026-11-24). 앞선 두 번은 공개 키를 찾지 못해 실패 후 삭제. Publish 후 2026-11-24 19:34 PUBLISHED, repo1.maven.org에서 네 모듈 확인. 0.0.4(커밋 `26b07dc`)를 2026-12-03 이 PC에서 업로드, 배포 `680d566c-44dd-4ec9-b797-720eeaf86464` 검증 통과 후 API로 Publish. 0.0.3은 GitHub Actions 업로드가 실패(Secrets 미등록)해 Central에 없음. 1.0.0을 같은 날 이 PC에서 업로드(작성자 지시 "버전 1.0.0 으로 central 까지 배포", 커밋 `5f63666`, 배포 `37a62aa7-33ce-461c-b6b2-6e4a9c178701`). 0.0.4와 1.0.0 모두 PUBLISHED, repo1.maven.org에서 네 모듈 확인(2026-12-03) |
+| GPG 키 | ed25519 `F48A35D85635ED69`(작성자 생성, 2026-11-24), keyserver.ubuntu.com과 keys.openpgp.org(이메일 인증)에 공개 키 등록. `gpg --send-keys`는 실패를 알리지 않으므로 Ubuntu는 `/pks/add`로 올리고 조회 결과의 본문까지 확인할 것(상태 200에 "Not Found" 본문이 옴). 이 PC는 `signing.gnupg.keyName`으로 로컬 gpg가 서명. Secrets `SIGNING_KEY`(`gpg --armor --export-secret-keys F48A35D85635ED69`), `SIGNING_PASSWORD` | 공개 키 등록 완료. 이 PC는 pinentry-mac. 이 키의 암호는 Secrets에 등록하지 못했고(작성자가 암호를 모름), 0.0.3·0.0.4·1.0.0의 Actions 배포가 서명 단계(`PGPException: checksum mismatch`)에서 실패한 원인이다. 0.0.1~1.0.0은 이 키로 서명 |
+| CI 서명 키(2026-12-19 교체) | RSA 4096 `45C97110C1E5D20A`(지문 `4F731A1D522E3D76F311A4EB45C97110C1E5D20A`), UID `lambdaQL release signing (CI)`(이메일 없음), 만료 2029-12-18. Windows PC에서 생성(Git의 gpg는 `--homedir`에 `/c/...` 형식 경로가 필요). 비밀 키와 암호는 에이전트 키링 `LAMBDAQL_SIGNING_KEY`(armored의 base64), `LAMBDAQL_SIGNING`에 보관 | Secrets `SIGNING_KEY`, `SIGNING_PASSWORD` 등록, 공개 키를 keyserver.ubuntu.com과 keys.openpgp.org에 등록(조회 확인). 1.1.0부터 이 키로 서명. 만료 전에 기간을 늘리고 공개 키를 다시 올릴 것 |
+| 실행 | Actions > Publish to Maven Central > Run workflow(branch: `main`), 또는 이 PC에서 `main` 커밋으로 `./gradlew centralUpload`. 기본 `USER_MANAGED`는 검증 뒤 포털의 Publish 버튼을 기다림 | 0.0.1을 이 PC에서 업로드(커밋 `e369749`), 배포 `2741a474-e91e-42a2-9000-e430f364303e` 검증 통과(VALIDATED, 2026-11-24). 앞선 두 번은 공개 키를 찾지 못해 실패 후 삭제. Publish 후 2026-11-24 19:34 PUBLISHED, repo1.maven.org에서 네 모듈 확인. 0.0.4(커밋 `26b07dc`)를 2026-12-03 이 PC에서 업로드, 배포 `680d566c-44dd-4ec9-b797-720eeaf86464` 검증 통과 후 API로 Publish. 0.0.3은 GitHub Actions 업로드가 실패(Secrets 미등록)해 Central에 없음. 1.0.0을 같은 날 이 PC에서 업로드(작성자 지시 "버전 1.0.0 으로 central 까지 배포", 커밋 `5f63666`, 배포 `37a62aa7-33ce-461c-b6b2-6e4a9c178701`). 0.0.4와 1.0.0 모두 PUBLISHED, repo1.maven.org에서 네 모듈 확인(2026-12-03). 1.1.0(커밋 `df8f991`)은 `main` 푸시의 자동 실행이 서명에서 실패(run 50478225994)해, CI 서명 키 교체 뒤 수동 실행(AUTOMATIC, 테스트 생략: 같은 커밋의 앞선 실행에서 통과)으로 업로드(run 50479106146, 배포 `00ad33d0-3721-43f0-bfa3-9f941ae6b46a`). 2026-12-19 20:09 repo1.maven.org에서 네 모듈 확인, `.pom.asc`를 새 공개 키로 검증(Good signature) |
 
 빌드 작업:
 
@@ -370,4 +371,4 @@ unset LQL_DB_PASSWORD
 | U11, U12 검사 | 미구현(U15 `@Version` 대입 거부는 2026-11-23 구현, `LQL-3068`) |
 | 그 밖의 미구현·미검증 항목 | ROADMAP 4장 "매뉴얼에서 옮긴 미구현·미검증 항목"(D56) |
 | 간헐 실패 테스트 `ManualKotlinSelectTest.derivedInnerLimit` | 시드 데이터에 가격 150.0인 주문이 2건이라 바깥 쿼리 `orderBy { asc(r.price) }.first()`의 동순위를 DB가 정한다(파생 테이블 행에는 id가 없어 보조 정렬 없음). 2026-12-08 MariaDB 전체 실행에서 `test`·`testBoot3` 실패(기대 id 50, 실제 54), 같은 날 단독 실행 3회는 통과. 테스트와 파생 쿼리 코드는 `feature/fetch-tx`에서 바뀌지 않았다. 테스트 데이터 또는 기대값 수정 필요(미수정) |
-| Maven Central 배포 | 0.0.1, 0.0.2 배포. `main`의 버전 변경 시 자동 배포(D72, 저장소 Secrets 등록 대기) |
+| Maven Central 배포 | 0.0.1, 0.0.2, 0.0.4, 1.0.0, 1.1.0 배포. `main`의 버전 변경 시 자동 배포(D72). 1.1.0은 GitHub Actions로 배포(6.4) |
