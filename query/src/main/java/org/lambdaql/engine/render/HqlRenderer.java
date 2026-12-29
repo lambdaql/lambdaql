@@ -1,7 +1,8 @@
 package org.lambdaql.engine.render;
 
+import org.lambdaql.query.RenderedQuery;
 import org.lambdaql.i18n.LqlMessage;
-import org.lambdaql.LambdaAnalysisException;
+import org.lambdaql.exception.LambdaAnalysisException;
 import org.lambdaql.engine.ir.ArithOp;
 import org.lambdaql.engine.ir.Assignment;
 import org.lambdaql.engine.ir.CmpOp;
@@ -68,6 +69,9 @@ public final class HqlRenderer {
     private int ownRoot = -1;
     private Class<?> ownRootClass;      // the entity of ownRoot (a subquery root)
     private Map<Integer, Class<?>> ownJoined = Map.of();   // roots joined inside a subquery (D51)
+    private java.util.Set<Integer> ownLeftJoined = java.util.Set.of();   // the ones with a left join
+    /** The joined root whose ON condition is being rendered, or -1. Its own path joins come after the ON condition. */
+    private int onRoot = -1;
     /** A subquery renderer that read a column of an outer root (a correlated subquery). */
     private boolean correlated;
     /** The target entity while rendering an UPDATE (U22), else null. */
@@ -112,6 +116,24 @@ public final class HqlRenderer {
         return false;
     }
 
+    /**
+     * Tells whether a root can have no row: the root of a {@code left join} (of this query, of a subquery, or of an outer
+     * query). All its columns are NULL then, also the id and the primitive columns.
+     *
+     * <p>Example: in {@code from(Customer.class).leftJoin(Order.class, ...)}, root 1 (the order) is nullable, so
+     * {@code o.getId() == null} is a real condition ({@code e1.id is null}).
+     *
+     * @param root the root index
+     * @return {@code true} for the root of a left join
+     */
+    private boolean nullableRoot(int root) {
+        if (parent != null) {
+            if (root == ownRoot) return false;
+            return ownJoined.containsKey(root) ? ownLeftJoined.contains(root) : parent.nullableRoot(root);
+        }
+        return root >= 1 && root <= entityJoins.size() && entityJoins.get(root - 1).left();
+    }
+
     private boolean allStepsRequired(Expr.Column c) {
         for (int i = 0; i < c.path().size() - 1; i++) {
             if (c.association().get(i) && !requiredStep(c, i)) return false;
@@ -134,6 +156,8 @@ public final class HqlRenderer {
                 .map(p -> p.kind() == EntityModel.Kind.ASSOCIATION && p.nonNull()).orElse(false);
     }
     private Object[] captured = new Object[0];
+    /** The captured values computed so far, by captured values and place; shared by the renderers of one statement. */
+    private final Map<Object[], Map<Expr, Object>> evaluated;
     private boolean leftJoins;
     /** The target entity while rendering UPDATE/DELETE (association paths become subqueries), else null. */
     private Class<?> dmlRoot;
@@ -299,6 +323,7 @@ public final class HqlRenderer {
     private String selectedAlias(Expr.Column c) {
         String expr = aliasOf(c.root());
         List<String> names = c.path();
+        boolean missing = nullableRoot(c.root());         // the step before can be missing: then this one can be too
         for (int i = 0; i < names.size(); i++) {
             boolean last = i == names.size() - 1;
             if (!last && !c.association().get(i)) {
@@ -306,9 +331,11 @@ public final class HqlRenderer {
                 continue;
             }
             String key = expr + "." + names.get(i);
-            boolean left = !requiredStep(c, i) || whereLeftJoins.contains(JoinPlanner.key(c.root(), names.subList(0, i + 1)));
+            boolean left = missing || !requiredStep(c, i) || whereLeftJoins.contains(JoinPlanner.key(c.root(), names.subList(0, i + 1)));
             int owner = c.root();
-            expr = joins.computeIfAbsent(key, k -> new Join(joinPrefix + (joins.size() + 1), left, owner, false)).alias();
+            Join join = joins.computeIfAbsent(key, k -> new Join(joinPrefix + (joins.size() + 1), left, owner, false));
+            missing = join.left();
+            expr = join.alias();
         }
         return expr;
     }
@@ -362,7 +389,7 @@ public final class HqlRenderer {
      * @return the inner renderer
      */
     public HqlRenderer nested() {
-        return new HqlRenderer(model, evaluator, params, "d", "dj");
+        return new HqlRenderer(model, evaluator, params, "d", "dj", evaluated);
     }
 
     /**
@@ -494,15 +521,18 @@ public final class HqlRenderer {
         List<String> ons = new ArrayList<>();
         boolean saved = leftJoins;
         leftJoins = true;               // a path in an ON condition must not drop rows of the main entity
-        for (JoinBound j : entityJoins) {
+        for (int k = 0; k < entityJoins.size(); k++) {
+            JoinBound j = entityJoins.get(k);
             if (j.on() == null) {
                 ons.add(null);
                 continue;
             }
             captured = j.on().captured();
+            onRoot = k + 1;
             Pred f = fold(j.on().pred());
             ons.add(f instanceof Pred.Bool b ? (b.value() ? "1=1" : "1=0") : pred(f));
         }
+        onRoot = -1;
         leftJoins = saved;
         StringBuilder from = new StringBuilder(" from ").append(source != null ? source : model.entityName(root))
                 .append(' ').append(aliasOf(mainRoot()));
@@ -535,16 +565,18 @@ public final class HqlRenderer {
      * @param loader class loader used to compute host values
      */
     public HqlRenderer(EntityModel model, ClassLoader loader) {
-        this(model, new HostEvaluator(loader), new LinkedHashMap<>(), "e", "j");
+        this(model, new HostEvaluator(loader), new LinkedHashMap<>(), "e", "j", new java.util.IdentityHashMap<>());
     }
 
     /** A renderer for a nested select that shares the parameters of its parent statement. */
-    private HqlRenderer(EntityModel model, HostEvaluator evaluator, Map<String, Object> params, String rootPrefix, String joinPrefix) {
+    private HqlRenderer(EntityModel model, HostEvaluator evaluator, Map<String, Object> params, String rootPrefix, String joinPrefix,
+                        Map<Object[], Map<Expr, Object>> evaluated) {
         this.model = model;
         this.evaluator = evaluator;
         this.params = params;
         this.rootPrefix = rootPrefix;
         this.joinPrefix = joinPrefix;
+        this.evaluated = evaluated;
     }
 
     /**
@@ -722,7 +754,7 @@ public final class HqlRenderer {
         // without the association can make the whole condition true; a comparison through a step written with !!,
         // without a mark or in Java counts only for rows that have the association (it gets "is not null" when it
         // could be true on NULL columns). See JoinPlanner.plan.
-        JoinPlanner.WherePlan plan = JoinPlanner.plan(all, this::requiredStep);
+        JoinPlanner.WherePlan plan = JoinPlanner.plan(all, (c, i) -> requiredStep(c, i) && !nullableRoot(c.root()));
         whereLeftJoins = plan.lefts();
         for (int i = 0; i < folded.size(); i++) folded.set(i, JoinPlanner.guard(folded.get(i), plan));
         List<String> parts = new ArrayList<>();
@@ -916,7 +948,7 @@ public final class HqlRenderer {
 
     private String scopedWhere(Class<?> root, List<Bound> wheres, DmlScope scope) {
         if (scope.limit() != null) {
-            HqlRenderer inner = new HqlRenderer(model, evaluator, params, "x", "k");
+            HqlRenderer inner = new HqlRenderer(model, evaluator, params, "x", "k", evaluated);
             String id = idOf(root);
             String nested = inner.render("x0." + id + " as id", root, wheres, scope.sorts(), true, false).hql() + " limit " + scope.limit();
             return "e0." + id + " in (select t.id from (" + nested + ") t)";
@@ -924,7 +956,7 @@ public final class HqlRenderer {
         String where = dmlWhere(wheres);
         if (scope.id() == null) return where;
         String byId = "e0." + idOf(root) + " = " + bindRaw(scope.id());
-        return where.isEmpty() ? byId : byId + " and " + where;
+        return where.isEmpty() ? byId : byId + " and " + bracketOr(where);
     }
 
     /**
@@ -976,9 +1008,30 @@ public final class HqlRenderer {
             captured = updates.captured();
             for (Assignment a : updates.items()) sets.add(target(a.target(), "") + " = " + assignValue(a));
         }
+        String version = versionStep(root);
+        if (version != null) sets.add(version);
         String hql = "insert into " + model.entityName(root) + " e0 (" + targetList(row) + ") values (" + values + ")"
                 + " on conflict(" + keyName + ") do update set " + String.join(", ", sets);
         return new RenderedQuery(hql, new LinkedHashMap<>(params));
+    }
+
+    /**
+     * The version change of the update part of an upsert, like {@code update versioned}: {@code version = e0.version + 1},
+     * or the time now for a time version. So another session with the old version gets an optimistic lock error.
+     *
+     * @param root the entity class
+     * @return the assignment, or {@code null} without {@code @Version} (a lambda cannot assign the version itself, U15)
+     */
+    private String versionStep(Class<?> root) {
+        String name = model.versionName(root).orElse(null);
+        if (name == null) return null;
+        Class<?> type = model.property(root, name).map(EntityModel.Property::javaType).orElse(null);
+        if (HostEvaluator.integral(type)) return name + " = e0." + name + " + 1";
+        Object now = type == java.time.Instant.class ? java.time.Instant.now()
+                : type == java.time.LocalDateTime.class ? java.time.LocalDateTime.now()
+                : type == java.sql.Timestamp.class ? new java.sql.Timestamp(System.currentTimeMillis())
+                : type == java.util.Date.class ? new java.util.Date() : null;
+        return now == null ? null : name + " = " + bindRaw(now);
     }
 
     /**
@@ -1137,9 +1190,12 @@ public final class HqlRenderer {
         List<String> parts = whereParts(wheres);
         collectGuards = false;
         if (parts.equals(List.of("1=0"))) return "1=0";
+        int conditions = parts.size();
         for (Map.Entry<String, Expr.Column> g : dmlGuards.entrySet()) {
             if (!whereLeftJoins.contains(g.getKey())) parts.add(path(g.getValue()) + " is not null");
         }
+        // joined with "and": a condition with a top-level "or" needs brackets now
+        if (parts.size() > conditions) parts.replaceAll(HqlRenderer::bracketOr);
         return String.join(" and ", parts);
     }
 
@@ -1290,26 +1346,33 @@ public final class HqlRenderer {
     private String subquery(Expr.Subquery q, String notInValue) {
         noteRead(q.entity());
         q.joins().forEach(j -> noteRead(j.entity()));
-        HqlRenderer inner = new HqlRenderer(model, evaluator, params, "s", "s" + q.root() + "j");
+        HqlRenderer inner = new HqlRenderer(model, evaluator, params, "s", "s" + q.root() + "j", evaluated);
         inner.parent = this;
         inner.ownRoot = q.root();
         inner.ownRootClass = q.entity();
         Map<Integer, Class<?>> joined = new LinkedHashMap<>();
         q.joins().forEach(j -> joined.put(j.root(), j.entity()));
         inner.ownJoined = joined;
+        inner.ownLeftJoined = q.joins().stream().filter(Expr.Subquery.Join::left).map(Expr.Subquery.Join::root)
+                .collect(java.util.stream.Collectors.toSet());
         inner.captured = captured;
         Object[] cap = captured;
         // the entity joins inside the subquery (D51): join Entity sN on ...
         List<String> joinTexts = new ArrayList<>();
         for (Expr.Subquery.Join j : q.joins()) {
             inner.leftJoins = true;          // a path in an ON condition must not drop rows (as in fromClause)
+            inner.onRoot = j.root();
             List<String> on = inner.whereParts(List.of(new Bound(j.on(), cap)));
             inner.leftJoins = false;
+            inner.onRoot = -1;
             joinTexts.add((j.left() ? " left join " : " join ") + model.entityName(j.entity()) + " s" + j.root()
                     + " on " + (on.isEmpty() ? "1=1" : String.join(" and ", on)));
         }
         List<String> parts = inner.whereParts(q.wheres().stream().map(p -> new Bound(p, cap)).toList());
         String alias = "s" + q.root();
+        // a selected value of one row (first(), or the rows of a limit) keeps the rows without the association, like the
+        // outer select (J1): the first row is chosen first, then its value is read, which can be NULL
+        inner.leftJoins = q.kind() == Expr.Subquery.Kind.SCALAR ? q.agg() == Expr.Subquery.Agg.NONE : q.limit() != null;
         String select = notInValue != null ? "1" : switch (q.kind()) {
             case EXISTS -> "1";
             case VALUES -> inner.value(q.select(), null);
@@ -1319,6 +1382,7 @@ public final class HqlRenderer {
                 default -> q.agg().name().toLowerCase(java.util.Locale.ROOT) + "(" + inner.value(q.select(), null) + ")";
             };
         };
+        inner.leftJoins = false;
         if (notInValue != null) parts.add(inner.value(q.select(), null) + " = " + notInValue);
         List<String> orders = q.limit() == null ? List.of()
                 : inner.orderBy(q.entity(), q.sorts().isEmpty() ? List.of() : List.of(new SortBound(q.sorts(), cap)), true);
@@ -1661,7 +1725,7 @@ public final class HqlRenderer {
     private boolean sortNonNull(Expr e) {
         return switch (e) {
             // a non-null value is still NULL behind a missing association, unless every association step is required (A4)
-            case Expr.Column c -> c.nonNull() && allStepsRequired(c);
+            case Expr.Column c -> c.nonNull() && !nullableRoot(c.root()) && allStepsRequired(c);
             case Expr.Const c -> !c.isNull();
             case Expr.Case c -> c.values().stream().allMatch(this::sortNonNull) && sortNonNull(c.otherwise());
             case Expr.Arith a -> sortNonNull(a.left()) && sortNonNull(a.right()) && a.op() != ArithOp.DIV && a.op() != ArithOp.REM;
@@ -1688,6 +1752,9 @@ public final class HqlRenderer {
             case Pred.Cmp c when isHostLike(c.left()) && isHostLike(c.right()) ->
                     bool(javaCompare(c.op(), eval(c.left()), eval(c.right()), c.nullSafe()));
             case Pred.IsNull n when isHostLike(n.operand()) -> bool(eval(n.operand()) == null);
+            // a column that is never NULL (id, primitive, nullable = false), unless its root is left-joined
+            case Pred.IsNull n when n.operand() instanceof Expr.Column c && c.nonNull() && !c.association().contains(true)
+                    && !nullableRoot(c.root()) -> Pred.Bool.FALSE;
             case Pred.Truth t when isHostLike(t.operand()) -> bool(truthValue(eval(t.operand()), t));
             case Pred.Not n -> {
                 Pred x = fold(n.operand());
@@ -2007,7 +2074,13 @@ public final class HqlRenderer {
         if (c.stream().anyMatch(Objects::isNull)) {
             throw LqlMessage.IN_COLLECTION_NULL_ELEMENT.exception();
         }
-        if (c.isEmpty()) return positive ? "1=0" : "1=1";
+        if (c.isEmpty()) {
+            if (positive) return "1=0";
+            // "not in" is meant only for rows that have the association, for an empty list too (the same rows as with a
+            // list that matches nothing); a path with Kotlin ?. has no such check
+            Expr.Column step = JoinPlanner.strictStep(value);
+            return step == null ? "1=1" : value(step, null) + " is not null";
+        }
         String x = value(value, null);
         List<Object> list = new ArrayList<>();
         Class<?> peer = peerType(value);
@@ -2056,10 +2129,11 @@ public final class HqlRenderer {
                 yield bind(v, peer);
             }
             case Expr.Const c -> literal(c, peer);
+            // the parts of a calculation keep their own Java types: status / 2.0 compared with an int column stays / 2.0
             case Expr.Arith a -> a.op() == ArithOp.REM
-                    ? "mod(" + value(a.left(), peer) + ", " + value(a.right(), peer) + ")"
-                    : "(" + value(a.left(), peer) + " " + a.op().symbol() + " " + value(a.right(), peer) + ")";
-            case Expr.Neg n -> "-(" + value(n.operand(), peer) + ")";
+                    ? "mod(" + value(a.left(), null) + ", " + value(a.right(), null) + ")"
+                    : "(" + value(a.left(), null) + " " + a.op().symbol() + " " + value(a.right(), null) + ")";
+            case Expr.Neg n -> "-(" + value(n.operand(), null) + ")";
             case Expr.Coalesce c -> "coalesce(" + value(c.first(), peer) + ", " + value(c.second(), peerType(c.first())) + ")";
             case Expr.Case c -> caseWhen(c, peer);
             case Expr.Subquery q -> subquery(q, null);
@@ -2069,6 +2143,7 @@ public final class HqlRenderer {
                 default -> a.fn().name().toLowerCase(java.util.Locale.ROOT) + "(" + value(a.arg(), null) + ")";
             };
             // a database function: always function('<key>' as <type>, ...) (ROADMAP M11, D31)
+            case Expr.Func f when f.isCast() -> "cast(" + value(f.args().get(0), null) + " as " + f.sql() + ")";
             // a standard HQL function from a String method: lower(e0.name), substring(e0.name, 1, 3) (ROADMAP D74)
             case Expr.Func f when f.builtin() -> {
                 StringBuilder out = new StringBuilder(f.key()).append('(');
@@ -2143,15 +2218,19 @@ public final class HqlRenderer {
             }
             return expr + "." + String.join(".", names);
         }
+        boolean missing = nullableRoot(c.root());         // the step before can be missing: then this one can be too
         for (int i = 0; i < names.size(); i++) {
             boolean last = i == names.size() - 1;
             boolean fkOnly = c.idPath() && i == names.size() - 2;
             if (!last && c.association().get(i) && !fkOnly) {
+                if (c.root() == onRoot) throw LqlMessage.JOIN_ON_OWN_PATH.exception(String.join(".", names));
                 String key = expr + "." + names.get(i);
-                boolean left = (leftJoins && !requiredStep(c, i)) || whereLeftJoins.contains(JoinPlanner.key(c.root(), names.subList(0, i + 1)));
+                boolean left = (leftJoins && (missing || !requiredStep(c, i))) || whereLeftJoins.contains(JoinPlanner.key(c.root(), names.subList(0, i + 1)));
                 int owner = c.root();
                 if (parent != null) noteRead(stepClass(rootClass(c.root()), names, i));
-                expr = joins.computeIfAbsent(key, k -> new Join(joinPrefix + (joins.size() + 1), left, owner, false)).alias();
+                Join join = joins.computeIfAbsent(key, k -> new Join(joinPrefix + (joins.size() + 1), left, owner, false));
+                missing = join.left();
+                expr = join.alias();
             } else {
                 expr = expr + "." + names.get(i);
             }
@@ -2183,12 +2262,21 @@ public final class HqlRenderer {
         return ":" + name;
     }
 
+    /**
+     * Computes a captured value once per rendering, however often the renderer needs it: {@code n.incrementAndGet()} in a
+     * condition runs one time, as in Java. The key is the place in the lambda (the node itself) and the captured values
+     * of that lambda object, so each row of a batch insert has its own values.
+     *
+     * @param e an expression without entity parts
+     * @return the value, may be null
+     */
     private Object eval(Expr e) {
-        if (e instanceof Expr.Host h) {
-            // p.equals(column) is a comparison, the same as column.equals(p): a null p is bound as NULL (D48)
-            return evaluator.eval(h, captured);
-        }
-        return evaluator.eval(e, captured);
+        if (e instanceof Expr.Const) return evaluator.eval(e, captured);
+        Map<Expr, Object> known = evaluated.computeIfAbsent(captured, k -> new java.util.IdentityHashMap<>());
+        if (known.containsKey(e)) return known.get(e);
+        Object v = evaluator.eval(e, captured);
+        known.put(e, v);
+        return v;
     }
 
     private static boolean isHostLike(Expr e) {
@@ -2220,12 +2308,14 @@ public final class HqlRenderer {
 
     @SuppressWarnings({"unchecked", "rawtypes"})
     private static boolean javaCompare(CmpOp op, Object a, Object b, boolean nullSafe) {
-        if (op == CmpOp.EQ) return Objects.equals(norm(a), norm(b));
-        if (op == CmpOp.NE) return !Objects.equals(norm(a), norm(b));
+        boolean numbers = a instanceof Number && b instanceof Number;
+        if (op == CmpOp.EQ || op == CmpOp.NE) {
+            boolean same = numbers && !(a instanceof java.math.BigDecimal && b instanceof java.math.BigDecimal)
+                    ? compareNumbers((Number) a, (Number) b) == 0 : Objects.equals(a, b);
+            return same == (op == CmpOp.EQ);
+        }
         if (a == null || b == null) throw LqlMessage.NULL_ORDER_COMPARE.exception(op);
-        int c = a instanceof Number x && b instanceof Number y
-                ? Double.compare(x.doubleValue(), y.doubleValue())
-                : ((Comparable) a).compareTo(b);
+        int c = numbers ? compareNumbers((Number) a, (Number) b) : ((Comparable) a).compareTo(b);
         return switch (op) {
             case LT -> c < 0;
             case LE -> c <= 0;
@@ -2235,7 +2325,19 @@ public final class HqlRenderer {
         };
     }
 
-    private static Object norm(Object v) {
-        return v instanceof Number n && !(v instanceof java.math.BigDecimal) ? (Object) n.doubleValue() : v;
+    /**
+     * Compares two numbers like Java: as {@code double} when one of them is a {@code double} or {@code float}, else by
+     * their exact values, so two {@code long} ids above 2^53 stay different.
+     *
+     * <p>Example: 9007199254740993 and 9007199254740992 give 1; 5 and 5.0 give 0.
+     *
+     * @param x a number
+     * @param y a number
+     * @return negative, 0 or positive
+     */
+    private static int compareNumbers(Number x, Number y) {
+        boolean floating = x instanceof Double || x instanceof Float || y instanceof Double || y instanceof Float;
+        return floating ? Double.compare(x.doubleValue(), y.doubleValue())
+                : HostEvaluator.decimal(x).compareTo(HostEvaluator.decimal(y));
     }
 }

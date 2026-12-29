@@ -1,8 +1,8 @@
 package org.lambdaql.engine.sem;
 
 import org.lambdaql.i18n.LqlMessage;
-import org.lambdaql.LambdaQLException;
-import org.lambdaql.LambdaAnalysisException;
+import org.lambdaql.exception.LambdaQLException;
+import org.lambdaql.exception.LambdaAnalysisException;
 import org.lambdaql.engine.decode.Decoder;
 import org.lambdaql.engine.decode.Node;
 import org.lambdaql.engine.ir.Expr;

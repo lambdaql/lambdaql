@@ -1,9 +1,6 @@
 <a id="9-kotlin-notes"></a>
 # 9. Kotlin notes
 
-> [!IMPORTANT]
-> This page is older than the Korean manual. See the [Korean page](../../ko/kotlin/09-kotlin-notes.md) for the latest rules.
-
 [Kotlin track](README.md) | [Manual home](../README.md) | Previous: [8. Procedures and DB functions](08-procedures-functions.md) | Next: [10. Rules and limits](10-rules-and-limits.md) | [Java version of this page: 9. Java notes](../java/09-java-notes.md)
 
 Common pages: [1. Overview](../01-overview.md) · [11. Errors and languages](../11-errors-and-languages.md)
@@ -524,7 +521,7 @@ This table comes from compiler checks of 126 operator forms (kotlinc 2.3.21, sec
 | `==`, `!=` | Supported ([9.4](#94-equality----and-areequal)) |
 | `===`, `!==` | Supported, value comparison |
 | enum `==` | Supported |
-| entity `==` entity | **Rejected** (`LQL-3011`). Compare the ids |
+| entity `==` entity | Supported, id comparison (see [3.13](03-where.md#313-association-paths)) |
 | Value object (`@Embedded`) `==`, `!=` | Supported. Expanded per column (see [3.13](03-where.md#313-association-paths)). Ordering comparisons are `LQL-3012` |
 | `+ - *`, unary `-` | Supported |
 | `%` | Supported, written as `mod` |
@@ -691,7 +688,7 @@ KC1 to KC5 are found when the lambda is loaded. In this case lambdaQL stops at o
 | KC10 | *(removed by D21)* | – | – |
 | KC11 | Your own non-inline extension function or extension property, entity `operator` functions | lambdaQL cannot see inside the call | Make it an `inline fun` or write the condition directly |
 | KC12 | `n++` on a captured variable | The lambda writes to a variable | Compute the value outside the lambda |
-| KC13 | entity `==` entity (`it.customer == c`) | Not supported (`LQL-3011`) | `it.customer?.id == c.id` |
+| KC13 | *(removed by D82)* | – | – |
 | KC14 | `isNaN()` | Not supported | Do not store NaN. See [10.5](10-rules-and-limits.md#105-kotlin-and-sql-differences) |
 | KC15 | `@JvmField` entity properties | Field access, not a getter | A normal `var` / `val` |
 | KC16 | Changed getter names: `internal` properties, `value class`, `@get:JvmName` | The getter cannot be mapped to a JPA attribute | A normal public property |

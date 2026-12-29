@@ -50,7 +50,7 @@ public class GroupedQuery<T> {
      * @param clause the select lambda, for example {@code o -> new Stat(o.getCustomer().getId(), Agg.count())}
      * @param <R>    the value type
      * @return the value query
-     * @throws org.lambdaql.LambdaAnalysisException if a value without an aggregate is not a group key (J3)
+     * @throws org.lambdaql.exception.LambdaAnalysisException if a value without an aggregate is not a group key (J3)
      */
     public <R> ValueQuery<R> select(SelectQuery.Select<T, R> clause) {
         var ref = QueryContext.read(clause);

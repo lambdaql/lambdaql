@@ -1,7 +1,7 @@
 <a id="13-spring-boot-3-and-4"></a>
 # 13. Spring Boot 3 and 4
 
-[Manual home](README.md) | Tracks: [Java](java/README.md) | [Kotlin](kotlin/README.md) | Previous: 12. Spring Data JPA ([Java](java/12-spring-data-jpa.md) | [Kotlin](kotlin/12-spring-data-jpa.md))
+[Manual home](README.md) | Tracks: [Java](java/README.md) | [Kotlin](kotlin/README.md) | Previous: 12. Spring Data JPA ([Java](java/12-spring-data-jpa.md) | [Kotlin](kotlin/12-spring-data-jpa.md)) | Next: 14. Transaction handles ([Java](java/14-transactions.md) | [Kotlin](kotlin/14-transactions.md))
 
 This page is for both languages.
 
@@ -36,7 +36,7 @@ Spring Boot 4, Gradle (Groovy DSL):
 
 ```groovy
 dependencies {
-    implementation 'io.github.lambdaql:lambdaql-spring-boot-starter-boot4:1.1.0'
+    implementation 'io.github.lambdaql:lambdaql-spring-boot-starter-boot4:1.1.1'
 }
 ```
 
@@ -44,7 +44,7 @@ Spring Boot 3, Gradle (Kotlin DSL):
 
 ```gradle-kts
 dependencies {
-    implementation("io.github.lambdaql:lambdaql-spring-boot-starter-boot3:1.1.0")
+    implementation("io.github.lambdaql:lambdaql-spring-boot-starter-boot3:1.1.1")
 }
 ```
 
@@ -54,7 +54,7 @@ Maven:
 <dependency>
   <groupId>io.github.lambdaql</groupId>
   <artifactId>lambdaql-spring-boot-starter-boot4</artifactId>
-  <version>1.1.0</version>
+  <version>1.1.1</version>
 </dependency>
 ```
 
@@ -106,4 +106,4 @@ Running on JDK 24 was not checked (not verified).
 
 ---
 
-[Manual home](README.md) | Previous: 12. Spring Data JPA ([Java](java/12-spring-data-jpa.md) | [Kotlin](kotlin/12-spring-data-jpa.md))
+[Manual home](README.md) | Previous: 12. Spring Data JPA ([Java](java/12-spring-data-jpa.md) | [Kotlin](kotlin/12-spring-data-jpa.md)) | Next: 14. Transaction handles ([Java](java/14-transactions.md) | [Kotlin](kotlin/14-transactions.md))

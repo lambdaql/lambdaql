@@ -1,4 +1,4 @@
-package org.lambdaql;
+package org.lambdaql.exception;
 
 import org.lambdaql.i18n.LqlMessage;
 

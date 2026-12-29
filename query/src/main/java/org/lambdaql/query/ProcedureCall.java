@@ -26,7 +26,7 @@ public class ProcedureCall<R> {
      * Runs the call.
      *
      * @return the result, or null for {@code exec}
-     * @throws org.lambdaql.LambdaQLException if the stub does not match the database procedure (PR2) or the result
+     * @throws org.lambdaql.exception.LambdaQLException if the stub does not match the database procedure (PR2) or the result
      *                                        does not fit the return type
      */
     public R execute() {

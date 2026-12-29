@@ -6,9 +6,9 @@ import org.junit.jupiter.api.Assertions.assertInstanceOf
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
-import org.lambdaql.DbOnlyException
-import org.lambdaql.LambdaQLException
-import org.lambdaql.UnsupportedLambdaShapeException
+import org.lambdaql.exception.DbOnlyException
+import org.lambdaql.exception.LambdaQLException
+import org.lambdaql.exception.UnsupportedLambdaShapeException
 import org.lambdaql.i18n.LqlMessages
 import org.lambdaql.query.ManualKotlinFunctionTest.OrderFns
 import org.springframework.beans.factory.annotation.Autowired

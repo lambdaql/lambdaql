@@ -1,7 +1,7 @@
 package org.lambdaql.engine.load;
 
 import org.lambdaql.i18n.LqlMessage;
-import org.lambdaql.LambdaAnalysisException;
+import org.lambdaql.exception.LambdaAnalysisException;
 
 import java.io.IOException;
 import java.io.ObjectOutputStream;

@@ -540,6 +540,7 @@ assertEquals("select e0 from Order e0 left join Customer e1 on e0.customer is no
     + " where e1.id is null or e1.name = 'Kim'", q.toHql().hql())
 ```
 
+- `on` 조건에서 지금 조인하는 엔티티의 연관을 거치는 경로(`{ cu, o -> o.customer!!.name == cu.name }`)는 `LQL-4066`으로 거부합니다. 그 연관을 별도 엔티티로 먼저 조인하거나 id로 비교합니다.
 - `c == null`은 "짝이 없음"을 뜻합니다. lambdaQL은 이를 `e1.id is null`(조인한 엔티티의 `@Id`)로 씁니다.
   람다 표현식 파라미터 `c`는 non-null 타입이므로 Kotlin 컴파일러가 `c == null`이 항상 false라는 경고를 낼 수 있습니다. lambdaQL은 이 식을 "짝이 없음"으로 읽습니다.
 - `leftJoin` 뒤에 조인한 엔티티의 컬럼에 거는 조건은 **SQL의 의미**를 따릅니다. 짝이 없으면 컬럼이 NULL이므로 조건이 참이 아니고, 그 행은 결과에서 빠집니다.
@@ -850,6 +851,7 @@ Hibernate 7.4는 파생 테이블의 컬럼에 `c0`, `c1`, `c2` 같은 이름을
 
 - 행 타입은 **Kotlin 데이터 클래스**(또는 Java record)여야 합니다.
   lambdaQL은 데이터 클래스 속성에서 주 생성자의 순서대로 컬럼 이름을 가져옵니다.
+- `select`는 클래스의 주 생성자를 모든 속성과 함께 호출해야 합니다. 다른 생성자를 호출하면 `LQL-3078`이 발생합니다.
 - 일반 클래스, `Pair`, `Triple`, 값 하나는 여기서 사용할 수 없습니다. lambdaQL이 컬럼 이름을 정할 수 없기 때문입니다. 이 경우 `TranslationException`(`LQL-3064`)이 발생합니다.
 
 <!-- region: ManualKotlinSelectTest.kt#derived-row-type -->

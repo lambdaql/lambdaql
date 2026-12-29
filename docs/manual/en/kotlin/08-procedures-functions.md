@@ -604,7 +604,7 @@ qb.from(Order::class.java).where { it.price > CheckFns.nondet(base)!! }.toHql()
 
 - `OFF`: no check and no metadata query.
 - `WARN` (default): logs warnings.
-- `STRICT`: in the cases where `WARN` would log a warning (`LQL-5001`, `LQL-5007`, `LQL-5012`), the analysis fails with `org.lambdaql.NonSargableException` (`LQL-3066`).
+- `STRICT`: in the cases where `WARN` would log a warning (`LQL-5001`, `LQL-5007`, `LQL-5012`), the analysis fails with `org.lambdaql.exception.NonSargableException` (`LQL-3066`).
 
 Set it per persistence unit with `SargablePolicy.register(emf, SargableMode.STRICT)`, and remove it with `SargablePolicy.unregister(emf)`. In Spring, use `lambdaql.sargable.mode=STRICT` (see [12](12-spring-data-jpa.md)).
 The check runs once per lambda, when the analysis result is put into the shared cache. So register the mode before the first query.

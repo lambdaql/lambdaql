@@ -1,9 +1,6 @@
 <a id="10-rules-and-limits-java"></a>
 # 10. Rules and limits (Java)
 
-> [!IMPORTANT]
-> This page is older than the Korean manual. See the [Korean page](../../ko/java/10-rules-and-limits.md) for the latest rules.
-
 [Java track](README.md) | [Manual home](../README.md) | Previous: [9. Java notes](09-java-notes.md) | Next: [11. Errors and languages](../11-errors-and-languages.md) | [Kotlin version of this page](../kotlin/10-rules-and-limits.md)
 
 Common pages: [1. Overview](../01-overview.md) · [11. Errors and languages](../11-errors-and-languages.md)
@@ -130,7 +127,7 @@ In `SargableMode.STRICT`, the analysis fails instead of warning (`LQL-3066`).
 
 - `OFF`: no check, and no metadata query.
 - `WARN` (default): logs warnings.
-- `STRICT`: in the cases where `WARN` would log a warning (`LQL-5001`, `LQL-5007`, `LQL-5012`), the analysis fails with `org.lambdaql.NonSargableException` (`LQL-3066`).
+- `STRICT`: in the cases where `WARN` would log a warning (`LQL-5001`, `LQL-5007`, `LQL-5012`), the analysis fails with `org.lambdaql.exception.NonSargableException` (`LQL-3066`).
 
 Set it per persistence unit with `SargablePolicy.register(emf, SargableMode.STRICT)`, and remove it with `SargablePolicy.unregister(emf)`. In Spring, use `lambdaql.sargable.mode=STRICT` (see [12](12-spring-data-jpa.md)).
 The check runs once per lambda expression, when the analysis result is put into the shared cache. So register the mode before the first query.
@@ -168,6 +165,8 @@ Example code: [`ManualJavaRulesTest.java`](https://github.com/lambdaql/lambdaql/
 | `o.getCustomer() == null \|\| o.getCustomer().getName().equals(p)` | `e0.customer is null or j1.name = :p1` + `left join e0.customer j1` | Selected without a customer (same as Java) |
 | `o.getCustomer() == null \|\| o.getCustomer().getName() == null` | `e0.customer is null or (e0.customer is not null and j1.name is null)` + `left join e0.customer j1` | `e0.customer is not null` is added to an `is null` comparison through a path |
 | `o.getCustomer().getName()` used only in `orderBy` or `select` | `j1.name` + `left join e0.customer j1`. A required association (`optional = false`) uses `join` | Without a customer, the column is NULL |
+| `(int) o.getPrice()`, `o.getTotal().intValue()` (a cast that cuts the fraction) | An error (`LQL-3077`). A cast between whole numbers and a widening cast are not written in the HQL | Java cuts the fraction, and each database rounds differently. Use a range condition or `@SqlFunction` |
+| `(double) o.getCnt() / o.getStatus()` | `(cast(e0.cnt as Double) / e0.status)` | Divides with a fraction, as in Java |
 | `o.getCustomer() == null`, `o.getCustomer() != null` | `e0.customer is null`, `e0.customer is not null` (FK column, no join) | Orders without a customer / orders with a customer |
 | `o.getCustomer().getId()` | `e0.customer.id` (FK column, no join) | NULL without a customer |
 | `ids.contains(o.getId())` | `e0.id in (:p1)` | id is NULL: not selected |
@@ -202,7 +201,7 @@ A short form of the rule table in the design (section 3.6).
 | R5 | `Objects.equals(a, b)`, `"x".equals(a)`, `Boolean.TRUE.equals(a)` | Same as R2 |
 | R6 | `!`, `&&`, `\|\|` | `NOT`, `AND`, `OR`. SQL three-valued logic |
 | R7 | String value comparison | Follows the **database collation** (case, trailing spaces). Oracle treats `''` as NULL |
-| R8 | Entity `==` entity | Rejected (`LQL-3011`). Compare the ids |
+| R8 | Entity `==` entity, `equals`, `Objects.equals` | Compared by id (`o.getCustomer() == c` -> `e0.customer = :p1`), no join. SQL meaning |
 | R9 | Captured value | A bind parameter with the value at run time |
 | R10 | Property access | Getter call, mapped to a JPA property |
 | R11 to R23 | Kotlin rules | See the [Kotlin version of this page](../kotlin/10-rules-and-limits.md) |
@@ -254,6 +253,7 @@ More differences:
 | `BigDecimal` division and function results | Java scale rules | The database sets the scale (for example, for function results H2 gives 1, MariaDB and Oracle give 0) | Documented |
 | Unicode case-insensitivity (`ſ`, `İ`) | Java rules | Database collation | Follows the database |
 | String length | UTF-16 units | H2 uses UTF-16 units, MariaDB uses code points | Documented |
+| Comparing text joined with a number (`(o.getDescription() + "-" + o.getCnt()).equals("a-5")`) | Compared as it is | MariaDB fails with `Illegal mix of collations` when the column and the connection have different collations | Set `connectionCollation` in the JDBC URL to the collation of the column (for example, `connectionCollation=utf8mb4_unicode_ci`) |
 | String concatenation with NULL | The text `"null"` | NULL (Oracle: `NULL \|\| 'x'` is `'x'`) | Follows the database. Joining only captured values is computed in Java |
 | String positions | Counted from 0. `indexOf` gives -1 when not found | Counted from 1. `locate` gives 0 when not found | Positions are moved by 1 (`substring(x, a + 1)`, `locate(s, x) - 1`) |
 | `LocalDateTime.now()` in a lambda expression | App time | – | Bound as **app time**. Database time (`current_timestamp`) is not supported |
@@ -357,7 +357,6 @@ For most forms in this list, lambdaQL throws a clear error.
 | Boolean ternary operator `c ? x : y` | `&&` / `\|\|`. A ternary operator that chooses a value is supported: a bind parameter with only captured values and constants, and `case when` with entity values ([3.11](03-where.md#311-values-chosen-by-a-condition)) |
 | (Supported: `c ? x : false`, `c ? true : x`, `c ? false : true`) | They mean `AND`, `OR` and `NOT` |
 | `&`, `\|`, `^`, which do not short-circuit | `&&`, `\|\|` |
-| Entity `==` entity (`o.getCustomer() == c`) | `o.getCustomer().getId() == c.getId()` (`LQL-3011`) |
 | A size comparison of value objects (`@Embedded`), a comparison with another type (`LQL-3012`) | Compare the fields. Equality comparison with the same type (`equals`, `==`, `!=`, `null`) is supported |
 | Collection paths (`c.getOrders()...`, `@OneToMany`, `@ManyToMany`, `LQL-3010`) | An `exists()` subquery or a join |
 | `c.getOrders().contains(x)` | An `exists()` subquery |
@@ -391,7 +390,7 @@ For most forms in this list, lambdaQL throws a clear error.
 | A `Direction` argument used with sort functions (`orderBy(o -> desc(o.getPrice()), dir)`, `LQL-3069`) | `orderBy(o -> sort(o.getPrice(), dir))` or one key: `orderBy(o -> o.getPrice(), dir)` |
 | One string with both a sort name and a direction (`"price,desc_nulls_last"`) | `Direction.parse(text)` for the direction, `SortSpec.ofPath` for the name. The sort policy checks the name ([4.10](04-order-paging.md#sort-policy)) |
 | Sorting by a column of a joined entity or an association path with `distinct()` on a join result (`LQL-3046`) | Sort by a column of the main entity itself, or use an `exists` subquery |
-| A collection fetch join with `limit` / `offset` | Page first, then load the collection |
+| Reading a collection with one `join fetch` in the main query (the collection and the page in one SQL statement) | `fetch(c -> c.getOrders())`. The collection is read by a separate query for the owners, so it works together with `limit` / `offset` ([4.13](04-order-paging.md#413-fetching-associations)) |
 | `ignoreCase()` of Spring `Sort` ([12.5](12-spring-data-jpa.md#125-spring-sort-and-pageable)) | A sort without `ignoreCase()` |
 | Function keys (`lower(name)`) | – |
 | Sorting by an aggregate alias (`desc(s.total())`) | – |

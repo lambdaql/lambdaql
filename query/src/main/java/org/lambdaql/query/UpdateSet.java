@@ -30,7 +30,7 @@ public class UpdateSet<T> {
      *
      * @param assign the assignment lambda
      * @return this
-     * @throws org.lambdaql.LambdaAnalysisException if the lambda breaks a rule, also together with earlier
+     * @throws org.lambdaql.exception.LambdaAnalysisException if the lambda breaks a rule, also together with earlier
      *                                                       {@code set} calls (U3, U4)
      */
     public UpdateSet<T> set(Assign<T> assign) {
@@ -44,7 +44,7 @@ public class UpdateSet<T> {
      *
      * @param assign the assignment lambda
      * @return this
-     * @throws org.lambdaql.LambdaAnalysisException if the lambda breaks a rule
+     * @throws org.lambdaql.exception.LambdaAnalysisException if the lambda breaks a rule
      */
     public UpdateSet<T> set(AssignSub<T> assign) {
         sets.add(DmlParts.withSub(context, entityClass, assign));

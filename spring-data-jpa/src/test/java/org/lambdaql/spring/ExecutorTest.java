@@ -112,7 +112,7 @@ class ExecutorTest {
             // the client sends "level"; lambdaQL sorts by grade
             List<Member> rows = repository.findAll(m -> m.isActive(), Sort.by(Sort.Order.desc("level"), Sort.Order.asc("name")));
             // a property that is not in the rules
-            assertThrows(org.lambdaql.SortNotAllowedException.class,
+            assertThrows(org.lambdaql.exception.SortNotAllowedException.class,
                     () -> repository.findAll(m -> m.isActive(), Sort.by("grade")));
             // @end
             assertEquals(all.stream().filter(Member::isActive).sorted(GRADE_DESC_NULLS_LAST.thenComparing(Member::getName))

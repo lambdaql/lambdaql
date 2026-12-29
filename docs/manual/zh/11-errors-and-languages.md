@@ -85,7 +85,7 @@ assertEquals("[LQL-4014] limit은 0 이상이어야 합니다: -1", LqlMessage.L
 <a id="exceptions"></a>
 ## 异常
 
-所有 lambdaQL 异常都继承 `org.lambdaql.LambdaQLException`。它是 `RuntimeException`，因此在 Kotlin 和 Java 中以相同方式处理。
+所有 lambdaQL 异常都继承 `org.lambdaql.exception.LambdaQLException`。它是 `RuntimeException`，因此在 Kotlin 和 Java 中以相同方式处理。
 异常类由错误码范围决定。
 
 | 异常 | 错误码 | 发生时机 | 示例 |
@@ -98,7 +98,7 @@ assertEquals("[LQL-4014] limit은 0 이상이어야 합니다: -1", LqlMessage.L
 | `NonSargableException` | `LQL-3066` | 在 `SargableMode.STRICT` 下分析无法使用索引的条件（对应 `LQL-5001`、`LQL-5007`、`LQL-5012`）时。`TranslationException` 的子类 | `OrderFns.discount(o.getTotal()) > 100`、`o.getCnt() * 2 > n` |
 | `SortNotAllowedException` | `LQL-4040` | 在 `SortMode.STRICT` 下外部排序（Spring `Sort`、`SortSpec.ofPath`）使用了排序规则中没有的名称时 | 只允许 `name` 时的 `Sort.by("grade")`（见 [4.10 排序策略](java/04-order-paging.md#sort-policy)）。Web 应用通常以 HTTP 400 响应（[12.5](java/12-spring-data-jpa.md#sort-policy-with-spring)） |
 
-这些类都在 `org.lambdaql` 包中。
+这些类都在 `org.lambdaql.exception` 包中。
 
 **标准异常保持其类型。** Java 代码期望 JDK 或 JPA 异常时，lambdaQL 抛出该类型，只在消息中加上错误码。
 

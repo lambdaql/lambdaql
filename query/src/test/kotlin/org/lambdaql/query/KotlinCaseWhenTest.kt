@@ -5,7 +5,7 @@ import org.lambdaql.query.By.asc
 import jakarta.persistence.EntityManagerFactory
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertThrows
-import org.lambdaql.LambdaQLException
+import org.lambdaql.exception.LambdaQLException
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired

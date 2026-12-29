@@ -1,7 +1,7 @@
 package org.lambdaql.engine.sem;
 
 import org.lambdaql.i18n.LqlMessage;
-import org.lambdaql.LambdaAnalysisException;
+import org.lambdaql.exception.LambdaAnalysisException;
 import org.lambdaql.engine.decode.Decoder;
 import org.lambdaql.engine.decode.Node;
 import org.lambdaql.engine.ir.Expr;
@@ -91,7 +91,7 @@ public final class SelectReader {
      * @param roots entity class of each entity parameter
      * @param model entity information
      * @return the path
-     * @throws org.lambdaql.LambdaQLException {@code LQL-3072} if a part is not an association (a column, an embedded
+     * @throws org.lambdaql.exception.LambdaQLException {@code LQL-3072} if a part is not an association (a column, an embedded
      *                                        value), {@code LQL-3073} if the body is not a getter chain (the entity
      *                                        itself, a calculation, a constructor), {@code LQL-3074} if the path goes
      *                                        past a collection
@@ -230,6 +230,7 @@ public final class SelectReader {
             case Expr.Neg n -> hasAggregate(n.operand());
             case Expr.Coalesce c -> hasAggregate(c.first()) || hasAggregate(c.second());
             case Expr.Case c -> c.exprs().stream().anyMatch(SelectReader::hasAggregate);
+            case Expr.Func f -> f.args().stream().anyMatch(SelectReader::hasAggregate);
             default -> false;
         };
     }
@@ -266,6 +267,7 @@ public final class SelectReader {
                 bare(c.second(), out);
             }
             case Expr.Case c -> c.exprs().forEach(x -> bare(x, out));
+            case Expr.Func f -> f.args().forEach(x -> bare(x, out));
             default -> { }
         }
     }

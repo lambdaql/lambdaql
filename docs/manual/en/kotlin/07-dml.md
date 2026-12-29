@@ -349,12 +349,13 @@ Example: [7.4](07-4-delete.md#delete-exactly-one-row-executeone). In a Spring re
 <a id="transactions"></a>
 ### Transactions
 
-Bulk statements need a transaction. lambdaQL opens a transaction only for a builder made with the `EntityManagerFactory` constructor.
+Bulk statements need a transaction. lambdaQL opens a transaction in two cases: when a builder made with the `EntityManagerFactory` constructor runs a statement, and for a transaction handle (`qb.begin()`).
 
 | Builder | Transaction |
 |---|---|
 | `QueryBuilder(entityManagerFactory)` | `execute()` and `executeOne()` open and commit their own transaction. On an error, they roll back |
 | A builder that uses an `EntityManager`: `QueryBuilder(entityManager)`, the Spring `QueryBuilder` bean, the repository executor | The caller's transaction (`@Transactional`, or the active transaction of that `EntityManager`). Without a transaction, it fails with `TransactionRequiredException` before it sends SQL (Java). In a Spring repository call, it becomes `InvalidDataAccessApiUsageException` (see [12.6](12-spring-data-jpa.md#126-transactions-and-exceptions)) |
+| A transaction handle: `qb.begin().use { tx -> ... }` | The transaction of the handle. It groups several statements into one transaction, and rolls all of them back if you do not `commit()` (see [14. Transaction handles](14-transactions.md)) |
 
 <a id="the-persistence-context-is-not-updated"></a>
 ### The persistence context is not updated

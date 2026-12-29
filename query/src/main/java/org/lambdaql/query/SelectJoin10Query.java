@@ -1,7 +1,6 @@
 package org.lambdaql.query;
 
 import org.lambdaql.engine.render.HqlRenderer;
-import org.lambdaql.engine.render.RenderedQuery;
 
 import java.io.Serializable;
 import java.util.ArrayList;
@@ -292,7 +291,7 @@ public class SelectJoin10Query<T, U, V, W, X, Y, Z, A, B, C> {
      * Runs the query and returns the main entities, each once (Hibernate removes the rows that the join repeats).
      *
      * @return the rows
-     * @throws org.lambdaql.TranslationException if a {@code fetch} path starts at a joined entity ({@code LQL-3075})
+     * @throws org.lambdaql.exception.TranslationException if a {@code fetch} path starts at a joined entity ({@code LQL-3075})
      */
     public List<T> toList() {
         return base.toList();
@@ -302,7 +301,7 @@ public class SelectJoin10Query<T, U, V, W, X, Y, Z, A, B, C> {
      * Returns the first main entity, or empty. Without {@code orderBy} there is no order by, so it is any matching row (D73).
      *
      * @return the first row
-     * @throws org.lambdaql.TranslationException if a {@code fetch} path starts at a joined entity ({@code LQL-3075})
+     * @throws org.lambdaql.exception.TranslationException if a {@code fetch} path starts at a joined entity ({@code LQL-3075})
      */
     public Optional<T> first() {
         return base.first();
@@ -375,7 +374,7 @@ public class SelectJoin10Query<T, U, V, W, X, Y, Z, A, B, C> {
      *
      * @param path the path lambda with all entities, for example {@code (o, c, i, e3, e4, e5, e6, e7, e8, e9) -> o.getCustomer()}
      * @return this query
-     * @throws org.lambdaql.TranslationException if the path does not end at an association ({@code LQL-3072}), is not a
+     * @throws org.lambdaql.exception.TranslationException if the path does not end at an association ({@code LQL-3072}), is not a
      *                                           getter chain ({@code LQL-3073}), or goes past a collection
      *                                           ({@code LQL-3074})
      */

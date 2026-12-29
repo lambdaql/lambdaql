@@ -15,8 +15,8 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
-import org.lambdaql.LambdaQLException
-import org.lambdaql.SortNotAllowedException
+import org.lambdaql.exception.LambdaQLException
+import org.lambdaql.exception.SortNotAllowedException
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.autoconfigure.AutoConfigurationPackage

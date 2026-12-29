@@ -4,7 +4,6 @@ import org.lambdaql.engine.ir.Expr;
 import org.lambdaql.engine.ir.Pred;
 
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -31,35 +30,7 @@ import java.util.Set;
  */
 final class JoinPlanner {
 
-    /** Above this number of free conditions the check is skipped and left join is used (always correct). */
-    private static final int MAX_FREE_ATOMS = 12;
-
     private JoinPlanner() {
-    }
-
-    /**
-     * Finds the association paths that need {@code left join}.
-     *
-     * @param condition all conditions of the query, joined with AND
-     * @return keys of the paths that need a left join, made by {@link #key(int, List)}
-     */
-    static Set<String> leftJoins(Pred condition) {
-        Set<List<Object>> prefixes = new LinkedHashSet<>();
-        for (Expr.Column c : columns(condition)) prefixes.addAll(joinPrefixes(c));
-        Set<String> out = new LinkedHashSet<>();
-        Map<List<Object>, Boolean> keeps = new HashMap<>();
-        for (List<Object> p : prefixes) {
-            int root = (Integer) p.get(0);
-            @SuppressWarnings("unchecked") List<String> names = (List<String>) p.get(1);
-            boolean left = false;
-            for (int len = 1; len <= names.size() && !left; len++) {
-                List<String> part = names.subList(0, len);
-                if (!prefixes.contains(List.of(root, part))) continue;
-                left = keeps.computeIfAbsent(List.of(root, part), k -> canKeepMissing(condition, root, part));
-            }
-            if (left) out.add(key(root, names));
-        }
-        return out;
     }
 
     /**
@@ -123,10 +94,10 @@ final class JoinPlanner {
         keys.sort(java.util.Comparator.comparingInt(String::length));
         Set<String> lefts = new LinkedHashSet<>();
         for (String key : keys) {
-            if (requiredSteps.contains(key)) continue;
             Expr.Column step = stepColumns.get(key);
             boolean parentLeft = false;
             for (int len = 1; len < step.path().size(); len++) parentLeft |= lefts.contains(key(step.root(), step.path().subList(0, len)));
+            if (requiredSteps.contains(key) && !parentLeft) continue;        // behind a left join it can be missing too
             if (parentLeft || canKeepWithout(nnf, step.root(), step.path())) lefts.add(key);
         }
         Map<String, Expr.Column> guards = new java.util.LinkedHashMap<>();
@@ -172,28 +143,25 @@ final class JoinPlanner {
         };
     }
 
-    /** Tells whether a row without the association {@code missing} can make the condition (in NNF) true. */
+    /**
+     * Tells whether a row without the association {@code missing} can make the condition (in NNF) true.
+     * <p>
+     * A literal that does not depend on the association can be true or false, and every literal is chosen on its own.
+     * In NNF only AND and OR are above the literals, and making a literal true never makes an AND or OR less true.
+     * So one look with all of these literals true is enough: if that is not TRUE, no other choice is.
+     */
     private static boolean canKeepWithout(Pred nnf, int root, List<String> missing) {
-        List<Pred> free = new ArrayList<>();
-        for (Pred lit : literals(nnf)) {
-            if (literalValue(lit, root, missing) == null && !free.contains(lit)) free.add(lit);
-        }
-        if (free.size() > MAX_FREE_ATOMS) return true;
-        for (long bits = 0; bits < (1L << free.size()); bits++) {
-            Map<Pred, Boolean> values = new HashMap<>();
-            for (int i = 0; i < free.size(); i++) values.put(free.get(i), (bits & (1L << i)) != 0);
-            if (evalNnf(nnf, values, root, missing) == Value.TRUE) return true;
-        }
-        return false;
+        return evalNnf(nnf, root, missing) == Value.TRUE;
     }
 
-    private static Value evalNnf(Pred p, Map<Pred, Boolean> free, int root, List<String> missing) {
+    /** The highest value of the condition (FALSE, UNKNOWN, TRUE) on a row without the association. */
+    private static Value evalNnf(Pred p, int root, List<String> missing) {
         return switch (p) {
             case Pred.Bool b -> b.value() ? Value.TRUE : Value.FALSE;
             case Pred.And a -> {
                 Value out = Value.TRUE;
                 for (Pred item : a.items()) {
-                    Value v = evalNnf(item, free, root, missing);
+                    Value v = evalNnf(item, root, missing);
                     if (v == Value.FALSE) yield Value.FALSE;
                     if (v == Value.UNKNOWN) out = Value.UNKNOWN;
                 }
@@ -202,15 +170,15 @@ final class JoinPlanner {
             case Pred.Or o -> {
                 Value out = Value.FALSE;
                 for (Pred item : o.items()) {
-                    Value v = evalNnf(item, free, root, missing);
+                    Value v = evalNnf(item, root, missing);
                     if (v == Value.TRUE) yield Value.TRUE;
                     if (v == Value.UNKNOWN) out = Value.UNKNOWN;
                 }
                 yield out;
             }
             default -> {
-                Value f = literalValue(p, root, missing);
-                yield f != null ? f : free.get(p) ? Value.TRUE : Value.FALSE;
+                Value v = literalValue(p, root, missing);
+                yield v != null ? v : Value.TRUE;
             }
         };
     }
@@ -231,7 +199,7 @@ final class JoinPlanner {
     /** The SQL value of a literal on a row where the association is missing (its columns are NULL). */
     private static Value sqlValue(Pred lit, int root, List<String> missing) {
         if (lit instanceof Pred.Not n) {
-            Value v = fixed(n.operand(), root, missing, true);
+            Value v = fixed(n.operand(), root, missing);
             if (v == null) return null;
             return switch (v) {
                 case TRUE -> Value.FALSE;
@@ -239,15 +207,19 @@ final class JoinPlanner {
                 case UNKNOWN -> Value.UNKNOWN;
             };
         }
-        return fixed(lit, root, missing, true);
+        return fixed(lit, root, missing);
     }
 
     /**
      * Tells whether the literal reads a column behind {@code missing} through a step written without {@code ?.}
-     * ({@code !!}, no mark, or Java) at {@code missing} or after it.
+     * ({@code !!}, no mark, or Java) at {@code missing} or after it. Only the columns that Java reads on every row count:
+     * {@code o.getStatus() == 1 ? "none" : o.getCustomer().getName()} does not read the customer when the status is 1, so
+     * an order without a customer can match it.
      */
     private static boolean strict(Pred lit, int root, List<String> missing) {
-        for (Expr.Column c : columns(lit)) {
+        List<Expr.Column> read = new ArrayList<>();
+        alwaysRead(lit, read);
+        for (Expr.Column c : read) {
             if (c.root() != root || c.path().size() <= missing.size() || !startsWith(c.path(), missing)) continue;
             for (int i = missing.size() - 1; i < c.path().size() - 1; i++) {
                 boolean fkOnly = c.idPath() && i == c.path().size() - 2;
@@ -255,6 +227,29 @@ final class JoinPlanner {
             }
         }
         return false;
+    }
+
+    /**
+     * Finds the deepest association step of a value that is written without {@code ?.}: the value is meant only for rows
+     * that have this association. A path that reads only the foreign key ({@code o.getCustomer().getId()}) counts too.
+     *
+     * <p>Example: {@code o.getCustomer().getName()} gives the column {@code e0.customer}; {@code o.getName()} gives null.
+     *
+     * @param value a normalized value
+     * @return the column of the association, or {@code null} if there is none
+     */
+    static Expr.Column strictStep(Expr value) {
+        List<Expr.Column> read = new ArrayList<>();
+        collect(value, read, true);
+        Expr.Column out = null;
+        for (Expr.Column c : read) {
+            for (int i = 0; i < c.path().size() - 1; i++) {
+                if (c.association().get(i) && !c.safeStep(i) && (out == null || i + 1 > out.path().size())) {
+                    out = prefixColumn(c, i + 1);
+                }
+            }
+        }
+        return out;
     }
 
     /** The association column of the first {@code len} steps of a path ({@code e0.customer}). */
@@ -274,89 +269,16 @@ final class JoinPlanner {
         };
     }
 
-    private static List<Pred> literals(Pred p) {
-        List<Pred> out = new ArrayList<>();
-        switch (p) {
-            case Pred.And a -> a.items().forEach(i -> out.addAll(literals(i)));
-            case Pred.Or o -> o.items().forEach(i -> out.addAll(literals(i)));
-            case Pred.Bool b -> { }
-            default -> out.add(p);
-        }
-        return out;
-    }
-
-    // ------------------------------------------------------------------ check
-
-    private static boolean canKeepMissing(Pred condition, int root, List<String> missing) {
-        return canKeepMissing(condition, root, missing, false);
-    }
-
-    /**
-     * Tells whether some row without the association {@code missing} makes the condition true.
-     *
-     * @param kotlin {@code false}: the Java null guard rule (columns behind the association are never read);
-     *               {@code true}: the left join rule of D54 (columns behind the association are NULL)
-     */
-    private static boolean canKeepMissing(Pred condition, int root, List<String> missing, boolean kotlin) {
-        List<Pred> free = new ArrayList<>();
-        for (Pred atom : atoms(condition)) {
-            if (fixed(atom, root, missing, kotlin) == null && !free.contains(atom)) free.add(atom);
-        }
-        if (free.size() > MAX_FREE_ATOMS) return true;
-        for (long bits = 0; bits < (1L << free.size()); bits++) {
-            Map<Pred, Boolean> values = new HashMap<>();
-            for (int i = 0; i < free.size(); i++) values.put(free.get(i), (bits & (1L << i)) != 0);
-            if (eval(condition, values, root, missing, kotlin) == Value.TRUE) return true;
-        }
-        return false;
-    }
-
     private enum Value { TRUE, FALSE, UNKNOWN }
-
-    private static Value eval(Pred p, Map<Pred, Boolean> free, int root, List<String> missing, boolean kotlin) {
-        return switch (p) {
-            case Pred.Bool b -> b.value() ? Value.TRUE : Value.FALSE;
-            case Pred.Not n -> switch (eval(n.operand(), free, root, missing, kotlin)) {
-                case TRUE -> Value.FALSE;
-                case FALSE -> Value.TRUE;
-                case UNKNOWN -> Value.UNKNOWN;
-            };
-            case Pred.And a -> {
-                Value out = Value.TRUE;
-                for (Pred item : a.items()) {
-                    Value v = eval(item, free, root, missing, kotlin);
-                    if (v == Value.FALSE) yield Value.FALSE;
-                    if (v == Value.UNKNOWN) out = Value.UNKNOWN;
-                }
-                yield out;
-            }
-            case Pred.Or o -> {
-                Value out = Value.FALSE;
-                for (Pred item : o.items()) {
-                    Value v = eval(item, free, root, missing, kotlin);
-                    if (v == Value.TRUE) yield Value.TRUE;
-                    if (v == Value.UNKNOWN) out = Value.UNKNOWN;
-                }
-                yield out;
-            }
-            default -> {
-                Value f = fixed(p, root, missing, kotlin);
-                yield f != null ? f : free.get(p) ? Value.TRUE : Value.FALSE;
-            }
-        };
-    }
 
     /**
      * Gives the value of a single condition on a row where the association {@code missing} is NULL
      * (and its parent exists).
      *
-     * @param kotlin {@code true} for the left join rule of D54: a column behind the association is NULL, so its
-     *               {@code is null} is TRUE, and a condition that can be true on NULL ({@code coalesce}, a database
-     *               function, a null-safe comparison) is free
-     * @return TRUE / FALSE / UNKNOWN, or {@code null} if the condition does not depend on the association
-     *         (or, with {@code kotlin}, can be anything)
+     * @return TRUE / FALSE / UNKNOWN, or {@code null} if the condition does not depend on the association or can be
+     *         anything: a condition that can be true on NULL ({@code coalesce}, a database function, a ternary)
      */
-    private static Value fixed(Pred atom, int root, List<String> missing, boolean kotlin) {
+    private static Value fixed(Pred atom, int root, List<String> missing) {
         if (atom instanceof Pred.IsNull n && n.operand() instanceof Expr.Column c && c.root() == root
                 && c.association().get(c.path().size() - 1)) {
             if (c.path().equals(missing)) return Value.TRUE;               // o.customer is null
@@ -367,7 +289,6 @@ final class JoinPlanner {
             if (c.root() == root && c.path().size() > missing.size() && startsWith(c.path(), missing)) behind = true;
         }
         if (!behind) return null;
-        if (!kotlin) return Value.UNKNOWN;                                // j1.name: never read in Java
         if (nullTolerant(atom)) return null;                              // coalesce(j1.name, 'x') = 'x' can be true
         if (atom instanceof Pred.IsNull) return Value.TRUE;               // j1.name is null: the left join gives NULL
         return Value.UNKNOWN;                                             // j1.name = 'Kim' on NULL
@@ -394,10 +315,20 @@ final class JoinPlanner {
         return e instanceof Expr.Host || e instanceof Expr.Const;
     }
 
+    /**
+     * A database function can give a value for NULL. The standard functions made from {@code String} methods and
+     * casts give NULL, except {@code concat} and the texts of {@code replace} (Oracle reads NULL as an empty text there).
+     */
+    private static boolean nullTolerant(Expr.Func f) {
+        if (!f.builtin() || f.key().equals("concat")) return true;
+        if (f.key().equals("replace") && f.args().stream().skip(1).anyMatch(a -> !value(a))) return true;
+        return f.args().stream().anyMatch(JoinPlanner::nullTolerant);
+    }
+
     private static boolean nullTolerant(Expr e) {
         return switch (e) {
             case Expr.Coalesce c -> true;
-            case Expr.Func f -> true;
+            case Expr.Func f -> nullTolerant(f);
             case Expr.Case c -> true;
             case Expr.Arith a -> nullTolerant(a.left()) || nullTolerant(a.right());
             case Expr.Neg n -> nullTolerant(n.operand());
@@ -407,69 +338,86 @@ final class JoinPlanner {
 
     // ------------------------------------------------------------------ helpers
 
-    private static List<List<Object>> joinPrefixes(Expr.Column c) {
-        List<List<Object>> out = new ArrayList<>();
-        List<String> names = c.path();
-        for (int i = 0; i < names.size() - 1; i++) {
-            boolean fkOnly = c.idPath() && i == names.size() - 2;
-            if (c.association().get(i) && !fkOnly) out.add(List.of(c.root(), List.copyOf(names.subList(0, i + 1))));
-        }
-        return out;
-    }
-
     private static boolean startsWith(List<String> path, List<String> prefix) {
         return path.size() >= prefix.size() && path.subList(0, prefix.size()).equals(prefix);
     }
 
-    private static List<Pred> atoms(Pred p) {
-        List<Pred> out = new ArrayList<>();
-        collectAtoms(p, out);
-        return out;
-    }
-
-    private static void collectAtoms(Pred p, List<Pred> out) {
-        switch (p) {
-            case Pred.And a -> a.items().forEach(i -> collectAtoms(i, out));
-            case Pred.Or o -> o.items().forEach(i -> collectAtoms(i, out));
-            case Pred.Not n -> collectAtoms(n.operand(), out);
-            case Pred.Bool b -> { }
-            default -> out.add(p);
-        }
-    }
-
+    /** Every column of a condition, also in the arguments of functions. */
     private static List<Expr.Column> columns(Pred p) {
         List<Expr.Column> out = new ArrayList<>();
-        switch (p) {
-            case Pred.And a -> a.items().forEach(i -> out.addAll(columns(i)));
-            case Pred.Or o -> o.items().forEach(i -> out.addAll(columns(i)));
-            case Pred.Not n -> out.addAll(columns(n.operand()));
-            case Pred.Bool b -> { }
-            case Pred.Cmp c -> {
-                collect(c.left(), out);
-                collect(c.right(), out);
-            }
-            case Pred.IsNull n -> collect(n.operand(), out);
-            case Pred.Truth t -> collect(t.operand(), out);
-            case Pred.In in -> collect(in.value(), out);
-            case Pred.Like l -> collect(l.value(), out);
-        }
+        collect(p, out, false);
         return out;
     }
 
-    private static void collect(Expr e, List<Expr.Column> out) {
+    /** The columns that Java reads on every row: without the parts after {@code &&}, {@code ||} and the branches of a ternary. */
+    private static void alwaysRead(Pred p, List<Expr.Column> out) {
+        collect(p, out, true);
+    }
+
+    private static void collect(Pred p, List<Expr.Column> out, boolean always) {
+        switch (p) {
+            case Pred.And a -> (always ? a.items().subList(0, 1) : a.items()).forEach(i -> collect(i, out, always));
+            case Pred.Or o -> (always ? o.items().subList(0, 1) : o.items()).forEach(i -> collect(i, out, always));
+            case Pred.Not n -> collect(n.operand(), out, always);
+            case Pred.Bool b -> { }
+            case Pred.Cmp c -> {
+                collect(c.left(), out, always);
+                collect(c.right(), out, always);
+            }
+            case Pred.IsNull n -> collect(n.operand(), out, always);
+            case Pred.Truth t -> collect(t.operand(), out, always);
+            case Pred.In in -> collect(in.value(), out, always);
+            case Pred.Like l -> collect(l.value(), out, always);
+        }
+    }
+
+    /**
+     * Collects the columns of a value. The switch has no {@code default}, so a new kind of value cannot be forgotten.
+     *
+     * @param e      a normalized value
+     * @param out    the list to fill
+     * @param always {@code true} for only the columns that Java reads on every row
+     */
+    private static void collect(Expr e, List<Expr.Column> out, boolean always) {
         switch (e) {
             case Expr.Column c -> out.add(c);
             case Expr.Arith a -> {
-                collect(a.left(), out);
-                collect(a.right(), out);
+                collect(a.left(), out, always);
+                collect(a.right(), out, always);
             }
-            case Expr.Neg n -> collect(n.operand(), out);
+            case Expr.Neg n -> collect(n.operand(), out, always);
             case Expr.Coalesce c -> {
-                collect(c.first(), out);
-                collect(c.second(), out);
+                collect(c.first(), out, always);
+                collect(c.second(), out, always);
             }
-            case Expr.Case c -> c.exprs().forEach(x -> collect(x, out));
-            default -> { }
+            case Expr.Case c -> {
+                for (Pred p : always ? c.conds().subList(0, 1) : c.conds()) collect(p, out, always);
+                if (!always) {
+                    c.values().forEach(v -> collect(v, out, false));
+                    collect(c.otherwise(), out, false);
+                }
+            }
+            case Expr.Func f -> f.args().forEach(x -> collect(x, out, always));
+            case Expr.Aggregate a -> {
+                if (a.arg() != null) collect(a.arg(), out, always);
+            }
+            case Expr.Convert c -> collect(c.operand(), out, always);
+            case Expr.SafeNav n -> collect(n.value(), out, always);
+            // a subquery has its own joins (an outer association path is refused in it); the rest has no column
+            case Expr.Subquery q -> { }
+            case Expr.Param p -> { }
+            case Expr.Captured c -> { }
+            case Expr.Const c -> { }
+            case Expr.Host h -> { }
+            case Expr.Root x -> { }
+            case Expr.Invoke i -> { }
+            case Expr.GetField f -> { }
+            case Expr.CmpResult c -> { }
+            case Expr.NewObject n -> { }
+            case Expr.ArrayLength a -> { }
+            case Expr.ArrayOf a -> { }
+            case Expr.Lambda l -> { }
+            case Expr.Choose c -> { }
         }
     }
 }

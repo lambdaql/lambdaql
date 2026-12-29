@@ -1,6 +1,6 @@
 # DEVNOTE — lambdaQL 개발 인계 노트
 
-> 최종 갱신: 2026-12-19(1.1.0 배포, CI 서명 키 교체) · 브랜치 `feature/unified-boot`(`feature/boot4`에서 갈라짐)
+> 최종 갱신: 2026-12-29(1.1.1 결함 수정, 패키지 이전) · 기본 브랜치 `main`
 >
 > 이 문서는 작업을 이어받는 개발자와 에이전트를 위한 요약이다. 근거와 상세는 다음 문서에 있다.
 >
@@ -55,7 +55,7 @@ Boot BOM은 모듈의 `gradle.properties`의 `lql.springBoot`로 고른다(루�
 - Spring Data JPA 모듈(M12): `main`은 Spring Boot 3.4.2, `feature/boot4`는 Spring Boot 4.1.2로 테스트
 - 클래스 파일 읽기(`feature/boot4`, D52): Java 21~23은 ASM, Java 24 이상은 `java.lang.classfile`(Multi-Release JAR)
 
-테스트: 세 DB(H2 2.3.230, MariaDB 10.11.18, Oracle Free 23.26.3)에서 모듈 전체 통과(2026-11-19 실측). `main` 241개. `feature/unified-boot`는 다섯 DB(H2·MariaDB·Oracle·PostgreSQL·MySQL)에서 Boot 라인마다 250개, `test`(Boot 4, JDK 21) 250개, `testBoot3`(Boot 3, JDK 21) 250개, `testClassFile`(Boot 4, JDK 25) 250개(2026-11-23). 2026-11-26 다시 실측: 다섯 DB 모두 `test`·`testBoot3`·`testClassFile` 각 580개 통과(D74~D77 포함). 2026-12-01: D80 반영 후 다섯 DB × 세 태스크 각 584개 통과, 남은 `SQ_` 객체 0(`.claude/tools/test/all.sh`). 건너뜀은 DB별 H2 16·MariaDB 10·Oracle 9(2026-11-23 기준). Kotlin 람다 테스트는 `query/src/test/kotlin`에 별도 소스 세트로 있다.
+테스트: 세 DB(H2 2.3.230, MariaDB 10.11.18, Oracle Free 23.26.3)에서 모듈 전체 통과(2026-11-19 실측). `main` 241개. `feature/unified-boot`는 다섯 DB(H2·MariaDB·Oracle·PostgreSQL·MySQL)에서 Boot 라인마다 250개, `test`(Boot 4, JDK 21) 250개, `testBoot3`(Boot 3, JDK 21) 250개, `testClassFile`(Boot 4, JDK 25) 250개(2026-11-23). 2026-11-26 다시 실측: 다섯 DB 모두 `test`·`testBoot3`·`testClassFile` 각 580개 통과(D74~D77 포함). 2026-12-01: D80 반영 후 다섯 DB × 세 태스크 각 584개 통과, 남은 `SQ_` 객체 0(`.claude/tools/test/all.sh`). 2026-12-29(1.1.1): 다섯 DB × 세 태스크 각 886개. 첫 실행의 실패는 수정하거나 재실행해 통과(Oracle은 접속 끊김과 접속 시간 초과). 예외는 MariaDB `testBoot3`의 간헐 실패 `derivedInnerLimit` 하나(9절). `testJta` 12개 통과. 건너뜀은 DB별 H2 16·MariaDB 10·Oracle 9(2026-11-23 기준). Kotlin 람다 테스트는 `query/src/test/kotlin`에 별도 소스 세트로 있다.
 
 Maven Central 배포: 0.0.1(2026-11-24), 0.0.2(2026-11-25, D67~D71, 커밋 `319bb9f`, 배포 `da3fd53b-95f7-447f-988a-81a80f21d546`), 0.0.4와 1.0.0(2026-12-03), 1.1.0(2026-12-19, D87, D88, 분석 캐시 키 수정, GitHub Actions 배포). 상세는 6.4. 매뉴얼의 의존성 예제는 배포된 최신 버전을 쓰고, 버전을 올리면 배포한 뒤에 바꾼다.
 
@@ -356,6 +356,7 @@ unset LQL_DB_PASSWORD
 | 연관 함께 읽기 `fetch(path)`: to-one은 본 쿼리 `join fetch`, 컬렉션(`@ElementCollection`, `Map` 포함)은 주인 기준 별도 쿼리(500개 단위), 엔티티를 담은 projection, 명시적 조인 쿼리, `LQL-3072`~`LQL-3076` | 2026-12-08 구현, 다섯 DB 테스트(Hibernate 6/7, 2026-12-09) | 예(`KotlinFetchQueryTest`: `?.` 경로, data class와 `Pair` projection) | D87 |
 | 트랜잭션 핸들 `qb.begin()`, `transaction`, `runTransaction`, `TxOptions`(격리 수준, 읽기 전용), 공통 인터페이스 `Queries`, 로컬 모드(새 세션, 격리 수준 원복)와 Spring 모드(`SpringQueryBuilder`, `REQUIRES_NEW`, 스레드/현재 트랜잭션/닫는 순서 검사, 영속성 단위를 관리하지 않는 트랜잭션 매니저 검사, 영속성 단위별 트랜잭션 매니저 생성자), JTA, `LQL-4057`~`LQL-4064` | 2026-12-09 구현, H2 세 태스크 테스트(2026-12-09, 792개 실패 0). 최종 검토 반영 뒤 H2 세 태스크 각 800개 실패 0(2026-12-10, query 724개, spring-data-jpa 76개). 실측: 핸들 안에서 Spring API로 시작한 트랜잭션이 진행 중일 때 바깥 핸들을 닫으면 `close()`는 성공하지만 안쪽 커밋이 `IllegalStateException`으로 실패하고 연결 하나가 남는다(H2, `SpringTransactionTest.closeWithOpenInnerSpringTransaction`). 다섯 DB 실측(2026-12-10): H2, MariaDB, PostgreSQL, MySQL, Oracle x 세 태스크 각 802개 실패 0(Oracle은 Oracle Free의 백그라운드 부하로 컨텍스트 연결 시간 초과가 난 `ProjectionTest` 한 클래스를 단독 재실행해 통과), `testJta` 12개 실패 0, `xa recover` 비어 있음 | 예(`KotlinTransactionTest`: `use`, 코루틴 스레드 전환, 취소와 시간 초과, 타입 인자 콜백, Spring 방법 1, 2. `ManualKotlinBeansTest`: Spring 모드 핸들) | D88 |
 | `select`에 쓴 연관 엔티티 경로(`o.getCustomer()`)를 `left join` 별칭으로(J1, 엔티티 키 `groupBy` 포함, 서브쿼리와 insert-select는 FK 유지), `ValueQuery.first()`/`one()`의 NULL 값은 `Optional.empty()` | 2026-12-29 구현, H2 세 태스크 각 745개와 spring-data-jpa 79개 실패 0 | 예(`KotlinSelectEntityTest`) | D90 |
+| 1.1.1 결함 수정(행의 의미, DML 괄호, `BigDecimal` 바인딩, 캐스트, 캐시 잠금, 커넥션 누수)과 패키지 이전(`org.lambdaql.exception`, `org.lambdaql.query.RenderedQuery`), `LQL-3077`, `LQL-3078`, `LQL-4066` | 2026-12-29 구현, 다섯 DB 테스트(2장 기록) | 예(`KotlinRowMeaningTest`) | D91 |
 | `lazyOthers()`: `fetch`로 지정한 연관만 적재, 나머지 EAGER는 지연(빈 fetchgraph, 역방향 일대일은 조인), 컬렉션 쿼리의 부모 fetchgraph, `LQL-4065` | 2026-12-10 구현, H2 세 태스크 각 813개 실패 0 | 예(`KotlinLazyOthersTest`) | D89 |
 | 분석 캐시(EntityManagerFactory별 공유) | 구현됨 | – | D47 |
 | Spring Data JPA 모듈(`LambdaQlExecutor<T>`, `Sort`, `Pageable`, DML 단축 메서드, 자동 구성) | 구현됨, 다섯 DB·Spring Boot 3.5.16·4.1.2 테스트. DML에는 호출자 트랜잭션 필요 | 예(`spring-data-jpa/src/test/kotlin`, 2026-11-23) | D34, D39, M12 |
@@ -373,4 +374,5 @@ unset LQL_DB_PASSWORD
 | U11, U12 검사 | 미구현(U15 `@Version` 대입 거부는 2026-11-23 구현, `LQL-3068`) |
 | 그 밖의 미구현·미검증 항목 | ROADMAP 4장 "매뉴얼에서 옮긴 미구현·미검증 항목"(D56) |
 | 간헐 실패 테스트 `ManualKotlinSelectTest.derivedInnerLimit` | 시드 데이터에 가격 150.0인 주문이 2건이라 바깥 쿼리 `orderBy { asc(r.price) }.first()`의 동순위를 DB가 정한다(파생 테이블 행에는 id가 없어 보조 정렬 없음). 2026-12-08 MariaDB 전체 실행에서 `test`·`testBoot3` 실패(기대 id 50, 실제 54), 같은 날 단독 실행 3회는 통과. 테스트와 파생 쿼리 코드는 `feature/fetch-tx`에서 바뀌지 않았다. 테스트 데이터 또는 기대값 수정 필요(미수정) |
+| MariaDB에서 문자열과 숫자를 이은 값의 비교 | 컬럼과 접속의 collation이 다르면 `Illegal mix of collations`(2026-12-29 실측). JDBC URL의 `connectionCollation`을 컬럼 collation에 맞추면 통과(실측). 매뉴얼 10장에 기재, 렌더러는 처리하지 않음 |
 | Maven Central 배포 | 0.0.1, 0.0.2, 0.0.4, 1.0.0, 1.1.0 배포. `main`의 버전 변경 시 자동 배포(D72). 1.1.0은 GitHub Actions로 배포(6.4) |

@@ -79,7 +79,7 @@ public final class ProcedureReader {
      * @param procs   the stub interface
      * @param returns {@code true} for {@code call} (a value lambda), {@code false} for {@code exec}
      * @return the call
-     * @throws org.lambdaql.LambdaQLException if the lambda is not one stub call, or the method is not a procedure
+     * @throws org.lambdaql.exception.LambdaQLException if the lambda is not one stub call, or the method is not a procedure
      */
     public static ProcCall readCall(LambdaRef ref, Class<?> procs, boolean returns) {
         Expr body;
@@ -118,7 +118,7 @@ public final class ProcedureReader {
      *
      * @param ref the lambda
      * @return the call
-     * @throws org.lambdaql.LambdaQLException if the lambda is not one {@code @SqlFunction} call
+     * @throws org.lambdaql.exception.LambdaQLException if the lambda is not one {@code @SqlFunction} call
      */
     public static FnCall readFunction(LambdaRef ref) {
         Node node = Decoder.decodeValue(ref, BytecodeLoader.load(ref));

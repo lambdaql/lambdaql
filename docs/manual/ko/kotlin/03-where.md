@@ -557,7 +557,7 @@ assertEquals("select e0 from Order e0 where e0.status in (:p1)", q.toHql().hql()
 | 컬렉션이 캡처한 `List`, `Set` 또는 다른 `Collection` | 지원 |
 | 캡처한 배열(`Array<Short>`, `IntArray` 등) | 지원 |
 | 컬렉션에 `null` 요소가 있음 | 쿼리가 실행될 때 예외 |
-| 빈 컬렉션 | `in`은 FALSE, `!in`은 TRUE(Hibernate는 `1=0` / `1=1`을 씀) |
+| 빈 컬렉션 | `in`은 FALSE, `!in`은 TRUE(Hibernate는 `1=0` / `1=1`을 씀). `!!`나 표시 없이 연관을 거치는 경로의 `!in`은 연관이 있는 행만 남김(`e0.customer is not null`) |
 | 요소 1,500개 | H2, MariaDB, Oracle 23ai에서 문장 하나로 동작함(이전 Oracle 버전은 1,000개 제한이 있음. 미검증) |
 | 컬렉션이 엔티티 컬렉션: `item in it.items` | **거부됨**. `exists()` 서브쿼리를 사용하십시오([5. 서브쿼리](05-subquery.md)) |
 | 람다 표현식 안에서 만든 컬렉션과 배열: `it.cnt in listOf(1, 2)`, `setOf(...)`, `arrayOf(...)`, `intArrayOf(...)` | 지원. 캡처한 컬렉션처럼 쿼리가 실행될 때 Kotlin에서 만들어 바인딩 |
@@ -1292,7 +1292,7 @@ where o1_0.customer_id is null
 - 같은 경로는 별칭 하나를 받습니다. 이 별칭은 `where`, `orderBy`, `select`가 함께 사용합니다.
 - `it.customer?.id == 5L`은 외래 키 컬럼 `e0.customer.id`를 사용합니다. 조인이 필요 없습니다.
 - `orderBy`나 `select`에**만** 쓰인 경로는 `left join`이므로 그곳에서는 행을 잃지 않습니다. `!!`가 있어도 마찬가지입니다. 같은 경로를 `where`에서도 쓰면 `orderBy`와 `select`는 `where`의 조인을 사용합니다.
-- 이 조인 규칙은 조회, `count`, 서브쿼리, 조인 쿼리의 `where`에 적용합니다. 명시적 조인의 `on` 안의 경로는 지금처럼 `left join`입니다. 필수 연관(`optional = false`)은 항상 inner join입니다.
+- 이 조인 규칙은 조회, `count`, 서브쿼리, 조인 쿼리의 `where`에 적용합니다. 명시적 조인의 `on` 안의 경로는 지금처럼 `left join`입니다. 필수 연관(`optional = false`)은 inner join입니다. 앞 단계가 `left join`이면 필수 연관도 `left join`입니다.
 
 예제 코드: [`KotlinQueryTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinQueryTest.kt)(`embedded-compare`, `safe-call-and`, `safe-call-or`, `safe-call-null`, `not-null-assert`, `safe-and-assert`), [`ManualKotlinStartTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinStartTest.kt)(`join-path`), [`ManualKotlinWhereTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinWhereTest.kt)(`null-guard`, `no-customer`).
 

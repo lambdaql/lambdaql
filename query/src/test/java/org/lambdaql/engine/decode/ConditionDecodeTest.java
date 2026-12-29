@@ -1,7 +1,7 @@
 package org.lambdaql.engine.decode;
 
 import org.junit.jupiter.api.Test;
-import org.lambdaql.LambdaQLException;
+import org.lambdaql.exception.LambdaQLException;
 import org.lambdaql.engine.ir.Pred;
 import org.lambdaql.engine.load.BytecodeLoader;
 import org.lambdaql.engine.load.LambdaRef;

@@ -1,8 +1,8 @@
 package org.lambdaql.engine.decode;
 
 import org.lambdaql.i18n.LqlMessage;
-import org.lambdaql.LambdaQLException;
-import org.lambdaql.LambdaAnalysisException;
+import org.lambdaql.exception.LambdaQLException;
+import org.lambdaql.exception.LambdaAnalysisException;
 import org.lambdaql.engine.ir.ArithOp;
 import org.lambdaql.engine.ir.CmpOp;
 import org.lambdaql.engine.ir.Expr;
@@ -553,7 +553,7 @@ public final class Decoder implements Opcodes {
         memo.clear();
         try {
             graph = explore(i, snapshot(stack), snapshot(locals), line);
-        } catch (org.lambdaql.LambdaQLException e) {
+        } catch (org.lambdaql.exception.LambdaQLException e) {
             return null;                              // not a value region after all: the normal path reports it
         } finally {
             regionStop = savedStop;

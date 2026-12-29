@@ -3,7 +3,7 @@ package org.lambdaql.spring;
 import jakarta.persistence.EntityManagerFactory;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.lambdaql.SortNotAllowedException;
+import org.lambdaql.exception.SortNotAllowedException;
 import org.lambdaql.query.SortMode;
 import org.lambdaql.query.SortPolicy;
 import org.lambdaql.spring.sample.Member;

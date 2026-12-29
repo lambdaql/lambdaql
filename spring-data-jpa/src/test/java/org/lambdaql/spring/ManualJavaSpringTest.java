@@ -6,7 +6,7 @@ import jakarta.persistence.TransactionRequiredException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
-import org.lambdaql.SortNotAllowedException;
+import org.lambdaql.exception.SortNotAllowedException;
 import org.lambdaql.query.QueryBuilder;
 import org.lambdaql.query.SortMode;
 import org.lambdaql.query.SortPolicy;

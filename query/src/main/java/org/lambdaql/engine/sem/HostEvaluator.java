@@ -1,7 +1,7 @@
 package org.lambdaql.engine.sem;
 
 import org.lambdaql.i18n.LqlMessage;
-import org.lambdaql.LambdaAnalysisException;
+import org.lambdaql.exception.LambdaAnalysisException;
 import org.lambdaql.engine.ir.Expr;
 import org.lambdaql.engine.ir.MethodRef;
 import org.objectweb.asm.Type;

@@ -25,8 +25,8 @@ assertEquals("[LQL-4014] limit은 0 이상이어야 합니다: -1", LqlMessage.L
 |---|---|---|---|
 | `LQL-1xxx` | 입력과 람다 표현식 로딩 | `LQL-1001`~`LQL-1013` | `LambdaAnalysisException` |
 | `LQL-2xxx` | 바이트 opcode 디코딩 | `LQL-2001`~`LQL-2025` | `UnsupportedLambdaShapeException` |
-| `LQL-3xxx` | 의미 해석과 Java에서 계산하는 값 | `LQL-3001`~`LQL-3076` | `TranslationException`(`LQL-3066`은 하위 클래스 `NonSargableException`) |
-| `LQL-4xxx` | 렌더링, 바인딩, 실행 | `LQL-4001`~`LQL-4065`, `LQL-4999`(내부 오류) | `LambdaQLException` 자체, 또는 JDK/JPA 표준 예외([예외](#exceptions) 참고). `LQL-4045`는 `WARN` 로그(자기 기본형 언박싱만 있는 비교는 `DEBUG`) |
+| `LQL-3xxx` | 의미 해석과 Java에서 계산하는 값 | `LQL-3001`~`LQL-3078` | `TranslationException`(`LQL-3066`은 하위 클래스 `NonSargableException`) |
+| `LQL-4xxx` | 렌더링, 바인딩, 실행 | `LQL-4001`~`LQL-4066`, `LQL-4999`(내부 오류) | `LambdaQLException` 자체, 또는 JDK/JPA 표준 예외([예외](#exceptions) 참고). `LQL-4045`는 `WARN` 로그(자기 기본형 언박싱만 있는 비교는 `DEBUG`) |
 | `LQL-5xxx` | 경고(로그에 기록) | `LQL-5001`~`LQL-5013` | –(로그 한 줄. 레벨은 `WARN`이며, `LQL-5004`~`LQL-5006`, `LQL-5008`과 기본 정렬 모드의 `LQL-5003`은 `INFO`, `LQL-5009`~`LQL-5011`, `LQL-5013`은 `DEBUG`) |
 
 실제 코드의 예:
@@ -49,6 +49,8 @@ assertEquals("[LQL-4014] limit은 0 이상이어야 합니다: -1", LqlMessage.L
 | `LQL-3074` | `TranslationException` | fetch 경로는 컬렉션을 지나갈 수 없습니다. c -> c.getOrders()처럼 컬렉션에서 끝내세요: {0} |
 | `LQL-3075` | `TranslationException` | 결과에 fetch 경로가 지나는 엔티티가 없어 fetch가 효과를 내지 못합니다. 경로가 지나는 엔티티를 결과에 넣거나 fetch를 지우세요. 경로: {0}(fetch 람다의 {1}번째 엔티티 인자에서 시작) |
 | `LQL-3076` | `TranslationException` | 그룹 결과에는 엔티티가 없어 fetch가 효과를 내지 못합니다. 이 쿼리에서 fetch를 지우세요: {0} |
+| `LQL-3077` | `TranslationException` | Java에서 {1}(으)로의 캐스트는 소수부를 버리지만 DB마다 반올림 방식이 다릅니다: {0}. 범위로 비교하거나(o.getPrice() >= 5 && o.getPrice() < 6), DB 함수를 선언하거나(@SqlFunction), 값을 읽은 뒤 Java에서 변환하세요. |
+| `LQL-3078` | `TranslationException` | 파생 테이블이나 CTE의 select는 {0}의 기본 생성자(모든 record 컴포넌트를 순서대로 받는 생성자)를 호출해야 합니다. 다른 생성자는 값을 다른 열에 넣을 수 있습니다. |
 | `LQL-4009` | `LambdaQLException` | null 값은 <, <=, >, >=로 비교할 수 없습니다(Java에서는 NullPointerException): {0} |
 | `LQL-4014` | `IllegalArgumentException` | limit은 0 이상이어야 합니다: {0} |
 | `LQL-4025` | `NonUniqueResultException` | one()의 조건에 맞는 행이 2개 이상입니다. 조건을 좁히거나 first()를 쓰세요: {0} |
@@ -78,6 +80,7 @@ assertEquals("[LQL-4014] limit은 0 이상이어야 합니다: -1", LqlMessage.L
 | `LQL-4063` | `IllegalStateException` | 이 트랜잭션 핸들은 이 스레드의 현재 트랜잭션이 아닙니다(핸들 안에서 다른 트랜잭션이 시작됨). 안쪽 트랜잭션을 먼저 끝내세요. |
 | `LQL-4064` | `IllegalStateException` | 이 빌더가 사용하는 트랜잭션 매니저는 빌더의 영속성 단위를 관리하지 않습니다. 그 영속성 단위의 트랜잭션 매니저를 빌더에 전달하세요. |
 | `LQL-4065` | `IllegalStateException` | lazyOthers()는 entity graph 힌트 {0}와 함께 사용할 수 없습니다. lazyOthers()와 fetch(...)를 쓰거나, lazyOthers() 없이 그래프 힌트를 주세요. |
+| `LQL-4066` | `LambdaQLException` | 조인 조건이 지금 조인하는 엔티티의 연관을 거쳐 {0}을(를) 읽습니다. 그 연관을 별도 엔티티로 먼저 조인하거나 id로 비교하세요. |
 | `LQL-5001` | –(`WARN` 로그) | 함수 {0}가 열 {1}에 씌워져 있어 열의 일반 인덱스를 쓸 수 없고 전체 스캔이 될 수 있습니다. 열을 값과 비교하도록 바꾸거나 (Oracle, PostgreSQL) 같은 식의 함수 기반 인덱스를 만드세요: {2} |
 | `LQL-5002` | –(`WARN` 로그) | limit 없는 서브쿼리 정렬은 결과에 영향이 없어 제거했습니다: {0} |
 | `LQL-5003` | –(`INFO` 또는 `WARN` 로그) | 외부 정렬이 {0}의 정렬 규칙에 없습니다: {1}. 지금은 실행하지만 SortMode.STRICT에서는 거부됩니다. |
@@ -105,7 +108,7 @@ assertEquals("[LQL-4014] limit은 0 이상이어야 합니다: -1", LqlMessage.L
 <a id="exceptions"></a>
 ## 예외
 
-모든 lambdaQL 예외는 `org.lambdaql.LambdaQLException`을 상속합니다. `RuntimeException`이므로 Kotlin과 Java에서 같은 방식으로 처리합니다.
+모든 lambdaQL 예외는 `org.lambdaql.exception.LambdaQLException`을 상속합니다. `RuntimeException`이므로 Kotlin과 Java에서 같은 방식으로 처리합니다.
 예외 클래스는 코드 범위에 따라 정해집니다.
 
 | 예외 | 코드 | 발생 시점 | 예 |
@@ -118,7 +121,7 @@ assertEquals("[LQL-4014] limit은 0 이상이어야 합니다: -1", LqlMessage.L
 | `NonSargableException` | `LQL-3066` | `SargableMode.STRICT`에서 인덱스를 쓸 수 없는 조건(`LQL-5001`, `LQL-5007`, `LQL-5012`에 해당)을 분석할 때. `TranslationException`의 하위 클래스 | `OrderFns.discount(o.getTotal()) > 100`, `o.getCnt() * 2 > n` |
 | `SortNotAllowedException` | `LQL-4040` | `SortMode.STRICT`에서 외부 정렬(Spring `Sort`, `SortSpec.ofPath`)이 정렬 규칙에 없는 이름을 사용할 때 | `name`만 허용한 상태의 `Sort.by("grade")`([4.10 정렬 정책](java/04-order-paging.md#sort-policy) 참고). 웹 애플리케이션은 보통 HTTP 400으로 응답([12.5](java/12-spring-data-jpa.md#sort-policy-with-spring)) |
 
-이 클래스는 모두 `org.lambdaql` 패키지에 있습니다.
+이 클래스는 모두 `org.lambdaql.exception` 패키지에 있습니다.
 
 **표준 예외는 타입을 유지합니다.** Java 코드가 JDK나 JPA 예외를 기대하는 경우에는 그 타입을 던지고, 메시지에만 코드를 붙입니다.
 
@@ -432,7 +435,7 @@ lambdaQL은 **SLF4J API**로 로그를 남깁니다.
 
 | 코드 | 발생 조건 |
 |---|---|
-| `LQL-4045` | `=`·`<>`(`==`, `!=`, `equals`, `Objects.equals`)의 캡처 값이 `null`이라 맞는 행이 없을 때(SQL 의미). 실행할 때만 알 수 있음. `WARN` 레벨로 기록. 크기 비교처럼 자기 기본형 언박싱(`min.doubleValue()`)을 거친 경우에는 `DEBUG` 레벨. NULL을 찾으려면 `x == null`(3.6 참고: [Java](java/03-where.md#312-null-rules) \| [Kotlin](kotlin/03-where.md#312-null-rules)) |
+| `LQL-4045` | `=`·`<>`(`==`, `!=`, `equals`, `Objects.equals`)의 캡처 값이 `null`이라 맞는 행이 없을 때(SQL 의미). 실행할 때만 알 수 있음. `WARN` 레벨로 기록. 크기 비교처럼 자기 기본형 언박싱(`min.doubleValue()`)을 거친 경우에는 `DEBUG` 레벨. NULL을 찾으려면 `x == null`(3.12 참고: [Java](java/03-where.md#312-null-rules) \| [Kotlin](kotlin/03-where.md#312-null-rules)) |
 | `LQL-5001` | 조건에서 DB 함수가 열을 감쌀 때(`OrderFns.discount(o.getPrice()) > 10`, 열에 적용한 Boolean 함수, `IN`이나 `IS NULL` 안의 함수, `String` 메서드에서 온 `lower(e0.description)` 같은 표준 함수). 일반 인덱스를 쓸 수 없음. `where` 람다 표현식마다 한 번 `WARN` 레벨로 기록. Oracle이나 PostgreSQL에서 같은 식의 함수 기반(식) 인덱스가 있으면 기록하지 않음([8.9](java/08-procedures-functions.md#89-warning-functions-on-columns-and-indexes-sargable) 참고) |
 | `LQL-5002` | 서브쿼리에 `orderBy`는 있지만 `limit`이 없어 lambdaQL이 정렬을 제거할 때(정렬은 결과에 영향이 없음) |
 | `LQL-5003` | 외부 정렬(Spring `Sort`, `SortSpec.ofPath`)이 정렬 규칙에 없는 이름을 사용하고 모드가 `SortMode.INFO`(기본값, `INFO` 레벨로 기록)나 `SortMode.WARN`(`WARN` 레벨로 기록)일 때. 정렬은 실행됨. 엔티티와 이름마다 한 번 기록([4.10 정렬 정책](java/04-order-paging.md#sort-policy) 참고) |

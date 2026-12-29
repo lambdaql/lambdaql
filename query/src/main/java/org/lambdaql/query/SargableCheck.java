@@ -81,7 +81,7 @@ final class SargableCheck {
 
     /** WARN in {@link SargableMode#WARN}; in {@link SargableMode#STRICT} the analysis fails instead. */
     private static void report(String finding, boolean strict) {
-        if (strict) throw new org.lambdaql.NonSargableException(finding);
+        if (strict) throw new org.lambdaql.exception.NonSargableException(finding);
         LOG.warn("{}", finding);
     }
 

@@ -1,7 +1,6 @@
 package org.lambdaql.query;
 
 import org.lambdaql.engine.render.HqlRenderer;
-import org.lambdaql.engine.render.RenderedQuery;
 import org.lambdaql.i18n.LqlMessage;
 
 import java.util.ArrayList;

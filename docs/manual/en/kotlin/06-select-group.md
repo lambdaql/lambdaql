@@ -334,6 +334,26 @@ Not allowed as a key list:
 |---|---|
 | `setOf(a, b)` | A set removes duplicates and has no order |
 
+<a id="association-key"></a>
+### An association entity as a key
+
+If you use an association entity as a key, you can pick that entity in `select`.
+
+<!-- region: KotlinSelectEntityTest.kt#group-by-association -->
+```kotlin
+// a group per customer, and one group for the orders without a customer (customer = null)
+val q = qb.from(Order::class.java)
+    .groupBy { it.customer }
+    .select { CustomerCount(it.customer, Agg.count()) }
+```
+
+`CustomerCount` is `data class CustomerCount(val customer: Customer?, val count: Long)`. The HQL is `select j1, count(*) from Order e0 left join e0.customer j1 group by e0.customer`.
+
+- The picked entity is a `left join` alias, so the orders without a customer become one group whose `customer` is `null` (rule J1). For this reason, `customer` is declared with a nullable type.
+- The number of groups is the same as for a query with the id as the key (`groupBy { it.customer?.id }`).
+
+Example code: [`KotlinSelectEntityTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinSelectEntityTest.kt) (`group-by-association`).
+
 <a id="every-non-aggregate-value-must-be-a-key-rule-j3"></a>
 ### Every non-aggregate value must be a key (rule J3)
 
@@ -406,9 +426,11 @@ Example code: [`ManualKotlinSelectTest.kt`](https://github.com/lambdaql/lambdaql
 | `limit(n)`, `offset(n)` | Paging |
 | `toList()` | Runs the query and returns the values in order |
 | `toSet()` | Runs the query with `select distinct` and returns an ordered `SequencedSet` |
-| `first()` | The first value (Java `Optional`) |
-| `one()` | The only value (Java `Optional`). `NonUniqueResultException` if there are two or more rows |
+| `first()` | The first value (Java `Optional`). `Optional.empty()` if the value is `null` |
+| `one()` | The only value (Java `Optional`). `Optional.empty()` if the value is `null`. `NonUniqueResultException` if there are two or more rows |
 | `toHql()` | Returns the HQL and parameters without running the query |
+
+An `Optional` cannot hold `null`, so `first()` and `one()` return a `null` value as `Optional.empty()`. To tell "no row" from "a row whose value is `null`", use `toList()`.
 
 <!-- region: ManualKotlinSelectTest.kt#distinct -->
 ```kotlin
@@ -518,6 +540,7 @@ assertEquals("select e0 from Order e0 left join Customer e1 on e0.customer is no
     + " where e1.id is null or e1.name = 'Kim'", q.toHql().hql())
 ```
 
+- In the `on` condition, a path through an association of the entity being joined (`{ cu, o -> o.customer!!.name == cu.name }`) is refused with `LQL-4066`. Join that association as its own entity first, or compare its id.
 - `c == null` means "no match". lambdaQL writes it as `e1.id is null` (the `@Id` of the joined entity).
   The lambda parameter `c` has a non-null type, so the Kotlin compiler can warn that `c == null` is always false. lambdaQL reads this expression as "no match".
 - A condition on a column of the joined entity after `leftJoin` follows the **SQL meaning**. Without a match, the column is NULL, so the condition is not true, and the row is left out of the result.
@@ -579,7 +602,27 @@ val q = qb.from(Order::class.java)
 
 A row that holds entities cannot be used as a row of a derived table or CTE (`LQL-3071`). Pick the id or columns of the entity.
 
-Example code: [`KotlinSelectEntityTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinSelectEntityTest.kt) (`select-joined`, `select-entities`).
+<a id="select-association"></a>
+#### Entities of an association path
+
+If you pick an entity by an association path, the association becomes a `left join` alias (rule J1). Rows without the association stay in the result.
+
+<!-- region: KotlinSelectEntityTest.kt#select-association -->
+```kotlin
+// a selected association is a left join: an order without a customer gives null (J1)
+val q = qb.from(Order::class.java).select { it.customer }
+val rows = qb.from(Order::class.java).select { PriceAndCustomer(it.price, it.customer) }
+```
+
+The HQL is `select j1 from Order e0 left join e0.customer j1` and `select e0.price, j1 from Order e0 left join e0.customer j1`. For an order without a customer, the value is `null`. `PriceAndCustomer` is `data class PriceAndCustomer(val price: Double, val customer: Customer?)`, with one row per order.
+
+- If you pick one entity, Hibernate returns the same entity only once, and it returns `null` only once too. For this reason, `limit(n)` can give fewer than `n` elements.
+- An association of a Java entity is a platform type in Kotlin, so the compiler does not check for `null`. Take the result as `List<Customer?>`. If an association always has a value, declare it as `@ManyToOne(optional = false)`. Then it is an inner join, and there is no `null` (A4).
+- If the same path is used in `where`, `select` uses the join of `where` (R24).
+- An association path in the `select` of a subquery or in `insert ... select` uses the foreign key column, with no join.
+- Up to 1.1.0, this association was an inner join, so rows without the association were missing from the result (D90).
+
+Example code: [`KotlinSelectEntityTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinSelectEntityTest.kt) (`select-joined`, `select-entities`, `select-association`).
 
 <a id="three-entities-and-repeated-rows"></a>
 ### Many entities and repeated rows
@@ -808,6 +851,7 @@ Rules:
 
 - The row type must be a **Kotlin data class** (or a Java record).
   lambdaQL takes the column names from the data class properties, in the order of the primary constructor.
+- `select` must call the primary constructor of the class with all its properties. Another constructor gives `LQL-3078`.
 - A normal class, `Pair`, `Triple` or a single value cannot be used here, because lambdaQL cannot decide the column names. In this case `TranslationException` (`LQL-3064`) is thrown.
 
 <!-- region: ManualKotlinSelectTest.kt#derived-row-type -->
@@ -867,7 +911,7 @@ Example code: [`ManualKotlinSelectTest.kt`](https://github.com/lambdaql/lambdaql
 
 | # | Rule | Status |
 |---|---|---|
-| J1 | A `select` lambda returns **one value expression** or **one constructor call**. Each argument of the constructor is a value expression (the rules of [3. Conditions (`where`)](03-where.md)). An entity itself can also be a value ([Select entities](#select-entities)). An `if` or `when` that picks a value becomes `case when` ([3.11](03-where.md#311-values-chosen-by-a-condition)). An association path used only in `select` becomes a `left join` alias, so no rows are lost. A required association (`optional = false`) is an inner join (A4). If the same path is used in `where`, `select` uses the join of `where` (R24). | Implemented |
+| J1 | A `select` lambda returns **one value expression** or **one constructor call**. Each argument of the constructor is a value expression (the rules of [3. Conditions (`where`)](03-where.md)). An entity itself can also be a value ([Select entities](#select-entities)). An `if` or `when` that picks a value becomes `case when` ([3.11](03-where.md#311-values-chosen-by-a-condition)). An association path used only in `select` becomes a `left join` alias, so no rows are lost. A required association (`optional = false`) is an inner join (A4). If the same path is used in `where`, `select` uses the join of `where` (R24). The same holds for a path that picks an association entity (`it.customer`) and for the `select` of a `groupBy` that uses that entity as a key ([Entities of an association path](#select-association), D90). | Implemented |
 | J2 | For a constructor, lambdaQL selects only the columns and calls the constructor itself. It does not write `select new`. `Pair`/`Triple` are made in the same way. | Implemented |
 | J3 | If there are aggregates, every non-aggregate value in `select` and `having` (and the values of `insert ... select`) must be a `groupBy` key. If not, an error happens at analysis time. | Implemented. The error is `TranslationException` (`LQL-3035`, see [11](../11-errors-and-languages.md)) |
 | J4 | `sum`/`avg`/`min`/`max` give NULL when there are no rows or all values are NULL. `count` gives 0. Write constructor parameters as nullable. If NULL comes to a non-null parameter, `IllegalStateException` is thrown. | Implemented |

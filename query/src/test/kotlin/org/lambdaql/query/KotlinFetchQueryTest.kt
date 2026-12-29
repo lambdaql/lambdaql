@@ -8,8 +8,8 @@ import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
-import org.lambdaql.LambdaQLException
-import org.lambdaql.TranslationException
+import org.lambdaql.exception.LambdaQLException
+import org.lambdaql.exception.TranslationException
 import org.lambdaql.engine.ir.FetchPath
 import org.lambdaql.query.By.asc
 import org.springframework.beans.factory.annotation.Autowired

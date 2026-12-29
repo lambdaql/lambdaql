@@ -123,7 +123,7 @@ public interface Queries {
      * @param rows the inner query (a {@code select} that builds a record or data class)
      * @param <R>  the row type
      * @return the query over the rows
-     * @throws org.lambdaql.LambdaQLException if the row type is not a record or data class (LQL-3064)
+     * @throws org.lambdaql.exception.LambdaQLException if the row type is not a record or data class (LQL-3064)
      */
     <R> DerivedQuery<R> from(ValueQuery<R> rows);
 

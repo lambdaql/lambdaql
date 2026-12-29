@@ -1,5 +1,6 @@
 package org.lambdaql;
 
+import org.lambdaql.exception.DbOnlyException;
 import java.lang.annotation.Documented;
 import java.lang.annotation.ElementType;
 import java.lang.annotation.Retention;

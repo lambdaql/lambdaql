@@ -3,7 +3,6 @@ package org.lambdaql.query;
 import org.lambdaql.i18n.LqlMessage;
 import org.lambdaql.engine.ir.Expr;
 import org.lambdaql.engine.render.HqlRenderer;
-import org.lambdaql.engine.render.RenderedQuery;
 
 import java.util.ArrayList;
 import java.util.List;

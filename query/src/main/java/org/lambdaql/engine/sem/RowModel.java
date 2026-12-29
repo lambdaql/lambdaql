@@ -91,6 +91,11 @@ public final class RowModel implements EntityModel {
         return !rows.contains(entity) && jpa.versioned(entity);
     }
 
+    @Override
+    public java.util.Optional<String> versionName(Class<?> entity) {
+        return rows.contains(entity) ? java.util.Optional.empty() : jpa.versionName(entity);
+    }
+
     private static Class<?> box(Class<?> c) {
         if (!c.isPrimitive()) return c;
         if (c == int.class) return Integer.class;

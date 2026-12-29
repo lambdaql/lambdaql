@@ -7,7 +7,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.lambdaql.Agg;
-import org.lambdaql.DbOnlyException;
+import org.lambdaql.exception.DbOnlyException;
 import org.lambdaql.InOut;
 import org.lambdaql.SqlFunction;
 import org.lambdaql.SqlProcedure;

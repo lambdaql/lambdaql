@@ -655,7 +655,7 @@ where o1_0.description not in (?,?)
 |---|---|
 | 수신 객체가 캡처한 `Collection`, `List`, `Set` | 지원 |
 | 컬렉션에 `null` 요소가 있음 | 쿼리가 실행될 때 예외 |
-| 빈 컬렉션 | `contains`는 FALSE, `!contains`는 TRUE(Hibernate는 `1=0` / `1=1`을 씀) |
+| 빈 컬렉션 | `contains`는 FALSE, `!contains`는 TRUE(Hibernate는 `1=0` / `1=1`을 씀). 연관을 거치는 경로의 `!contains`는 연관이 있는 행만 남김(`e0.customer is not null`) |
 | 요소 1,500개 | H2, MariaDB, Oracle 23ai에서 문장 하나로 동작함(이전 Oracle 버전에는 1,000개 제한이 있음. 이전 버전에서는 미확인) |
 | 수신 객체가 엔티티 컬렉션: `c.getOrders().contains(order)` | **거부됨**. `exists` 서브쿼리를 사용하십시오([5. 서브쿼리](05-subquery.md)) |
 | 람다 표현식 안에서 만든 컬렉션: `List.of(1, 2).contains(o.getCnt())`, `Arrays.asList(...)` | 지원. 캡처한 컬렉션처럼 쿼리가 실행될 때 Java에서 만들어 바인딩 |
@@ -858,7 +858,7 @@ where o1_0.description=?
 
 `Long?` id에 대한 Kotlin `it.id == id`도 같은 바이트 opcode로 컴파일되므로, Kotlin 형태도 단순한 `e0.id = :p1`이 됩니다.
 
-이 규칙은 경로에 **연관 단계가 없을 때만** 적용합니다. 고객이 없는 주문이 있으므로 `o.getCustomer().getId()`는 NULL이 될 수 있고, 이 경로의 null 검사는 유지합니다.
+이 규칙은 경로에 **연관 단계가 없을 때만** 적용합니다. `leftJoin`으로 조인한 엔티티에도 적용하지 않습니다(짝이 없으면 id도 NULL이므로 `c.getId() == null`은 `e1.id is null`입니다). 고객이 없는 주문이 있으므로 `o.getCustomer().getId()`는 NULL이 될 수 있고, 이 경로의 null 검사는 유지합니다.
 
 <!-- region: SelectQueryTest.java#never-null -->
 ```java
@@ -1202,7 +1202,7 @@ Hibernate는 `e0.customer is null`을 `c1_0.id is null`로 씁니다.
 - NULL 컬럼에서 참이 될 수 있는 비교(`is null`, `coalesce`)가 경로를 거치면, lambdaQL은 그 비교에만 `e0.customer is not null`을 더합니다. 그래서 이 비교도 고객이 있는 주문에서만 참입니다.
   `o.getCustomer() == null || o.getCustomer().getName() == null`은 `left join ... where e0.customer is null or (e0.customer is not null and j1.name is null)`이 됩니다.
 - 값과의 비교는 SQL 의미를 따릅니다. `!o.getCustomer().getName().equals(name)`은 고객이 없는 주문을 반환하지 않습니다.
-- `optional = false`로 매핑한 필수 연관은 항상 inner join입니다.
+- `optional = false`로 매핑한 필수 연관은 inner join입니다. 앞 단계가 `left join`이면 필수 연관도 `left join`입니다.
 
 고객이 **없는** 주문을 찾으려면 연관 자체를 비교하십시오. 조인 없이 외래 키 컬럼을 검사합니다.
 <!-- region: SelectQueryTest.java#no-association -->
@@ -1258,7 +1258,7 @@ assertEquals("select e0 from Item e0 where e0.qty <> 0 and (e0.price / e0.qty) >
         qb.from(Item.class).where(i -> i.getQty() != 0 && i.getPrice() / i.getQty() > 2).toHql().hql());
 // compare without the division
 SelectQuery<Item> query = qb.from(Item.class).where(i -> i.getQty() > 0 && i.getPrice() > 2 * i.getQty());
-assertEquals("select e0 from Item e0 where e0.qty > 0 and e0.price > (2.0 * e0.qty)", query.toHql().hql());
+assertEquals("select e0 from Item e0 where e0.qty > 0 and e0.price > (2 * e0.qty)", query.toHql().hql());
 ```
 
 가드에 기대지 말고 나눗셈 없이 비교하십시오: `i.getQty() > 0 && i.getPrice() > 2 * i.getQty()`.

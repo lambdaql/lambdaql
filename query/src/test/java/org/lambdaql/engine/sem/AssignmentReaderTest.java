@@ -2,7 +2,7 @@ package org.lambdaql.engine.sem;
 
 import jakarta.persistence.EntityManagerFactory;
 import org.junit.jupiter.api.Test;
-import org.lambdaql.LambdaQLException;
+import org.lambdaql.exception.LambdaQLException;
 import org.lambdaql.engine.ir.Assignment;
 import org.lambdaql.engine.load.LambdaRef;
 import org.lambdaql.engine.load.SerializedLambdaExtractor;

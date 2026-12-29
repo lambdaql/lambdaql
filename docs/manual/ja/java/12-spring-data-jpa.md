@@ -34,7 +34,7 @@ Spring Data JPA では、リポジトリのインターフェースを書きま�
 | `lambdaql-spring-data-jpa` | `LambdaQlExecutor<T>`、Spring Data への登録、Spring Boot の自動構成（`QueryBuilder` の Bean）。Spring Data JPA 3.5・4.1 共通。Spring Data JPA はプロジェクトのものを使う | Spring Boot なしで Spring Data JPA を使うとき |
 | `lambdaql-spring-boot-starter-boot4`、`lambdaql-spring-boot-starter-boot3` | コードなし。`lambdaql-spring-data-jpa` と、その Boot バージョンの `spring-boot-starter-data-jpa` を持ち込む | Spring Boot を使うとき（プロジェクトの Boot バージョンに合わせる） |
 
-成果物は Maven Central にあります（groupId `io.github.lambdaql`、バージョン `1.1.0`）。
+成果物は Maven Central にあります（groupId `io.github.lambdaql`、バージョン `1.1.1`）。
 
 Spring Boot 4 で使う場合の Gradle（Groovy DSL）。Spring Boot 3 なら名前の末尾を `-boot3` に変えてください:
 
@@ -44,7 +44,7 @@ repositories {
 }
 
 dependencies {
-    implementation 'io.github.lambdaql:lambdaql-spring-boot-starter-boot4:1.1.0'
+    implementation 'io.github.lambdaql:lambdaql-spring-boot-starter-boot4:1.1.1'
 }
 ```
 
@@ -54,7 +54,7 @@ Maven:
 <dependency>
   <groupId>io.github.lambdaql</groupId>
   <artifactId>lambdaql-spring-boot-starter-boot4</artifactId>
-  <version>1.1.0</version>
+  <version>1.1.1</version>
 </dependency>
 ```
 
@@ -62,7 +62,7 @@ Spring Boot なしで使う場合は、既存の Spring Data JPA の構成（Spr
 
 ```groovy
 dependencies {
-    implementation 'io.github.lambdaql:lambdaql-spring-data-jpa:1.1.0'
+    implementation 'io.github.lambdaql:lambdaql-spring-data-jpa:1.1.1'
 }
 ```
 
@@ -70,7 +70,7 @@ dependencies {
 <dependency>
   <groupId>io.github.lambdaql</groupId>
   <artifactId>lambdaql-spring-data-jpa</artifactId>
-  <version>1.1.0</version>
+  <version>1.1.1</version>
 </dependency>
 ```
 
@@ -507,7 +507,7 @@ try {
     // the client sends "level"; lambdaQL sorts by grade
     List<Member> rows = repository.findAll(m -> m.isActive(), Sort.by(Sort.Order.desc("level"), Sort.Order.asc("name")));
     // a property that is not in the rules
-    assertThrows(org.lambdaql.SortNotAllowedException.class,
+    assertThrows(org.lambdaql.exception.SortNotAllowedException.class,
             () -> repository.findAll(m -> m.isActive(), Sort.by("grade")));
 ```
 

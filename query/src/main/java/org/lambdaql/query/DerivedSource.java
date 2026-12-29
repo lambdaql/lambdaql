@@ -32,6 +32,9 @@ final class DerivedSource {
             // a column of a derived table is a value: an entity (select((o, c) -> new Row(o, c)), D70) cannot be one
             throw LqlMessage.DERIVED_ENTITY_COLUMN.exception(row.getName());
         }
+        // the columns get the names of the row's main constructor, in order; another constructor can have another order
+        String main = Type.getConstructorDescriptor(constructor(row));
+        if (!main.equals(inner.rowConstructor())) throw LqlMessage.DERIVED_CONSTRUCTOR.exception(row.getName());
         this.rowType = row;
         inner.context().registerRow(row);
     }

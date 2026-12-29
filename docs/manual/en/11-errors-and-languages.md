@@ -1,9 +1,6 @@
 <a id="11-errors-and-languages"></a>
 # 11. Errors and languages
 
-> [!IMPORTANT]
-> This page is older than the Korean manual. See the [Korean page](../ko/11-errors-and-languages.md) for the latest rules.
-
 [Manual home](README.md) | Tracks: [Java](java/README.md) | [Kotlin](kotlin/README.md) | Previous: 10. Rules and limits ([Java](java/10-rules-and-limits.md) | [Kotlin](kotlin/10-rules-and-limits.md)) | Next: 12. Spring Data JPA ([Java](java/12-spring-data-jpa.md) | [Kotlin](kotlin/12-spring-data-jpa.md))
 
 This page is for both languages. It shows code in separate **Java** and **Kotlin** sections.
@@ -28,8 +25,8 @@ Every message is a value of the enum `org.lambdaql.i18n.LqlMessage`. Each value 
 |---|---|---|---|
 | `LQL-1xxx` | Input and lambda expression loading | `LQL-1001` to `LQL-1013` | `LambdaAnalysisException` |
 | `LQL-2xxx` | Bytecode opcode decoding | `LQL-2001` to `LQL-2025` | `UnsupportedLambdaShapeException` |
-| `LQL-3xxx` | Meaning and values computed in Java | `LQL-3001` to `LQL-3069` | `TranslationException` (`LQL-3066` is the subclass `NonSargableException`) |
-| `LQL-4xxx` | Rendering, binding and running | `LQL-4001` to `LQL-4047`, `LQL-4999` (internal error) | `LambdaQLException` itself, or a JDK/JPA standard exception (see [Exceptions](#exceptions)). `LQL-4045` is a `WARN` log (`DEBUG` for a comparison that has only an unboxing to its own primitive type) |
+| `LQL-3xxx` | Meaning and values computed in Java | `LQL-3001` to `LQL-3078` | `TranslationException` (`LQL-3066` is the subclass `NonSargableException`) |
+| `LQL-4xxx` | Rendering, binding and running | `LQL-4001` to `LQL-4066`, `LQL-4999` (internal error) | `LambdaQLException` itself, or a JDK/JPA standard exception (see [Exceptions](#exceptions)). `LQL-4045` is a `WARN` log (`DEBUG` for a comparison that has only an unboxing to its own primitive type) |
 | `LQL-5xxx` | Warnings (in the log) | `LQL-5001` to `LQL-5013` | – (a log line. The level is `WARN`; `INFO` for `LQL-5004` to `LQL-5006`, `LQL-5008` and for `LQL-5003` in the default sort mode; `DEBUG` for `LQL-5009` to `LQL-5011` and `LQL-5013`) |
 
 Some real codes:
@@ -47,6 +44,13 @@ Some real codes:
 | `LQL-3067` | `TranslationException` | A row of a derived table or CTE has no id, so it cannot be compared with null. Compare one of its columns, for example x.customerId() == null: {0} |
 | `LQL-3068` | `TranslationException` | The @Version column cannot be assigned; Hibernate increases it in every update: {0} |
 | `LQL-3069` | `TranslationException` | With a Direction argument, the sort lambda must be one key, not the functions of By: write orderBy(o -> sort(o.getPrice(), direction)) instead. |
+| `LQL-3072` | `TranslationException` | A fetch path must be a chain of to-one associations that ends at an association or a collection, such as o -> o.getCustomer() or o -> o.getCustomer().getOrders(); a column or an embedded value cannot be fetched: {0} |
+| `LQL-3073` | `TranslationException` | The lambda of fetch must be a getter chain from an entity, such as o -> o.getCustomer(); not the entity itself, a calculation or a condition: {0} |
+| `LQL-3074` | `TranslationException` | A fetch path cannot go past a collection; it must end at the collection, such as c -> c.getOrders(): {0} |
+| `LQL-3075` | `TranslationException` | No entity in the result is on the fetch path, so the fetch has no effect. Select an entity on the path, or remove the fetch. Path: {0}, from entity parameter {1} of the fetch lambda |
+| `LQL-3076` | `TranslationException` | A group result holds no entity, so a fetch has no effect on it. Remove the fetch from this query: {0} |
+| `LQL-3077` | `TranslationException` | A cast to {1} cuts the fraction in Java, but databases round it differently: {0}. Compare with a range (o.getPrice() >= 5 && o.getPrice() < 6), declare a database function (@SqlFunction), or convert the value in Java after reading it. |
+| `LQL-3078` | `TranslationException` | The select of a derived table or CTE must call the main constructor of {0} (all record components, in order). Another constructor can put the values into other columns. |
 | `LQL-4009` | `LambdaQLException` | A null value cannot be compared with <, <=, > or >= (Java would throw NullPointerException): {0} |
 | `LQL-4014` | `IllegalArgumentException` | limit must be 0 or more: {0} |
 | `LQL-4025` | `NonUniqueResultException` | Two or more rows match one(). Narrow the condition or use first(): {0} |
@@ -58,6 +62,25 @@ Some real codes:
 | `LQL-4045` | – (a `WARN` log at run time; `DEBUG` for a comparison that goes through an unboxing to its own primitive type) | A captured value is null in {0}. In SQL, = NULL and <> NULL match no row; use x == null in the lambda, or check the value before the query. |
 | `LQL-4046` | `IllegalStateException` | The sort function {0} of By is only for sort lambdas; lambdaQL reads it and never runs it. |
 | `LQL-4047` | `LambdaQLException` | The text for startsWith, endsWith or contains is null (Java would throw NullPointerException): {0} |
+| `LQL-4048` | `LambdaQLException` | An entity that has no id yet (not saved) cannot be compared: {0} |
+| `LQL-4049` | `IllegalStateException` | Keyset paging (after, before) needs orderBy: without an order there is no next row. |
+| `LQL-4050` | `IllegalArgumentException` | Give one keyset value for each sort key. Sort keys: {0} ({1}), values: {2} |
+| `LQL-4051` | `IllegalArgumentException` | The value of the sort key {0} cannot be read from the row. Give the values with afterKeys or beforeKeys. |
+| `LQL-4052` | `IllegalStateException` | before cannot be used in the query of a derived table or CTE: the rows would have to be read backwards. Use after. |
+| `LQL-4053` | `IllegalArgumentException` | The scroll position has no value for the sort property {0}. Keys of the position: {1} |
+| `LQL-4054` | `UnsupportedOperationException` | {0} of findBy is not supported. Select values with query().where(...).select(...). |
+| `LQL-4055` | `IllegalArgumentException` | fetchSize must be 1 or more: {0} |
+| `LQL-4056` | `jakarta.persistence.TransactionRequiredException` | toStream() opens a database cursor that needs a transaction. Run it inside @Transactional, or open one with QueryBuilder.begin(). |
+| `LQL-4057` | `IllegalStateException` | This transaction handle is already committed, rolled back or closed. Open a new one with QueryBuilder.begin(). |
+| `LQL-4058` | `IllegalStateException` | A read-only transaction cannot run UPDATE, INSERT or DELETE. Open the transaction without readOnly(). |
+| `LQL-4059` | `IllegalStateException` | QueryBuilder.begin() cannot start a local transaction on a JTA persistence unit. Use the QueryBuilder bean of lambdaQL's Spring Boot auto-configuration, or @Transactional (a QueryBuilder bean you define yourself uses the local mode). |
+| `LQL-4060` | `IllegalStateException` | This transaction handle was opened on another thread, and its Spring transaction is bound to that thread. Use the handle only on the thread that opened it. |
+| `LQL-4061` | `IllegalStateException` | A transaction handle was closed while handles opened after it were still open, so the handles opened after it and this handle itself were rolled back. Close the last opened handle first (use try-with-resources). |
+| `LQL-4062` | `IllegalStateException` | begin() cannot start a transaction because no single Spring transaction manager was found. Register one PlatformTransactionManager bean, or mark one with @Primary. |
+| `LQL-4063` | `IllegalStateException` | This transaction handle is not the current transaction on this thread (another transaction was started inside it). Finish the inner transaction first. |
+| `LQL-4064` | `IllegalStateException` | The transaction manager used by this builder does not manage its persistence unit. Pass the matching transaction manager to the builder. |
+| `LQL-4065` | `IllegalStateException` | lazyOthers() cannot be used with the entity graph hint {0}. Use lazyOthers() with fetch(...), or give the graph hint without lazyOthers(). |
+| `LQL-4066` | `LambdaQLException` | The join condition reads {0} through an association of the entity that is being joined. Join that association as its own entity first, or compare its id. |
 | `LQL-5001` | – (`WARN` log) | The function {0} is applied to the column {1}, so a normal index on the column cannot be used and the query may scan the whole table. Compare the column with a value instead, or (Oracle, PostgreSQL) create a function-based index on the same expression: {2} |
 | `LQL-5002` | – (`WARN` log) | A subquery sort without limit does not change the result, so it was removed: {0} |
 | `LQL-5003` | – (`INFO` or `WARN` log) | An outside sort is not in the sort rules of {0}: {1}. It runs now; with SortMode.STRICT it would be rejected. |
@@ -85,7 +108,7 @@ Example code: [`LqlMessagesTest.java`](https://github.com/lambdaql/lambdaql/blob
 <a id="exceptions"></a>
 ## Exceptions
 
-Every lambdaQL exception extends `org.lambdaql.LambdaQLException`. It is a `RuntimeException`, so you handle it the same way in Kotlin and Java.
+Every lambdaQL exception extends `org.lambdaql.exception.LambdaQLException`. It is a `RuntimeException`, so you handle it the same way in Kotlin and Java.
 The exception class depends on the code range.
 
 | Exception | Codes | When | Examples |
@@ -93,21 +116,22 @@ The exception class depends on the code range.
 | `LambdaQLException` | `LQL-4xxx` | The base class of every lambdaQL exception. This class itself is thrown for rendering, binding and running problems | A procedure stub that does not match the database (`LQL-4036`). Stub arguments in a different order from the database argument names (`LQL-4043`, see `@DbParam` in [8.4](java/08-procedures-functions.md#84-warning-argument-order)). |
 | `LambdaAnalysisException` | `LQL-1xxx` | lambdaQL cannot load the lambda expression | An anonymous class (Kotlin `object : ...`) instead of a lambda expression. A lambda expression that cannot be serialized (`LQL-1002`). |
 | `UnsupportedLambdaShapeException` | `LQL-2xxx` | The bytecode opcodes have a shape that lambdaQL does not support | A loop (`LQL-2004`). `switch` and Kotlin's `when (x)` with a subject (`LQL-2010`). A general boolean ternary operator `c ? x : y`. |
-| `TranslationException` | `LQL-3xxx` | The lambda expression has no defined meaning in HQL | An entity method that is not a getter. Comparing two entities with `==` (not supported yet). Comparing the size of value objects (`LQL-3012`). A non-aggregate value that is not a `groupBy` key (`LQL-3035`). |
+| `TranslationException` | `LQL-3xxx` | The lambda expression has no defined meaning in HQL | An entity method that is not a getter. Comparing the size of value objects (`LQL-3012`). A non-aggregate value that is not a `groupBy` key (`LQL-3035`). |
 | `DbOnlyException` | `LQL-4034` | Your own `@SqlFunction` method is called in Java outside a lambdaQL lambda expression | `OrderFns.discount(1.0)` (see [Placeholders called outside a lambda expression](#placeholders-called-outside-a-lambda)) |
 | `NonSargableException` | `LQL-3066` | In `SargableMode.STRICT`, lambdaQL analyzes a condition that cannot use an index (the cases of `LQL-5001`, `LQL-5007` and `LQL-5012`). A subclass of `TranslationException` | `OrderFns.discount(o.getTotal()) > 100`, `o.getCnt() * 2 > n` |
 | `SortNotAllowedException` | `LQL-4040` | In `SortMode.STRICT`, an outside sort (Spring `Sort`, `SortSpec.ofPath`) uses a name that is not in the sort rules | `Sort.by("grade")` when only `name` is allowed (see [4.10 Sort policy](java/04-order-paging.md#sort-policy)). A web application usually answers with HTTP 400 ([12.5](java/12-spring-data-jpa.md#sort-policy-with-spring)) |
 
-All these classes are in the package `org.lambdaql`.
+All these classes are in the package `org.lambdaql.exception`.
 
 **Standard exceptions keep their type.** When Java code expects a JDK or JPA exception, lambdaQL throws that type and adds the code only to the message.
 
 | Exception | Example | Code |
 |---|---|---|
-| `IllegalArgumentException` | `limit(-1)` | `LQL-4014` |
-| `IllegalStateException` | A NULL value for a primitive constructor argument. `Agg.sum(...)` called outside a lambda expression. A sort function of `By` (`desc(...)` and others) called outside a sort lambda expression. `toSet()` with fewer elements than rows | `LQL-4021`, `LQL-4032`, `LQL-4046`, `LQL-4019` |
+| `IllegalArgumentException` | `limit(-1)`. The number of keyset values differs from the number of sort keys. A sort key that cannot be read from the row. A scroll position without a value for a sort property. `fetchSize(0)` | `LQL-4014`, `LQL-4050`, `LQL-4051`, `LQL-4053`, `LQL-4055` |
+| `IllegalStateException` | A NULL value for a primitive constructor argument. `Agg.sum(...)` called outside a lambda expression. A sort function of `By` (`desc(...)` and others) called outside a sort lambda expression. `toSet()` with fewer elements than rows. Keyset paging without `orderBy`. `before` in the query of a derived table or CTE. Using a transaction handle that has ended or is closed. An update, insert or delete in a read-only transaction. A setup in which a transaction handle cannot be opened (local mode on a JTA persistence unit, no single Spring transaction manager, a transaction manager that does not manage the persistence unit of the builder). Using a Spring mode handle on another thread, using a handle that is not the current transaction, closing handles in an order that is not the reverse of opening. `lazyOthers()` together with an entity graph hint | `LQL-4021`, `LQL-4032`, `LQL-4046`, `LQL-4019`, `LQL-4049`, `LQL-4052`, `LQL-4057` to `LQL-4065` |
+| `UnsupportedOperationException` | `ignoreCase()` of a Spring `Sort`. `as` and `project` of `findBy` | `LQL-4033`, `LQL-4054` |
 | `jakarta.persistence.NonUniqueResultException` | `one()` returns two or more rows. Two or more rows match the condition of `executeOne()` | `LQL-4025`, `LQL-4023` |
-| `jakarta.persistence.TransactionRequiredException` | update, insert or delete without a transaction | `LQL-4024` |
+| `jakarta.persistence.TransactionRequiredException` | update, insert or delete without a transaction. `toStream()` called outside a transaction with the Spring shared `EntityManager` | `LQL-4024`, `LQL-4056` |
 
 Methods of `LambdaQLException`:
 
@@ -411,7 +435,7 @@ Warnings that lambdaQL logs now:
 
 | Code | When |
 |---|---|
-| `LQL-4045` | A captured value of `=` or `<>` (`==`, `!=`, `equals`, `Objects.equals`) is `null`, so no row matches (SQL meaning). It is known only at run time. Logged at `WARN` level. When the value goes through an unboxing to its own primitive type (`min.doubleValue()`), as in a size comparison, the level is `DEBUG`. To find NULL, write `x == null` (see 3.6: [Java](java/03-where.md#312-null-rules) \| [Kotlin](kotlin/03-where.md#312-null-rules)) |
+| `LQL-4045` | A captured value of `=` or `<>` (`==`, `!=`, `equals`, `Objects.equals`) is `null`, so no row matches (SQL meaning). It is known only at run time. Logged at `WARN` level. When the value goes through an unboxing to its own primitive type (`min.doubleValue()`), as in a size comparison, the level is `DEBUG`. To find NULL, write `x == null` (see 3.12: [Java](java/03-where.md#312-null-rules) \| [Kotlin](kotlin/03-where.md#312-null-rules)) |
 | `LQL-5001` | A DB function wraps a column in a condition (`OrderFns.discount(o.getPrice()) > 10`, a Boolean function on a column, a function inside `IN` or `IS NULL`, a standard function from a `String` method such as `lower(e0.description)`). A normal index cannot be used. Logged at `WARN` level, once per `where` lambda expression. Not logged when Oracle or PostgreSQL has a function-based (expression) index on the same expression (see [8.9](java/08-procedures-functions.md#89-warning-functions-on-columns-and-indexes-sargable)) |
 | `LQL-5002` | A subquery has `orderBy` but no `limit`, so lambdaQL removes the sort (the sort does not change the result) |
 | `LQL-5003` | An outside sort (Spring `Sort`, `SortSpec.ofPath`) uses a name that is not in the sort rules, and the mode is `SortMode.INFO` (the default, logged at `INFO` level) or `SortMode.WARN` (logged at `WARN` level). The sort runs. Logged once per entity and name (see [4.10 Sort policy](java/04-order-paging.md#sort-policy)) |

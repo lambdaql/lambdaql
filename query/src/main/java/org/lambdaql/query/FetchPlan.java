@@ -71,7 +71,7 @@ final class FetchPlan {
      * and it throws with {@code Customer.orders} and parameter 2.
      *
      * @param roots the entity class of each entity parameter of the query (the main entity first), for the message
-     * @throws org.lambdaql.TranslationException if a path starts at a joined entity ({@code LQL-3075})
+     * @throws org.lambdaql.exception.TranslationException if a path starts at a joined entity ({@code LQL-3075})
      */
     void requireMainEntity(List<Class<?>> roots) {
         for (FetchPath path : paths()) {

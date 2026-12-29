@@ -5,7 +5,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.jinq.jpa.JinqJPAStreamProvider;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
-import org.lambdaql.LambdaQLException;
+import org.lambdaql.exception.LambdaQLException;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
 import org.springframework.boot.autoconfigure.AutoConfigurationPackage;

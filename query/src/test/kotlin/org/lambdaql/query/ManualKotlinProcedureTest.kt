@@ -11,7 +11,7 @@ import org.junit.jupiter.api.TestInstance
 import org.junit.jupiter.api.assertThrows
 import org.lambdaql.DbParam
 import org.lambdaql.InOut
-import org.lambdaql.LambdaQLException
+import org.lambdaql.exception.LambdaQLException
 import org.lambdaql.SqlProcedure
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.autoconfigure.AutoConfigurationPackage

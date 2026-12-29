@@ -604,7 +604,7 @@ qb.from(Order::class.java).where { it.price > CheckFns.nondet(base)!! }.toHql()
 
 - `OFF`: 검사하지 않고 메타데이터도 조회하지 않습니다.
 - `WARN`(기본값): 경고를 기록합니다.
-- `STRICT`: `WARN`이라면 경고를 기록할 경우(`LQL-5001`, `LQL-5007`, `LQL-5012`)에 분석이 `org.lambdaql.NonSargableException`(`LQL-3066`)으로 실패합니다.
+- `STRICT`: `WARN`이라면 경고를 기록할 경우(`LQL-5001`, `LQL-5007`, `LQL-5012`)에 분석이 `org.lambdaql.exception.NonSargableException`(`LQL-3066`)으로 실패합니다.
 
 persistence unit마다 `SargablePolicy.register(emf, SargableMode.STRICT)`로 지정하고 `SargablePolicy.unregister(emf)`로 해제합니다. Spring에서는 `lambdaql.sargable.mode=STRICT`를 씁니다([12](12-spring-data-jpa.md) 참고).
 검사는 람다 표현식마다 한 번, 분석 결과를 공유 캐시에 넣을 때 실행됩니다. 그래서 첫 쿼리 전에 모드를 등록하십시오.

@@ -13,6 +13,6 @@ public enum SargableMode {
     OFF,
     /** The default: a database function on a column (LQL-5001) and a non-deterministic function (LQL-5007) are logged at WARN. */
     WARN,
-    /** The same findings throw {@link org.lambdaql.NonSargableException} (LQL-3066) when the lambda is analyzed. */
+    /** The same findings throw {@link org.lambdaql.exception.NonSargableException} (LQL-3066) when the lambda is analyzed. */
     STRICT
 }

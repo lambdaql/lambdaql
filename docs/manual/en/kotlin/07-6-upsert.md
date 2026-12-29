@@ -209,6 +209,7 @@ Example code: [`ManualKotlinDmlTest.kt`](https://github.com/lambdaql/lambdaql/bl
 - The key must be a column of the entity itself. An association path is an error.
 - The values of `values { ... }` cannot read the row (it is a new row). Only `update { ... }` reads the existing row.
 - The assignment rules of update and insert apply (see [7.9](07-dml.md#79-all-rules-u1-to-u21-summary)).
+- If the entity has `@Version`, changing the existing row raises the version too (`version = e0.version + 1`; a time version gets the current time). A session that read the old version gets an optimistic lock error.
 - There is no upsert with `insert ... select`.
 - Like other DML statements, an upsert needs a transaction, and it is not reflected in entities that are already loaded (see [7.8](07-dml.md#transactions)).
 

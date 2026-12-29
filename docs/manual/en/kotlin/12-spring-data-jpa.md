@@ -1,9 +1,6 @@
 <a id="12-spring-data-jpa-kotlin"></a>
 # 12. Spring Data JPA (Kotlin)
 
-> [!IMPORTANT]
-> This page is older than the Korean manual. See the [Korean page](../../ko/kotlin/12-spring-data-jpa.md) for the latest rules.
-
 [Kotlin track](README.md) | [Manual home](../README.md) | Previous: [11. Errors and languages](../11-errors-and-languages.md) | Next: [13. Spring Boot 3 and 4](../13-spring-boot-versions.md) | [Java version of this page](../java/12-spring-data-jpa.md)
 
 ---
@@ -19,9 +16,9 @@ You do not write a `...RepositoryImpl` class for these methods.
 | Part | What it does | Section |
 |---|---|---|
 | `LambdaQlExecutor<T>` | Runs `findAll`, `findSet`, `findFirst`, `findOne`, `count`, `exists` and `query()` with a lambda condition on any repository | [12.3](#123-repository-setup), [12.4](#124-executor-methods) |
-| Spring `Sort` and `Pageable` | `findAll(where, sort)`, `findSet(where, sort)`, and `findAll(where, pageable)` that returns a Spring `Page` | [12.5](#125-spring-sort-and-pageable) |
+| Spring `Sort` and `Pageable` | `findAll(where, sort)`, `findSet(where, sort)`, `findAll(where, pageable)` that returns a Spring `Page`, `findSlice(where, pageable)` that returns a `Slice`, `findScroll(where, sort, limit, position)` that returns a `Window`, `findStream` that returns a `Stream`, and `findBy(where, q -> ...)` in the form of the Spring `FluentQuery` | [12.5](#125-spring-sort-and-pageable) |
 | Update, delete, insert, upsert | Shortcut methods such as `deleteAll { ... }` and `updateOne({ ... }) { ... }` run a statement in one call. `updateQuery()`, `deleteQuery()`, `insertQuery()` and `upsertQuery()` start the statements of [7. Update, insert, delete](07-dml.md) on the repository entity. All of them need the caller's transaction | [12.4](#124-executor-methods), [12.6](#126-transactions-and-exceptions) |
-| The `QueryBuilder` bean | Spring Boot makes a `QueryBuilder` bean to use in services | [12.8](#128-the-querybuilder-bean) |
+| The `QueryBuilder` bean | Spring Boot makes a `QueryBuilder` bean to use in services. `begin()` opens a Spring transaction handle ([14. Transaction handles](14-transactions.md)) | [12.8](#128-the-querybuilder-bean) |
 
 <a id="122-modules"></a>
 ## 12.2 Modules
@@ -34,7 +31,7 @@ The core does not depend on Spring, so you can also use it with plain JPA. `lamb
 | `lambdaql-spring-data-jpa` | `LambdaQlExecutor<T>`, Spring Data registration, Spring Boot auto-configuration (the `QueryBuilder` bean). Common to Spring Data JPA 3.5 and 4.1. It uses the Spring Data JPA of your project | When you use Spring Data JPA without Spring Boot |
 | `lambdaql-spring-boot-starter-boot4`, `lambdaql-spring-boot-starter-boot3` | No code. It brings `lambdaql-spring-data-jpa` and the `spring-boot-starter-data-jpa` of that Boot version | When you use Spring Boot (match the Boot version of your project) |
 
-The artifacts are on Maven Central (groupId `io.github.lambdaql`, version `1.1.0`).
+The artifacts are on Maven Central (groupId `io.github.lambdaql`, version `1.1.1`).
 
 Gradle (Kotlin DSL) for Spring Boot 4. For Spring Boot 3, change the name ending to `-boot3`:
 
@@ -44,7 +41,7 @@ repositories {
 }
 
 dependencies {
-    implementation("io.github.lambdaql:lambdaql-spring-boot-starter-boot4:1.1.0")
+    implementation("io.github.lambdaql:lambdaql-spring-boot-starter-boot4:1.1.1")
     implementation("org.jetbrains.kotlin:kotlin-reflect")           // Spring Data needs it for Kotlin
 }
 ```
@@ -55,7 +52,7 @@ Maven:
 <dependency>
   <groupId>io.github.lambdaql</groupId>
   <artifactId>lambdaql-spring-boot-starter-boot4</artifactId>
-  <version>1.1.0</version>
+  <version>1.1.1</version>
 </dependency>
 ```
 
@@ -65,7 +62,7 @@ Without Spring Boot, add `lambdaql-spring-data-jpa` to your existing Spring Data
 
 ```gradle-kts
 dependencies {
-    implementation("io.github.lambdaql:lambdaql-spring-data-jpa:1.1.0")
+    implementation("io.github.lambdaql:lambdaql-spring-data-jpa:1.1.1")
     implementation("org.jetbrains.kotlin:kotlin-reflect")
 }
 ```
@@ -74,7 +71,7 @@ dependencies {
 <dependency>
   <groupId>io.github.lambdaql</groupId>
   <artifactId>lambdaql-spring-data-jpa</artifactId>
-  <version>1.1.0</version>
+  <version>1.1.1</version>
 </dependency>
 ```
 
@@ -164,6 +161,10 @@ Example code: [`ManualKotlinRepositories.kt`](https://github.com/lambdaql/lambda
 | `findAll(Where<T>, SortSpec<T>)` | `List<T>` | All matching rows, sorted |
 | `findAll(Where<T>, Sort)` | `List<T>` | Sorted by a Spring `Sort` (see [12.5](#125-spring-sort-and-pageable)). `Sort.unsorted()` means no sort |
 | `findAll(Where<T>, Pageable)` | `Page<T>` | One page. The count query runs only when needed. `Pageable.unpaged()` gives all rows |
+| `findSlice(Where<T>, Pageable)` | `Slice<T>` | One page without the total count. No count query |
+| `findScroll(Where<T>, Sort, int, ScrollPosition)` | `Window<T>` | Offset or keyset scrolling. There are also overloads without `Sort` and `int` (the window size) (see [12.5](#slice-and-scroll)) |
+| `findStream(Where<T>)`, `findStream(Where<T>, Sort)` | `Stream<T>` | A stream that reads the rows while you use it. Use it inside a transaction and close it after use (see [below](#stream-and-findby)) |
+| `findBy(Where<T>, Function)` | The result of the function | Runs with a Spring `FetchableFluentQuery` (the same form as `JpaSpecificationExecutor.findBy`, see [below](#stream-and-findby)) |
 | `findSet(Where<T>)` | `SequencedSet<T>` | All matching rows as a Set. The order is not defined (the same as `findAll(Where<T>)`). No `distinct`. `IllegalStateException` if the Set is smaller than the number of rows (see [`toSet()`](02-getting-started.md#toset)) |
 | `findSet(Where<T>, SortSpec<T>)` | `SequencedSet<T>` | All matching rows as a Set in sort order |
 | `findSet(Where<T>, Sort)` | `SequencedSet<T>` | The same as above. Sorted by a Spring `Sort` (see [12.5](#125-spring-sort-and-pageable)) |
@@ -357,6 +358,72 @@ assertEquals("PropertyReferenceException", unknown.javaClass.simpleName)
 val page: Page<Member> = repository.findAll({ it.isActive }, PageRequest.of(1, 2, Sort.by("name")))
 ```
 
+<a id="slice-and-scroll"></a>
+### `Slice` and scrolling (`Window`)
+
+<!-- region: ManualKotlinRepositoryTest.kt#slice-scroll -->
+```kotlin
+// a page without the total: no count query, hasNext() tells if more rows follow
+val slice: Slice<Member> = repository.findSlice({ it.isActive }, PageRequest.of(0, 2, byName))
+
+// keyset scrolling: each window continues after the last row of the window before
+val first: Window<Member> = repository.findScroll({ it.isActive }, byName, 2, ScrollPosition.keyset())
+val next: Window<Member> = repository.findScroll({ it.isActive }, byName, 2, first.positionAt(first.size() - 1))
+```
+
+`findSlice(where, pageable)` returns a page without the total count (`Slice`).
+
+- It reads one row more than the page size to see if there is a next page (`hasNext()`), so it does not run a count query.
+- The sort and the tie-breaker id are the same as for `findAll(where, pageable)`.
+
+`findScroll(where, sort, limit, position)` returns a Spring `Window`.
+
+- If you start with `ScrollPosition.keyset()`, it is keyset paging ([4.8](04-order-paging.md#keyset-paging)). The keys of `window.positionAt(i)` are the values of the sort properties and the id, and the next call reads from the row after that row.
+- `ScrollPosition.backward(keys)` reads the rows before that row. The rows of the window keep the sort order.
+- If you start with `ScrollPosition.offset()`, it reads with an offset.
+- It reads one row more than `limit` to see if there are more rows in that direction (`window.hasNext()`).
+- Without a sort, keyset scrolling sorts by id.
+- If the keys of the position have no value for a sort property, it is `IllegalArgumentException` (`LQL-4053`). Through a repository, Spring turns it into `InvalidDataAccessApiUsageException`.
+
+You can leave out the `Sort` and the window size (`findScroll(where, position)`, `findScroll(where, limit, position)`, `findScroll(where, sort, position)`). Without a sort, keyset scrolling is in id order. Without a window size, one window holds all rows from the position.
+
+Example code: [`ManualKotlinRepositoryTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/spring-data-jpa/src/test/kotlin/org/lambdaql/spring/ManualKotlinRepositoryTest.kt) (`slice-scroll`).
+
+<a id="stream-and-findby"></a>
+### Streams and `findBy`
+
+<!-- region: ManualKotlinRepositoryTest.kt#find-stream -->
+```kotlin
+// inside a transaction; use closes the stream
+repository.findStream({ it.isActive }, byName).use { rows -> rows.forEach { names += it.name } }
+```
+
+<!-- region: ManualKotlinRepositoryTest.kt#find-by -->
+```kotlin
+// the same form as JpaSpecificationExecutor.findBy
+val top2: List<Member> = repository.findBy({ it.isActive }) { q -> q.sortBy(byName).limit(2).all() }
+val count: Long = repository.findBy({ it.isActive }) { q -> q.count() }
+// every row: the methods without the condition
+val firstOfAll: Optional<Member> = repository.findBy { q -> q.sortBy(byName).first() }
+```
+
+`findStream` does not load all rows into memory. It reads them from a database cursor while you use it (see [`toStream()`](02-getting-started.md#tostream)). As with the `Stream` methods of Spring Data JPA, use it inside a transaction and close it after use.
+
+If you call it outside a transaction, `jakarta.persistence.TransactionRequiredException` (`LQL-4056`) is thrown before the cursor is opened, and through a repository, Spring turns it into `InvalidDataAccessApiUsageException`. Its cause is the `TransactionRequiredException`.
+It works inside `@Transactional`, inside a Spring mode transaction handle ([14.4](14-transactions.md#spring-mode)), and with open-in-view. The example of a large export and the conditions for reading in parts are in [`toStream()`](02-getting-started.md#tostream).
+
+`findBy(where, q -> ...)` has the same form as `JpaSpecificationExecutor.findBy`. `q` is Spring's `FluentQuery.FetchableFluentQuery<T>`.
+
+- Set `sortBy(Sort)` and `limit(int)`, and then run it with one of `all()`, `first()`, `firstValue()`, `one()`, `oneValue()`, `page(Pageable)`, `slice(Pageable)`, `scroll(ScrollPosition)`, `stream()`, `count()` and `exists()`.
+- `sortBy` adds the sort at the end, as in Spring Data. `page` and `slice` apply the sort of the `Pageable` after this sort.
+- `one()` and `oneValue()` give `IncorrectResultSizeDataAccessException` if there are 2 or more rows.
+- `as(Class)` and `project(...)` are not supported (`UnsupportedOperationException`, `LQL-4054`). To select values, use `query().where(...).select(...)`.
+
+**Forms without a condition.** `findSlice(Pageable)`, the 4 forms of `findScroll(...)`, `findStream()`, `findStream(Sort)` and `findBy(q -> ...)` run on all rows without a condition.
+For lists, pages and counts, use Spring Data's own `findAll()`, `findAll(Pageable)` and `count()`. For an existence check, the first row and a Set without a condition, write `query().exists()`, `query().orderBy(...).first()` and `query().toSet()`.
+
+Example code: [`ManualKotlinRepositoryTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/spring-data-jpa/src/test/kotlin/org/lambdaql/spring/ManualKotlinRepositoryTest.kt) (`find-stream`, `find-by`).
+
 **Sorts from request parameters.** Spring MVC can make a `Pageable` from request parameters such as `?page=1&size=20&sort=name,desc`.
 If there is no sort policy and no `@Sortable` field, every persistent attribute is accepted, so a user can sort by any column. In this case lambdaQL logs `LQL-5003` at `INFO` level once per entity and name.
 To allow only some names, use the sort policy below.
@@ -421,9 +488,13 @@ open class KtLambdaQlConfig {
             .alias("level") { it.grade })
 
     @Bean
-    open fun queryBuilder(entityManagerFactory: EntityManagerFactory) =
-        // the same as the auto-configuration: a shared, transaction-bound EntityManager
-        QueryBuilder(SharedEntityManagerCreator.createSharedEntityManager(entityManagerFactory))
+    open fun queryBuilder(
+        entityManagerFactory: EntityManagerFactory,
+        transactionManagers: ObjectProvider<PlatformTransactionManager>,
+    ): QueryBuilder =
+        // the same as the auto-configuration: a shared, transaction-bound EntityManager, and begin() opens
+        // Spring transactions (a plain QueryBuilder here would open local transactions in begin())
+        SpringQueryBuilder(SharedEntityManagerCreator.createSharedEntityManager(entityManagerFactory), transactionManagers)
 }
 ```
 
@@ -457,12 +528,14 @@ The executor uses Spring's shared `EntityManager`, which is bound to the current
 Update, delete, insert and upsert need the caller's transaction. This is the same for the shortcuts (`deleteAll`, `updateOne` and so on), the builders (`updateQuery()` and so on) and the `QueryBuilder` bean.
 
 Put `@Transactional` on the service method, or use `TransactionTemplate`. Without a transaction, the call fails before it sends SQL.
+The transaction handles of the `QueryBuilder` bean (`qb.begin()`, `qb.transaction(...)`) also open Spring transactions (see [14. Transaction handles](14-transactions.md)).
 
 | Case | Behavior |
 |---|---|
 | A select inside `@Transactional` | lambdaQL runs in the same transaction and also sees changes that are not flushed yet. After a rollback, lambdaQL does not see those changes either |
 | Update, delete, insert, upsert inside `@Transactional` or `TransactionTemplate` | Runs in that transaction and is rolled back with it |
 | Update, delete, insert, upsert outside a transaction | Fails before it sends SQL. Nothing is changed (see the next table) |
+| Select, update, delete, insert, upsert inside a transaction handle (`qb.begin()`) | Runs in the `REQUIRES_NEW` transaction that the handle started. Repository calls also join the same transaction ([14.4](14-transactions.md#spring-mode)) |
 
 The only builder that runs DML in its own transaction is `QueryBuilder(entityManagerFactory)` (see [7.8](07-dml.md#transactions)). Do not use this builder in a Spring application (see [12.8](#128-the-querybuilder-bean)).
 
@@ -519,6 +592,7 @@ Example code: [`ManualKotlinRepositories.kt`](https://github.com/lambdaql/lambda
 In Spring Boot, the auto-configuration `org.lambdaql.spring.boot.LambdaQlAutoConfiguration` makes a `QueryBuilder` bean. For queries that do not belong to one repository, inject this bean into a service.
 
 - The bean uses Spring's shared `EntityManager`, which is bound to the transaction. So, like repository methods, its queries join the current transaction.
+- The class of the bean is `org.lambdaql.spring.SpringQueryBuilder`, which extends `QueryBuilder`. The only difference is that `begin()` opens a Spring `REQUIRES_NEW` transaction ([14.4](14-transactions.md#spring-mode)). Inject it as the type `QueryBuilder`.
 - The bean is made only when there is exactly one `EntityManagerFactory` and you did not define a `QueryBuilder` bean yourself.
 - Repository methods (`LambdaQlExecutor<T>`) do not need this bean.
 - Update, delete, insert and upsert statements made with this bean also need the caller's transaction, like repository methods. Without a transaction, `TransactionRequiredException` is thrown before SQL is sent.
@@ -539,13 +613,67 @@ If you call `countByName` right after you save a member inside a `TransactionTem
 
 If you do not use Spring Boot, or if there are two or more `EntityManagerFactory` beans, make the bean yourself. Use the shared `EntityManager`, as the auto-configuration does.
 The `queryBuilder` bean in `KtLambdaQlConfig` of [12.5](#sort-policy-with-spring) is an example. This bean replaces the bean of the auto-configuration (the only `QueryBuilder` bean is `queryBuilder`), and it joins the caller's transaction.
+This bean is a `SpringQueryBuilder`, so `begin()` opens a Spring transaction. The queries of a bean made with `QueryBuilder(shared EntityManager)` also join the current transaction, but its `begin()` opens a local transaction ([14.4](14-transactions.md#144-local-mode-and-spring-mode)).
+`begin()` uses the only transaction manager or the `@Primary` one, and that transaction manager must manage the persistence unit of this bean.
+
+**Two or more persistence units.** If there are two or more `EntityManagerFactory` beans, make one builder per persistence unit, and pass the transaction manager of that unit to each builder.
+The constructor that takes an `ObjectProvider` uses the `@Primary` transaction manager. For a builder of a persistence unit that this transaction manager does not manage, `begin()` rolls back the transaction it started and fails with `LQL-4064` ([14.4](14-transactions.md#spring-mode)).
+The bean names below (`secondEntityManagerFactory`, `secondTransactionManager`) are examples.
+
+<!-- region: ManualKotlinBeansTest.kt#second-unit-query-builder -->
+```kotlin
+/** A QueryBuilder for a second persistence unit, with that unit's own transaction manager. */
+@Configuration
+open class KtSecondUnitConfig {
+
+    @Bean
+    open fun secondQueryBuilder(
+        @Qualifier("secondEntityManagerFactory") second: EntityManagerFactory,
+        @Qualifier("secondTransactionManager") secondTransactionManager: PlatformTransactionManager,
+    ): QueryBuilder =
+        // begin() uses the transaction manager of this persistence unit, not the @Primary one
+        SpringQueryBuilder(SharedEntityManagerCreator.createSharedEntityManager(second), secondTransactionManager)
+}
+```
+
+**The transaction of a service.** A service method that runs an update, delete, insert or upsert with the builder of the second unit must run inside a transaction opened by the transaction manager of that unit.
+`@Transactional` without a name uses the `@Primary` transaction manager, and the shared `EntityManager` of the second unit does not join that transaction.
+Instead of repeating `@Transactional(transactionManager = "secondTransactionManager")` on each method, define a composed annotation with this setting once and use it.
+Composed annotations are a general feature of Spring. lambdaQL does not register transaction managers of its own, so there is no annotation specific to lambdaQL.
+
+<!-- region: ManualKotlinBeansTest.kt#composed-transactional -->
+```kotlin
+/** `@Transactional` with the transaction manager of the second unit, written once. */
+@Target(AnnotationTarget.CLASS, AnnotationTarget.FUNCTION)
+@Retention(AnnotationRetention.RUNTIME)
+@Transactional(transactionManager = "secondTransactionManager")
+annotation class SecondTx
+
+@Service
+open class KtSecondUnitService(@Qualifier("secondQueryBuilder") private val qb: QueryBuilder) {
+
+    @SecondTx
+    open fun gradeInactive(grade: Int): Int =
+        // runs in a transaction of secondTransactionManager, like @Transactional(transactionManager = "...")
+        qb.update(Member::class.java).set { it.grade = grade }.where { !it.isActive }.execute()
+}
+```
+
+- A function with `@SecondTx` runs in a transaction started by `secondTransactionManager`.
+- If you call the same update without a transaction, `TransactionRequiredException` is thrown before SQL is sent (see [12.6](#126-transactions-and-exceptions)).
+- The `open` on the class and the function is needed when Spring makes the transaction proxy. With the Kotlin Spring compiler plugin (`kotlin("plugin.spring")`), you can leave it out.
+- This was checked with one persistence unit that has two transaction managers: only the second transaction manager started a transaction.
 
 `SharedEntityManagerCreator` is a Spring class (`org.springframework.orm.jpa`).
 Do not use `QueryBuilder(entityManagerFactory)` in a Spring application. This builder opens its own `EntityManager` for each query, and this `EntityManager` does not join Spring transactions.
 
 **`@DataJpaTest` tests.** A `@DataJpaTest` slice test loads only some auto-configurations. Repository methods work, but the `QueryBuilder` bean is not made.
 
-Example code: [`ManualKotlinRepositories.kt`](https://github.com/lambdaql/lambdaql/blob/main/spring-data-jpa/src/test/kotlin/org/lambdaql/spring/ManualKotlinRepositories.kt) (`service`).
+**Warm-up at startup.** The lambdaQL auto-configuration warms up the HQL parser and the lambda analyzer after all singleton beans are made and before the web server accepts requests (see [the warm-up in Getting the result](02-getting-started.md#read-only-and-hints)).
+The first request loses about 110 ms and 26 ms (measured, on a new JVM), and the application startup takes that much longer. Nothing is sent to the database, and if the warm-up fails, it only logs a warning and startup goes on.
+To turn it off, set `lambdaql.warm-up.enabled=false`. The other settings are listed in [12.11](#1211-settings).
+
+Example code: [`ManualKotlinRepositories.kt`](https://github.com/lambdaql/lambdaql/blob/main/spring-data-jpa/src/test/kotlin/org/lambdaql/spring/ManualKotlinRepositories.kt) (`service`), [`ManualKotlinBeansTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/spring-data-jpa/src/test/kotlin/org/lambdaql/spring/ManualKotlinBeansTest.kt) (`beans`, `second-unit-query-builder`, `composed-transactional`).
 
 <a id="129-kotlin-compile-settings"></a>
 ## 12.9 Kotlin compile settings
@@ -574,6 +702,25 @@ The behavior of Kotlin older than 2.2 was reproduced with `-jvm-default=disable`
 
 - **Spring Boot versions.** Versions other than Spring Boot 3.5 and 4.1 were not checked (see [13. Spring Boot 3 and 4](../13-spring-boot-versions.md)).
 - **`ignoreCase()`** of Spring `Sort`.
+
+<a id="1211-settings"></a>
+## 12.11 Settings
+
+The names of all lambdaQL settings start with `lambdaql.`. Each setting is read in a different place, so check the "Where to set it" column.
+
+| Setting | Values (default) | Where to set it | Description |
+|---|---|---|---|
+| `lambdaql.sort.mode` | `OFF`, `INFO` (default), `WARN`, `STRICT` | Spring property | The mode of the external sort policy ([12.5](#sort-policy-with-spring)) |
+| `lambdaql.sort.allow.<Entity>` | Allowed paths, separated by commas (no default) | Spring property | Allowed sort paths per entity ([12.5](#sort-policy-with-spring)) |
+| `lambdaql.sort.alias.<Entity>.<external name>` | A path (no default) | Spring property | An alias for an external sort name ([12.5](#sort-policy-with-spring)) |
+| `lambdaql.sargable.mode` | `OFF`, `WARN` (default), `STRICT` | Spring property | What to do with a condition that cannot use an index ([12.5](#sort-policy-with-spring), [8.9](08-procedures-functions.md#89-warning-functions-on-columns-and-indexes-sargable)) |
+| `lambdaql.warm-up.enabled` | `true` (default), `false` | Spring property | Warm-up at startup ([12.8](#128-the-querybuilder-bean)) |
+| `lambdaql.functions.classes` | Binary names of DB function interfaces, separated by commas (no default) | Hibernate property. In Spring Boot, `spring.jpa.properties.lambdaql.functions.classes` | DB functions to register at startup ([8.7](08-procedures-functions.md#registration-optional)) |
+| `lambdaql.locale` | A language tag. Examples: `en`, `ja`, `ko`, `zh` (default: the default locale of the JVM) | JVM system property. Example: `-Dlambdaql.locale=ja` | Message language ([11. Errors and languages](../11-errors-and-languages.md#how-lambdaql-chooses-the-language)) |
+
+- The auto-configuration reads the Spring properties. It works only when there is exactly one `EntityManagerFactory` ([12.8](#128-the-querybuilder-bean)). In other cases, call `SortPolicy.register(emf, policy)` and `SargablePolicy.register(emf, mode)` yourself.
+- Hibernate reads `lambdaql.functions.classes`. In the `application.properties` of Spring Boot, it needs the prefix `spring.jpa.properties.` to be passed to Hibernate.
+- `lambdaql.locale` is read only as a JVM system property. It has no effect in `application.properties`. In code, call `LqlMessages.setLocale(...)`.
 
 ---
 

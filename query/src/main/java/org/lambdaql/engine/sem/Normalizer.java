@@ -1,9 +1,10 @@
 package org.lambdaql.engine.sem;
 
 import org.lambdaql.i18n.LqlMessage;
-import org.lambdaql.LambdaQLException;
-import org.lambdaql.LambdaAnalysisException;
+import org.lambdaql.exception.LambdaQLException;
+import org.lambdaql.exception.LambdaAnalysisException;
 import org.lambdaql.engine.decode.NegationMinimizer;
+import org.lambdaql.engine.ir.ArithOp;
 import org.lambdaql.engine.ir.CmpOp;
 import org.lambdaql.engine.ir.Expr;
 import org.lambdaql.engine.ir.MethodRef;
@@ -345,7 +346,8 @@ public final class Normalizer {
      * @return the condition
      */
     private static Pred isNullOf(Expr e) {
-        if (e instanceof Expr.Column c && c.nonNull() && !c.association().contains(true)) return Pred.Bool.FALSE;
+        // a joined root can have no row (left join); the renderer knows the kind of the join and decides there
+        if (e instanceof Expr.Column c && c.root() == 0 && c.nonNull() && !c.association().contains(true)) return Pred.Bool.FALSE;
         return new Pred.IsNull(e);
     }
 
@@ -829,16 +831,82 @@ public final class Normalizer {
                 yield new Path(root, List.of(), List.of(), rootTypes.get(root), "ROOT", true);
             }
             case Expr.Root r -> new Path(r.root(), List.of(), List.of(), rootTypes.get(r.root()), "ROOT", true);
-            case Expr.Convert c -> value(c.operand());
+            case Expr.Convert c -> converted(value(c.operand()), c.operand().type(), c.type(), c);
             // Kotlin it.customer?.name: an association checked by ?. may become a left join in a where (D54)
             case Expr.SafeNav n -> value(n.value()) instanceof Path p && p.kind().equals("ASSOCIATION") ? p.safeLast() : value(n.value());
             case Expr.Invoke inv -> invoke(inv);
-            case Expr.Arith a -> new Done(new Expr.Arith(a.op(), done(value(a.left())), done(value(a.right())), a.type()));
+            case Expr.Arith a -> new Done(arith(a.op(), done(value(a.left())), done(value(a.right())), a.type()));
             case Expr.Neg n -> new Done(new Expr.Neg(done(value(n.operand())), n.type()));
             case Expr.Coalesce c -> new Done(new Expr.Coalesce(done(value(c.first())), done(value(c.second())), c.type()));
             case Expr.Case c -> new Done(new Expr.Case(c.conds().stream().map(x -> NegationMinimizer.minimize(pred(x))).toList(), c.values().stream().map(v -> done(value(v))).toList(), done(value(c.otherwise())), c.type()));
             case Expr.GetField f -> throw error(LqlMessage.FIELD_ACCESS, f.name());
             default -> throw error(LqlMessage.EXPRESSION_NOT_SQL, e);
+        };
+    }
+
+    /**
+     * Reads a number conversion of an entity value. A conversion that keeps the value is not written in SQL:
+     * {@code short} to {@code int}, {@code int} to {@code double}, and between whole-number types (a value that does not
+     * fit is an error of the database, not cut as in Java). A cast from a fraction to a whole number cuts the fraction
+     * in Java; databases round differently, so it is refused.
+     *
+     * @param v     the normalized operand
+     * @param from  the type before
+     * @param to    the type after
+     * @param where the code, for the message
+     * @return the operand
+     * @throws LambdaAnalysisException {@code LQL-3077} for {@code (int) o.getPrice()} and {@code o.getPrice().intValue()}
+     */
+    private V converted(V v, Type from, Type to, Expr where) {
+        if (floating(from) && whole(to)) throw error(LqlMessage.CAST_CUTS_FRACTION, where, to.getClassName());
+        return v;
+    }
+
+    /**
+     * Makes a calculation. In Java {@code (double) cnt / status} divides as {@code double}, but SQL would divide two whole
+     * numbers; then the left side is written as {@code cast(e0.cnt as Double)}. A whole-number column next to a captured
+     * {@code double} is written the same way: Hibernate gives a parameter the type of the other side, so 2.5 would be
+     * bound as a whole number.
+     */
+    private static Expr arith(ArithOp op, Expr left, Expr right, Type type) {
+        if (floating(type)) {
+            boolean l = wholeInSql(left), r = wholeInSql(right);
+            if (l && (r ? op == ArithOp.DIV : right instanceof Expr.Host)) left = Expr.Func.cast(left, type);
+            else if (r && left instanceof Expr.Host) right = Expr.Func.cast(right, type);
+        }
+        return new Expr.Arith(op, left, right, type);
+    }
+
+    /** Checks if SQL sees a whole number, so a division by another whole number would cut the fraction. */
+    private static boolean wholeInSql(Expr e) {
+        return switch (e) {
+            case Expr.Const c -> c.value() instanceof Integer || c.value() instanceof Long || c.value() instanceof Short || c.value() instanceof Byte;
+            case Expr.Arith a -> wholeInSql(a.left()) && wholeInSql(a.right());
+            case Expr.Neg n -> wholeInSql(n.operand());
+            case Expr.Coalesce c -> wholeInSql(c.first()) && wholeInSql(c.second());
+            case Expr.Case c -> c.values().stream().allMatch(Normalizer::wholeInSql) && wholeInSql(c.otherwise());
+            default -> whole(primitive(e.type()));
+        };
+    }
+
+    private static boolean whole(Type t) {
+        return t.getSort() == Type.BYTE || t.getSort() == Type.SHORT || t.getSort() == Type.INT || t.getSort() == Type.LONG;
+    }
+
+    private static boolean floating(Type t) {
+        return t.getSort() == Type.FLOAT || t.getSort() == Type.DOUBLE;
+    }
+
+    /** The primitive type of a box ({@code java.lang.Integer} gives {@code int}); other types stay as they are. */
+    private static Type primitive(Type t) {
+        return switch (t.getSort() == Type.OBJECT ? t.getInternalName() : "") {
+            case "java/lang/Byte" -> Type.BYTE_TYPE;
+            case "java/lang/Short" -> Type.SHORT_TYPE;
+            case "java/lang/Integer" -> Type.INT_TYPE;
+            case "java/lang/Long" -> Type.LONG_TYPE;
+            case "java/lang/Float" -> Type.FLOAT_TYPE;
+            case "java/lang/Double" -> Type.DOUBLE_TYPE;
+            default -> t;
         };
     }
 
@@ -889,7 +957,8 @@ public final class Normalizer {
             return value(inv.args().get(0));
         }
         if (!m.isStatic() && inv.args().isEmpty() && m.name().endsWith("Value") && BOXES.contains(m.owner())) {
-            return value(inv.receiver());
+            // x.intValue() on a Double is the cast (int) x
+            return converted(value(inv.receiver()), primitive(Type.getObjectType(m.owner())), m.returnType(), inv);
         }
         if (!m.isStatic() && inv.args().isEmpty() && inv.receiver() != null) {
             V recv = value(inv.receiver());

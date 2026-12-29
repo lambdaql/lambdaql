@@ -85,7 +85,7 @@ assertEquals("[LQL-4014] limit은 0 이상이어야 합니다: -1", LqlMessage.L
 <a id="exceptions"></a>
 ## 例外
 
-lambdaQL の例外はすべて `org.lambdaql.LambdaQLException` を継承します。`RuntimeException` なので、Kotlin でも Java でも同じように扱います。
+lambdaQL の例外はすべて `org.lambdaql.exception.LambdaQLException` を継承します。`RuntimeException` なので、Kotlin でも Java でも同じように扱います。
 例外のクラスはコードの範囲で決まります。
 
 | 例外 | コード | 発生するとき | 例 |
@@ -98,7 +98,7 @@ lambdaQL の例外はすべて `org.lambdaql.LambdaQLException` を継承しま�
 | `NonSargableException` | `LQL-3066` | `SargableMode.STRICT` で、インデックスを使えない条件（`LQL-5001`、`LQL-5007`、`LQL-5012` に当たる場合）を解析したとき。`TranslationException` のサブクラス | `OrderFns.discount(o.getTotal()) > 100`、`o.getCnt() * 2 > n` |
 | `SortNotAllowedException` | `LQL-4040` | `SortMode.STRICT` で、外部のソート（Spring の `Sort`、`SortSpec.ofPath`）がソートのルールにない名前を使ったとき | `name` だけを許可しているときの `Sort.by("grade")`（[4.10 ソートポリシー](java/04-order-paging.md#sort-policy) を参照）。Web アプリケーションは通常 HTTP 400 で応答します（[12.5](java/12-spring-data-jpa.md#sort-policy-with-spring)） |
 
-これらのクラスはすべて `org.lambdaql` パッケージにあります。
+これらのクラスはすべて `org.lambdaql.exception` パッケージにあります。
 
 **標準の例外は型を保ちます。** Java のコードが JDK や JPA の例外を期待する場面ではその型を投げ、メッセージにだけコードを付けます。
 

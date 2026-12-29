@@ -12,7 +12,7 @@ import org.lambdaql.Agg
 // @start region="agg-import"
 import org.lambdaql.Agg.sum
 // @end
-import org.lambdaql.LambdaQLException
+import org.lambdaql.exception.LambdaQLException
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.autoconfigure.AutoConfigurationPackage
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration

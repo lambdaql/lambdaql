@@ -134,7 +134,7 @@ lambdaQL 会记录 **WARN**（`LQL-5001`）。例外：在 Oracle 上存在相�
 
 - `OFF`：不检查，也不查询元数据。
 - `WARN`（默认）：记录警告。
-- `STRICT`：在 `WARN` 模式下会记录警告的情况（`LQL-5001`、`LQL-5007`、`LQL-5012`）中，分析以 `org.lambdaql.NonSargableException`（`LQL-3066`）失败。
+- `STRICT`：在 `WARN` 模式下会记录警告的情况（`LQL-5001`、`LQL-5007`、`LQL-5012`）中，分析以 `org.lambdaql.exception.NonSargableException`（`LQL-3066`）失败。
 
 按 persistence unit 用 `SargablePolicy.register(emf, SargableMode.STRICT)` 指定，用 `SargablePolicy.unregister(emf)` 解除。在 Spring 中使用 `lambdaql.sargable.mode=STRICT`（参见 [12](12-spring-data-jpa.md)）。
 检查对每个 Lambda 表达式只执行一次，在把分析结果放入共享缓存时进行。因此请在第一个查询之前注册模式。

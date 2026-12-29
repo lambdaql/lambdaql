@@ -2,7 +2,6 @@ package org.lambdaql.query;
 
 import org.lambdaql.i18n.LqlMessage;
 import org.lambdaql.engine.render.HqlRenderer;
-import org.lambdaql.engine.render.RenderedQuery;
 
 import java.util.List;
 import java.util.LinkedHashSet;
@@ -399,7 +398,7 @@ public class OrderedSelectQuery<T> {
      * @param path the path lambda, for example {@code o -> o.getCustomer()} or {@code o -> o.getCustomer().getOrders()};
      *             a getter reference such as {@code Order::getCustomer} also works
      * @return this query
-     * @throws org.lambdaql.TranslationException if the path does not end at an association ({@code LQL-3072}), is not a
+     * @throws org.lambdaql.exception.TranslationException if the path does not end at an association ({@code LQL-3072}), is not a
      *                                           getter chain ({@code LQL-3073}), or goes past a collection
      *                                           ({@code LQL-3074})
      */

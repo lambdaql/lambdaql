@@ -1,6 +1,6 @@
 package org.lambdaql.i18n;
 
-import org.lambdaql.LambdaQLException;
+import org.lambdaql.exception.LambdaQLException;
 
 import java.util.Locale;
 
@@ -347,6 +347,12 @@ public enum LqlMessage {
     /** LQL-3076: A group result holds no entity, so a fetch has no effect on it. Remove the fetch from this query: &#123;0&#125; */
     FETCH_ON_GROUPS("LQL-3076", 1),
 
+    /** LQL-3077: A cast to &#123;1&#125; cuts the fraction in Java, but databases round it differently: &#123;0&#125;. Compare with a range (o.getPrice() &gt;= 5 &amp;&amp; o.getPrice() &lt; 6), declare a database function (&#64;SqlFunction), or convert the value in Java after reading it. */
+    CAST_CUTS_FRACTION("LQL-3077", 2),
+
+    /** LQL-3078: The select of a derived table or CTE must call the main constructor of &#123;0&#125; (all record components, in order). Another constructor can put the values into other columns. */
+    DERIVED_CONSTRUCTOR("LQL-3078", 1),
+
     /** LQL-4001: limit and the one-row protection are not supported yet for an entity with a composite key: &#123;0&#125; */
     COMPOSITE_KEY_LIMIT("LQL-4001", 1),
 
@@ -542,6 +548,9 @@ public enum LqlMessage {
     /** LQL-4065: lazyOthers() cannot be used with the entity graph hint &#123;0&#125;. Use lazyOthers() with fetch(...), or give the graph hint without lazyOthers(). */
     LAZY_OTHERS_WITH_GRAPH("LQL-4065", 1),
 
+    /** LQL-4066: The join condition reads &#123;0&#125; through an association of the entity that is being joined. Join that association as its own entity first, or compare its id. */
+    JOIN_ON_OWN_PATH("LQL-4066", 1),
+
     /** LQL-4999: Internal error in lambdaQL. Please report it: &#123;0&#125; */
     INTERNAL_ERROR("LQL-4999", 1),
 
@@ -636,8 +645,8 @@ public enum LqlMessage {
 
     /**
      * Makes the exception for this message. The exception class follows the code range: 1xxx
-     * {@link org.lambdaql.LambdaAnalysisException}, 2xxx {@link org.lambdaql.UnsupportedLambdaShapeException},
-     * 3xxx {@link org.lambdaql.TranslationException}, others {@link LambdaQLException}.
+     * {@link org.lambdaql.exception.LambdaAnalysisException}, 2xxx {@link org.lambdaql.exception.UnsupportedLambdaShapeException},
+     * 3xxx {@link org.lambdaql.exception.TranslationException}, others {@link LambdaQLException}.
      *
      * @param args the message arguments
      * @return the exception (the caller throws it)

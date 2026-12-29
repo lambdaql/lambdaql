@@ -43,6 +43,7 @@ Example code: [`ManualKotlinStartTest.kt`](https://github.com/lambdaql/lambdaql/
 | 11 | [Errors and languages](../11-errors-and-languages.md) (common) | Error codes, exceptions, message language, logging |
 | 12 | [Spring Data JPA](12-spring-data-jpa.md) | `LambdaQlExecutor<T>`, repository methods with a body, DML shortcuts (`deleteAll`, `updateOne`, ...), Spring `Sort` and `Pageable`, modules, transactions, Kotlin 2.2 / `-Xjvm-default=all` |
 | 13 | [Spring Boot 3 and 4](../13-spring-boot-versions.md) (common) | Version table, artifacts (common jars and the `-boot3` and `-boot4` starters), SQL differences between Hibernate 6.6 and 7.4, what is verified |
+| 14 | [Transaction handles](14-transactions.md) | `begin().use { }`, `transaction` with written type arguments, `TxOptions`, local mode and Spring mode, cautions for independent transactions, JTA, virtual threads, coroutines |
 
 <a id="where-to-start"></a>
 ## Where to start

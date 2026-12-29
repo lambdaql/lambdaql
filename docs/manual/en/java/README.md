@@ -58,6 +58,7 @@ Pages marked "common" are shared by the Java track and the Kotlin track. They ha
 | 11 | [Errors and languages](../11-errors-and-languages.md) (common) | Error codes, exceptions, message language, logging |
 | 12 | [Spring Data JPA](12-spring-data-jpa.md) | `LambdaQlExecutor<T>`, repository default methods, DML shortcuts (`deleteAll`, `updateOne` and others), Spring `Sort` and `Pageable`, modules, transactions, `QueryBuilder` bean |
 | 13 | [Spring Boot 3 and 4](../13-spring-boot-versions.md) (common) | Version table, artifacts (shared jars and the `-boot3` and `-boot4` starters), SQL differences between Hibernate 6.6 and 7.4, verified scope |
+| 14 | [Transaction handles](14-transactions.md) | `begin`, `transaction`, `runTransaction`, `TxOptions`, local mode and Spring mode, cautions for independent transactions, JTA, virtual threads, WebFlux |
 
 <a id="example-entities"></a>
 ## Example entities

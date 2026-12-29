@@ -152,4 +152,16 @@ public interface EntityModel {
      * @return {@code true} if the entity has a version property
      */
     boolean versioned(Class<?> entity);
+
+    /**
+     * The name of the {@code @Version} property of an entity. An upsert raises it in its update part.
+     *
+     * <p>Example: {@code versionName(VOrder.class)} gives {@code version}.
+     *
+     * @param entity the entity class
+     * @return the property name, or empty without a version
+     */
+    default Optional<String> versionName(Class<?> entity) {
+        return Optional.empty();
+    }
 }

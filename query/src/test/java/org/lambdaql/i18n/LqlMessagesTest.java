@@ -2,10 +2,10 @@ package org.lambdaql.i18n;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
-import org.lambdaql.LambdaAnalysisException;
-import org.lambdaql.LambdaQLException;
-import org.lambdaql.TranslationException;
-import org.lambdaql.UnsupportedLambdaShapeException;
+import org.lambdaql.exception.LambdaAnalysisException;
+import org.lambdaql.exception.LambdaQLException;
+import org.lambdaql.exception.TranslationException;
+import org.lambdaql.exception.UnsupportedLambdaShapeException;
 
 import java.io.IOException;
 import java.io.InputStream;

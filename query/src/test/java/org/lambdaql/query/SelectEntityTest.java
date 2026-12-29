@@ -207,7 +207,7 @@ class SelectEntityTest {
         ValueQuery<OrderWithCustomer> rows = qb.from(Order.class)
                 .leftJoin(Customer.class, (o, c) -> o.getCustomer().getId() == c.getId())
                 .select((o, c) -> new OrderWithCustomer(o, c));
-        org.lambdaql.LambdaQLException e = org.junit.jupiter.api.Assertions.assertThrows(org.lambdaql.LambdaQLException.class,
+        org.lambdaql.exception.LambdaQLException e = org.junit.jupiter.api.Assertions.assertThrows(org.lambdaql.exception.LambdaQLException.class,
                 () -> qb.from(rows));
         assertEquals("LQL-3071", e.code());
     }

@@ -63,6 +63,7 @@ assertEquals("select e0 from Order e0 where e0.cnt = 1", q.toHql().hql());
 ```
 
 lambdaQL **ignores** boxing and unboxing calls (`valueOf`, `intValue`, `doubleValue`, ...). It keeps only the meaning.
+A call or cast that turns a fraction of an entity value into a whole number (`o.getTotal().intValue()`, `(int) o.getPrice()`) changes the value, so it is refused (`LQL-3077`).
 
 What this means for NULL:
 

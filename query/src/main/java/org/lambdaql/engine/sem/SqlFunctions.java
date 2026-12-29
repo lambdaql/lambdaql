@@ -66,7 +66,7 @@ public final class SqlFunctions {
      * @param loader the class loader of the lambda
      * @param where  the lambda, for error messages
      * @return the function, or empty when the method is not a {@code @SqlFunction}
-     * @throws org.lambdaql.LambdaQLException if the method breaks a rule (FN2, FN3, FN9, return type)
+     * @throws org.lambdaql.exception.LambdaQLException if the method breaks a rule (FN2, FN3, FN9, return type)
      */
     public static Optional<Info> find(MethodRef m, ClassLoader loader, String where) {
         String cacheKey = System.identityHashCode(loader) + ":" + m.owner() + "." + m.name() + m.descriptor();
@@ -82,7 +82,7 @@ public final class SqlFunctions {
      *
      * @param method a method with {@code @SqlFunction}
      * @return the function
-     * @throws org.lambdaql.LambdaQLException if the method breaks a rule
+     * @throws org.lambdaql.exception.LambdaQLException if the method breaks a rule
      */
     public static Info describe(Method method) {
         return check(method, method.getDeclaringClass().getName() + "." + method.getName());

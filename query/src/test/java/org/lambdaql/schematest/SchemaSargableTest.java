@@ -10,7 +10,7 @@ import jakarta.persistence.Table;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
-import org.lambdaql.DbOnlyException;
+import org.lambdaql.exception.DbOnlyException;
 import org.lambdaql.SqlFunction;
 import org.lambdaql.query.QueryBuilder;
 import org.springframework.beans.factory.annotation.Autowired;

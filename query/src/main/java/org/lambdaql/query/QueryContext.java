@@ -18,7 +18,6 @@ import org.lambdaql.engine.sem.JpaEntityModel;
 import org.lambdaql.engine.sem.Normalizer;
 import org.lambdaql.engine.sem.AssignmentReader;
 import org.lambdaql.engine.sem.SortReader;
-import org.lambdaql.engine.render.RenderedQuery;
 import jakarta.persistence.NonUniqueResultException;
 import jakarta.persistence.TransactionRequiredException;
 import jakarta.persistence.TypedQuery;
@@ -185,12 +184,20 @@ public final class QueryContext {
         return cached(ref, new AnalysisKey(kind, List.copyOf(roots), null), analysis);
     }
 
+    /**
+     * One analysis for a key. There is no lock while the analysis runs: it can need a connection (the SARGable check), and
+     * a thread that already holds the last connection must not wait for a thread that waits for one. Two threads may
+     * analyze the same new lambda at the same time; the first result is used by both.
+     */
     @SuppressWarnings("unchecked")
     private <V> V cached(LambdaRef ref, AnalysisKey key, java.util.function.Supplier<V> analysis) {
-        return (V) shared.analyses.get(ref.lambdaClass()).computeIfAbsent(key, k -> {
-            ANALYSES.incrementAndGet();
-            return analysis.get();
-        });
+        Map<AnalysisKey, Object> known = shared.analyses.get(ref.lambdaClass());
+        Object v = known.get(key);
+        if (v != null) return (V) v;
+        ANALYSES.incrementAndGet();
+        V made = analysis.get();
+        Object first = known.putIfAbsent(key, made);
+        return first != null ? (V) first : made;
     }
 
     /**
@@ -287,16 +294,17 @@ public final class QueryContext {
     /**
      * Binds one parameter. A {@code BigDecimal} (or a list of them) is bound with its own type: the renderer uses it
      * for a value such as 2.5 compared with a whole-number column, which Hibernate would otherwise refuse or cut to
-     * the column type (D48 B8).
+     * the column type (D48 B8). The {@code Class} form is used because Hibernate 6.6 and 7 both have it; the form with a
+     * Hibernate type has another signature in each version.
      */
     @SuppressWarnings({"unchecked", "rawtypes"})
     static void bindParameter(jakarta.persistence.Query q, String name, Object value) {
         if (value instanceof java.math.BigDecimal d) {
-            q.unwrap(org.hibernate.query.Query.class).setParameter(name, d, org.hibernate.type.StandardBasicTypes.BIG_DECIMAL);
+            q.unwrap(org.hibernate.query.Query.class).setParameter(name, d, java.math.BigDecimal.class);
         } else if (value instanceof java.util.Collection<?> c && !c.isEmpty()
                 && c.stream().allMatch(java.math.BigDecimal.class::isInstance)) {
             @SuppressWarnings("unchecked") java.util.Collection<java.math.BigDecimal> list = (java.util.Collection<java.math.BigDecimal>) c;
-            q.unwrap(org.hibernate.query.Query.class).setParameterList(name, list, org.hibernate.type.StandardBasicTypes.BIG_DECIMAL);
+            q.unwrap(org.hibernate.query.Query.class).setParameterList(name, list, java.math.BigDecimal.class);
         } else {
             q.setParameter(name, value);
         }
@@ -374,7 +382,7 @@ public final class QueryContext {
      * @param ref   the lambda {@code o -> o.getCustomer()} or a getter reference
      * @param roots entity class of each entity parameter
      * @return the association path
-     * @throws org.lambdaql.LambdaQLException {@code LQL-3072}, {@code LQL-3073} or {@code LQL-3074} if the lambda is
+     * @throws org.lambdaql.exception.LambdaQLException {@code LQL-3072}, {@code LQL-3073} or {@code LQL-3074} if the lambda is
      *                                        not a path of associations
      */
     FetchPath analyzeFetch(LambdaRef ref, List<Class<?>> roots) {
@@ -551,11 +559,13 @@ public final class QueryContext {
             R r = work.apply(em);
             em.getTransaction().commit();
             return r;
-        } catch (RuntimeException e) {
-            if (em.getTransaction().isActive()) em.getTransaction().rollback();
-            throw e;
         } finally {
-            em.close();
+            // still active: the work or the commit threw, also an Error; without a rollback the connection would stay open
+            try {
+                if (em.getTransaction().isActive()) em.getTransaction().rollback();
+            } finally {
+                em.close();
+            }
         }
     }
 

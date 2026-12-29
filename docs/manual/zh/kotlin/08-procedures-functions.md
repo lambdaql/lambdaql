@@ -604,7 +604,7 @@ qb.from(Order::class.java).where { it.price > CheckFns.nondet(base)!! }.toHql()
 
 - `OFF`：不检查，也不查询元数据。
 - `WARN`（默认）：记录警告。
-- `STRICT`：在 `WARN` 会记录警告的情况下（`LQL-5001`、`LQL-5007`、`LQL-5012`），分析以 `org.lambdaql.NonSargableException`（`LQL-3066`）失败。
+- `STRICT`：在 `WARN` 会记录警告的情况下（`LQL-5001`、`LQL-5007`、`LQL-5012`），分析以 `org.lambdaql.exception.NonSargableException`（`LQL-3066`）失败。
 
 每个 persistence unit 用 `SargablePolicy.register(emf, SargableMode.STRICT)` 指定，用 `SargablePolicy.unregister(emf)` 解除。在 Spring 中使用 `lambdaql.sargable.mode=STRICT`（见 [12](12-spring-data-jpa.md)）。
 检查在每个 Lambda 表达式上只执行一次，在把分析结果放入共享缓存时进行。因此请在第一个查询之前注册模式。

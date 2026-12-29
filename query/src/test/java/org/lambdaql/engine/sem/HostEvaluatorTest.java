@@ -1,7 +1,7 @@
 package org.lambdaql.engine.sem;
 
 import org.junit.jupiter.api.Test;
-import org.lambdaql.LambdaQLException;
+import org.lambdaql.exception.LambdaQLException;
 import org.lambdaql.engine.ir.ArithOp;
 import org.lambdaql.engine.ir.Expr;
 import org.lambdaql.engine.ir.MethodRef;

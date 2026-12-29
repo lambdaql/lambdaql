@@ -109,6 +109,12 @@ public final class JpaEntityModel implements EntityModel {
         return metamodel.entity(entity).hasVersionAttribute();
     }
 
+    @Override
+    public java.util.Optional<String> versionName(Class<?> entity) {
+        return metamodel.entity(entity).getSingularAttributes().stream()
+                .filter(SingularAttribute::isVersion).map(a -> a.getName()).findFirst();
+    }
+
     private Optional<Property> lookup(Class<?> owner, String name) {
         ManagedType<?> type;
         try {

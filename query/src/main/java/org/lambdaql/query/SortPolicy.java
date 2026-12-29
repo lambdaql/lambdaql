@@ -1,7 +1,7 @@
 package org.lambdaql.query;
 
 import jakarta.persistence.EntityManagerFactory;
-import org.lambdaql.SortNotAllowedException;
+import org.lambdaql.exception.SortNotAllowedException;
 import org.lambdaql.i18n.LqlMessage;
 
 import java.util.Collections;

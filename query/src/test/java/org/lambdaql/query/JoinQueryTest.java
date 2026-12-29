@@ -6,7 +6,7 @@ import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityManagerFactory;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.lambdaql.LambdaQLException;
+import org.lambdaql.exception.LambdaQLException;
 import org.lambdaql.Agg;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
@@ -247,7 +247,7 @@ class JoinQueryTest {
         assertEquals("select e9.id from Order e0 join Customer e1 on e0.customer.id = e1.id join Item e2 on e2.order.id = e0.id"
                 + " join Order e3 on e3.id = e0.id join Order e4 on e4.id = e3.id join Order e5 on e5.id = e4.id"
                 + " join Order e6 on e6.id = e5.id join Order e7 on e7.id = e6.id join Order e8 on e8.id = e7.id"
-                + " left join Order e9 on e9.id = e8.id where e2.qty > 10 and e9.price > 0.0 order by e9.id asc", lastIds.toHql().hql());
+                + " left join Order e9 on e9.id = e8.id where e2.qty > 10 and e9.price > 0.0 order by e9.id asc nulls first", lastIds.toHql().hql());
         assertEquals(expected.stream().sorted().toList(), lastIds.toList());
     }
 

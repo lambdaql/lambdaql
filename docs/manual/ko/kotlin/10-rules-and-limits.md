@@ -131,7 +131,7 @@ MariaDB에서 `NOT DETERMINISTIC`(기본값) 함수는 인자가 파라미터뿐
 
 - `OFF`: 검사하지 않고 메타데이터도 조회하지 않습니다.
 - `WARN`(기본값): 경고를 기록합니다.
-- `STRICT`: `WARN`이라면 경고를 기록할 경우(`LQL-5001`, `LQL-5007`, `LQL-5012`)에 분석이 `org.lambdaql.NonSargableException`(`LQL-3066`)으로 실패합니다.
+- `STRICT`: `WARN`이라면 경고를 기록할 경우(`LQL-5001`, `LQL-5007`, `LQL-5012`)에 분석이 `org.lambdaql.exception.NonSargableException`(`LQL-3066`)으로 실패합니다.
 
 persistence unit마다 `SargablePolicy.register(emf, SargableMode.STRICT)`로 지정하고 `SargablePolicy.unregister(emf)`로 해제합니다. Spring에서는 `lambdaql.sargable.mode=STRICT`를 씁니다([12](12-spring-data-jpa.md) 참고).
 검사는 람다 표현식마다 한 번, 분석 결과를 공유 캐시에 넣을 때 실행됩니다. 그래서 첫 쿼리 전에 모드를 등록하십시오.
@@ -169,6 +169,8 @@ persistence unit마다 `SargablePolicy.register(emf, SargableMode.STRICT)`로 �
 | `it.customer == null \|\| it.customer?.name == p` | `e0.customer is null or j1.name = :p1` + `left join e0.customer j1` | 고객 없음: 반환됨. `!!`로 써도 같음 |
 | `?.`와 `!!`를 섞어 씀: `it.customer?.name == null \|\| it.customer!!.grade == null` | `j1.name is null or (e0.customer is not null and j1.grade is null)` + `left join e0.customer j1` | 고객 없음: `?.` 쪽 비교로 반환됨. 경고 없음 |
 | 같은 경로를 `orderBy`나 `select`에만 씀 | `j1.name` + `left join e0.customer j1`. 필수 연관(`optional = false`)은 `join` | 고객 없음: 컬럼이 NULL |
+| `it.price.toInt()`(소수를 정수로 바꾸는 변환) | 오류(`LQL-3077`). 정수끼리의 변환과 넓히는 변환은 HQL에 쓰지 않음 | Kotlin은 소수부를 버리고 DB는 저마다 다르게 반올림. 범위 조건이나 `@SqlFunction`을 사용 |
+| `it.cnt.toDouble() / it.status` | `(cast(e0.cnt as Double) / e0.status)` | Kotlin처럼 소수로 나눔 |
 | `it.customer == null`, `it.customer != null` | `e0.customer is null`, `e0.customer is not null`(외래 키 컬럼, 조인 없음) | 고객이 없는 주문 / 고객이 있는 주문 |
 | `it.customer?.id` | `e0.customer.id`(외래 키 컬럼, 조인 없음) | 고객 없음: NULL |
 | `a ?: b` | select 값, 조건, `set` 값에서 `coalesce(a, b)`. Boolean 조건의 `?: false`는 null 검사로 읽음 | [9.5](09-kotlin-notes.md#95-null-operators---and-) 참고 |
@@ -262,6 +264,7 @@ Java 전용 규칙 R4(엔티티 값에 대한 `equals`)와 R5(Java null-safe 헬
 | `BigDecimal` 나눗셈과 함수 결과 | Kotlin 스케일 규칙(`HALF_EVEN`) | 스케일은 DB가 결정(예: 함수 결과에 대해 H2는 1, MariaDB와 Oracle은 0) | 문서화 |
 | 유니코드 대소문자 무시(`ſ`, `İ`) | Kotlin 규칙 | DB 콜레이션 | DB를 따름 |
 | 문자열 길이 | UTF-16 단위 | H2는 UTF-16 단위, MariaDB는 코드 포인트 | 문서화 |
+| 문자열과 숫자를 이은 값의 비교(`"${it.description}-${it.cnt}" == "a-5"`) | 그대로 비교 | MariaDB는 컬럼과 접속의 collation이 다르면 `Illegal mix of collations` 오류 | JDBC URL의 `connectionCollation`을 컬럼의 collation에 맞추십시오(예: `connectionCollation=utf8mb4_unicode_ci`) |
 | NULL이 들어간 문자열 템플릿 | `"null"` 텍스트 | NULL(Oracle: `NULL \|\| 'x'`는 `'x'`) | DB를 따름. 캡처 값만 쓰는 템플릿은 Kotlin에서 계산 |
 | 문자열 위치 | 0부터 셈. `indexOf`는 없으면 -1 | 1부터 셈. `locate`는 없으면 0 | 위치를 1씩 옮김(`substring(x, a + 1)`, `locate(s, x) - 1`) |
 | nullable 범위 대상 | false. `!in`은 true | 반환 안 됨. `!in`에서도 마찬가지 | SQL 의미 |

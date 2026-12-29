@@ -63,6 +63,7 @@ assertEquals("select e0 from Order e0 where e0.cnt = 1", q.toHql().hql());
 ```
 
 lambdaQL은 박싱과 언박싱 호출(`valueOf`, `intValue`, `doubleValue`, ...)을 **무시합니다**. 의미만 유지합니다.
+소수를 정수로 바꾸는 엔티티 값의 호출과 캐스트(`o.getTotal().intValue()`, `(int) o.getPrice()`)는 값이 달라지므로 거부합니다(`LQL-3077`).
 
 NULL에 대해 이것이 뜻하는 바:
 

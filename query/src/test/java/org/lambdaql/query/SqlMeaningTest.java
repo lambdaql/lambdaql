@@ -16,7 +16,6 @@ import org.springframework.test.context.ActiveProfiles;
 
 import java.math.BigDecimal;
 import java.util.List;
-import org.lambdaql.engine.render.RenderedQuery;
 import java.util.Map;
 import java.util.Objects;
 
@@ -105,7 +104,7 @@ class SqlMeaningTest {
             assertTrue(appender.list.stream().anyMatch(e -> e.getLevel() == Level.DEBUG && e.getFormattedMessage().startsWith("[LQL-4045]")
                     && e.getFormattedMessage().contains("> :p")), String.valueOf(appender.list));
             // an unboxing to another primitive (Double.intValue()) is written by hand: it runs in Java and throws (LQL-4012)
-            assertEquals("LQL-4012", org.junit.jupiter.api.Assertions.assertThrows(org.lambdaql.LambdaQLException.class,
+            assertEquals("LQL-4012", org.junit.jupiter.api.Assertions.assertThrows(org.lambdaql.exception.LambdaQLException.class,
                     () -> qb.from(Order.class).where(o -> o.getPrice() > min.intValue()).toHql()).code());
             // p.equals(column) is a comparison like column.equals(p): a null p is bound as NULL, no row, WARN (no exception)
             assertEquals("select e0 from Order e0 where e0.description = :p1",

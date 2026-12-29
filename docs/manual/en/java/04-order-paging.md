@@ -1,9 +1,6 @@
 <a id="4-sorting-and-paging-java"></a>
 # 4. Sorting and paging (Java)
 
-> [!IMPORTANT]
-> This page is older than the Korean manual. See the [Korean page](../../ko/java/04-order-paging.md) for the latest rules.
-
 [Java track](README.md) | [Manual home](../README.md) | Previous: [3. Conditions (`where`)](03-where.md) | Next: [5. Subqueries](05-subquery.md) | [Kotlin version of this page](../kotlin/04-order-paging.md)
 
 Common pages: [1. Overview](../01-overview.md) · [11. Errors and languages](../11-errors-and-languages.md)
@@ -370,6 +367,7 @@ order by c1_0.name asc nulls first,o1_0.id
 ```
 
 **Required associations use an inner join.** An association mapped with `optional = false` (for example `@ManyToOne(optional = false)`) always has a target, so an inner join does not lose rows.
+If the step before is an optional association, or the path starts at an entity joined with `leftJoin`, the required association is a `left join` too. This keeps the rows where the step before has no target.
 So such an association uses `join` even in a path used only in the sort or the select. Other associations use `left join` as above.
 If every association step of the path is required and the value cannot be NULL, the sort does not get `nulls first/last` either.
 
@@ -609,6 +607,163 @@ assertEquals("select e0 from OrderLine e0 join e0.order j1 order by j1.price asc
 ```
 
 Example code: [`ManualJavaSortTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/ManualJavaSortTest.java) (`page`), [`SortQueryTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/SortQueryTest.java) (`sort-page`, `page-only`), [`MappingRulesTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/MappingRulesTest.java) (`unique-key`).
+
+<a id="keyset-paging"></a>
+### Keyset paging (`after`, `before`)
+
+<!-- region: KeysetPagingTest.java#keyset-after -->
+```java
+// the next page: the rows after the last row of the page before
+OrderedSelectQuery<Order> next = qb.from(Order.class)
+        .orderBy(o -> asc(o.getPrice()))
+        .after(page1.getLast())
+        .limit(3);
+assertEquals("select e0 from Order e0 where e0.price >= :p1 and (e0.price > :p1 or e0.id > :p2)"
+        + " order by e0.price asc, e0.id asc", next.toHql().hql());
+```
+
+**SQL by database**
+
+<!-- sql: keyset-after -->
+```sql
+-- H2, PostgreSQL, Oracle
+select …
+from orders o1_0
+where o1_0.price>=? and (o1_0.price>? or o1_0.id>?)
+order by o1_0.price,o1_0.id
+fetch first ? rows only
+
+-- MariaDB, MySQL
+select …
+from orders o1_0
+where o1_0.price>=? and (o1_0.price>? or o1_0.id>?)
+order by o1_0.price,o1_0.id
+limit ?
+```
+
+`after(row)` returns the rows that come after that row. lambdaQL reads the values of the sort keys from the row and builds the condition.
+
+- Unlike `offset`, it does not read and throw away the rows before, so a late page costs the same as an early page.
+- If rows are added or deleted at the front, the rows of the next page do not shift.
+- The tie-breaker id ([the section above](#tie-breaker-automatic-id)) is added as the last key, so every row has exactly one place.
+- If the first key cannot be NULL, the condition starts with `e0.price >= :p1 and (...)`. The database can read the index of the first key as a range.
+- `limit` and `offset` apply from the row after that place.
+
+<!-- region: KeysetPagingTest.java#keyset-before -->
+```java
+// the page before: the rows just before the first row of a page, still in the query order
+OrderedSelectQuery<Order> previous = qb.from(Order.class)
+        .orderBy(o -> asc(o.getPrice()))
+        .before(firstOfPage3)
+        .limit(3);
+assertEquals("select e0 from Order e0 where e0.price <= :p1 and (e0.price < :p1 or e0.id < :p2)"
+        + " order by e0.price desc, e0.id desc", previous.toHql().hql());
+```
+
+**SQL by database**
+
+<!-- sql: keyset-before -->
+```sql
+-- H2, PostgreSQL, Oracle
+select …
+from orders o1_0
+where o1_0.price<=? and (o1_0.price<? or o1_0.id<?)
+order by o1_0.price desc,o1_0.id desc
+fetch first ? rows only
+
+-- MariaDB, MySQL
+select …
+from orders o1_0
+where o1_0.price<=? and (o1_0.price<? or o1_0.id<?)
+order by o1_0.price desc,o1_0.id desc
+limit ?
+```
+
+`before(row)` returns the rows that come before that row. The SQL reads in the reverse order, and the result is returned in the original query order.
+`offset` counts backwards from that row. `first()` is the first row, in query order, of the rows before that row.
+
+**A place given by values.** When you receive values instead of a row, for example from request parameters, use `afterKeys` and `beforeKeys`.
+Pass one value per sort key, in order. If the sort keys have no id, pass the id last. For a join query, pass the ids of the joined entities after it, in join order.
+
+<!-- region: KeysetPagingTest.java#keyset-keys -->
+```java
+// the place given by values, for example from a request: one value per sort key, and the id last
+OrderedSelectQuery<Order> next = qb.from(Order.class)
+        .orderBy(o -> asc(o.getPrice()))
+        .afterKeys(price, id)
+        .limit(3);
+assertEquals("select e0 from Order e0 where e0.price >= :p1 and (e0.price > :p1 or e0.id > :p2)"
+        + " order by e0.price asc, e0.id asc", next.toHql().hql());
+
+OrderedSelectQuery<Order> previous = qb.from(Order.class)
+        .orderBy(o -> asc(o.getPrice()))
+        .beforeKeys(price, id)
+        .limit(3);
+```
+
+A `select` result has no row to read the values from, so it has only `afterKeys` and `beforeKeys`.
+
+<!-- region: KeysetPagingTest.java#keyset-values -->
+```java
+// selected values have no row to read, so the place is given by values
+ValueQuery<OrderView> next = qb.from(Order.class)
+        .orderBy(o -> desc(o.getPrice()))
+        .select(o -> new OrderView(o.getId(), o.getPrice()))
+        .afterKeys(price, id)
+        .limit(3);
+assertEquals("select e0.id, e0.price from Order e0 where e0.price <= :p1 and (e0.price < :p1 or e0.id > :p2)"
+        + " order by e0.price desc, e0.id asc", next.toHql().hql());
+```
+
+**NULL keys.** NULL is also a place in the order. With `asc`, NULL comes first, so every value comes after NULL.
+
+<!-- region: KeysetPagingTest.java#keyset-nulls -->
+```java
+// NULL is a place in the order too: with asc, NULL comes first, so every value comes after it
+OrderedSelectQuery<Order> next = qb.from(Order.class)
+        .orderBy(o -> asc(o.getDescription()).desc(o.getPrice()))
+        .after(nullDescription)
+        .limit(3);
+assertEquals("select e0 from Order e0 where e0.description is not null or (e0.description is null"
+        + " and (e0.price < :p1 or (e0.price = :p1 and e0.id > :p2)))"
+        + " order by e0.description asc nulls first, e0.price desc, e0.id asc", next.toHql().hql());
+```
+
+**SQL by database**
+
+<!-- sql: keyset-nulls -->
+```sql
+-- H2
+select …
+from orders o1_0
+where o1_0.description is not null or (o1_0.description is null and (o1_0.price<? or (o1_0.price=? and o1_0.id>?)))
+order by o1_0.description,o1_0.price desc,o1_0.id
+fetch first ? rows only
+
+-- MariaDB, MySQL
+select …
+from orders o1_0
+where o1_0.description is not null or (o1_0.description is null and (o1_0.price<? or (o1_0.price=? and o1_0.id>?)))
+order by o1_0.description,o1_0.price desc,o1_0.id
+limit ?
+
+-- PostgreSQL, Oracle
+select …
+from orders o1_0
+where o1_0.description is not null or (o1_0.description is null and (o1_0.price<? or (o1_0.price=? and o1_0.id>?)))
+order by o1_0.description asc nulls first,o1_0.price desc,o1_0.id
+fetch first ? rows only
+```
+
+These cases are errors:
+
+- Without `orderBy`, it is an `IllegalStateException` (`LQL-4049`).
+- If the number of values differs from the number of sort keys, it is an `IllegalArgumentException` (`LQL-4050`).
+- Only paths of the main entity can be read from a row. For a key that is a function or a calculation, or a key of a joined entity, pass the values with `afterKeys` or `beforeKeys` (`LQL-4051`).
+  A key that goes through a lazy association (`o.getCustomer().getName()`) also cannot be read after the persistence context is closed (`LQL-4051`).
+- In the query of a derived table or CTE, you cannot use `before` and `beforeKeys` (`LQL-4052`). You can use `after` and `afterKeys`.
+
+Example code: [`KeysetPagingTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/KeysetPagingTest.java) (`keyset-after`, `keyset-before`, `keyset-keys`, `keyset-values`, `keyset-nulls`).
 
 <a id="49-strings-and-special-values"></a>
 ## 4.9 Strings and special values
@@ -911,6 +1066,272 @@ See [5. Subqueries](05-subquery.md#59-sorting-inside-a-subquery).
 | S12 | Join queries use the same form: from `(o, c) -> ...` up to 10 entities | Implemented (see [6.8](06-select-group.md#68-explicit-joins)) |
 | S13 | A method reference can be used as one key in every sort form. Method references that compile but have a wrong meaning are rejected (see [9. Java notes](09-java-notes.md#99-method-references)) | Implemented (getter references) |
 | S14 | Subquery sort: kept with `limit`, removed with a warning without it. lambdaQL handles the differences between databases (see chapter 5) | Implemented |
+
+<a id="413-fetching-associations"></a>
+## 4.13 Fetching associations (`fetch`)
+
+`fetch(path)` reads an association of the result entity together, in the same run.
+If you read a lazy (`LAZY`) association for each row, as many extra SQL statements run as there are rows (N+1). An association named with `fetch` is read in advance when the query runs, so these statements are gone, and you can read the association even after the persistence context is closed.
+
+<!-- region: FetchQueryTest.java#fetch-to-one -->
+```java
+// read the orders and their customers with one query (left join fetch)
+List<Order> orders = qb.from(Order.class)
+        .fetch(o -> o.getCustomer())
+        .toList();
+List<String> names = orders.stream().map(o -> o.getCustomer().getName()).toList();   // no query per order
+```
+
+**SQL by database**
+
+<!-- sql: fetch-to-one -->
+```sql
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
+select o1_0.id,o1_0.active,o1_0.city,o1_0.zip,o1_0.cnt,o1_0.create_at,o1_0.cust_name,c1_0.id,c1_0.grade,c1_0.name,o1_0.description,o1_0.image,o1_0.kind,o1_0.price,o1_0.product_id,o1_0.status,o1_0.tex,o1_0.total,o1_0.update_at
+from orders o1_0
+left join customers c1_0 on c1_0.id=o1_0.customer_id
+```
+
+The HQL is `select e0 from Order e0 left join fetch e0.customer j1`. The select list also has the customer columns (`c1_0.id`, `c1_0.grade`, `c1_0.name`).
+
+The rules for a path are:
+
+- A path is a getter chain that starts at an entity argument (`o -> o.getCustomer()`, `o -> o.getCustomer().getOrders()`). You can also use a getter reference (`Order::getCustomer`).
+- Every step in the middle must be a to-one association. The last step is a to-one association or a collection.
+- A path that continues after a collection (a step after `c -> c.getOrders()`) cannot be used.
+- To name several paths, call `fetch` several times in a row. If you name the same path more than once, it is read only once.
+- The collection path `o -> o.getCustomer().getOrders()` also reads its first part, `o.getCustomer()`.
+- `fetch` applies to the run no matter at which stage you call it: `where`, `orderBy` or `limit`.
+- `fetch` changes the query object it is called on. Like hints, it is shared with the earlier stages. So if you later reuse the same base query with a `select` that has only values, or with `groupBy`, you get `LQL-3075` or `LQL-3076`.
+
+<a id="fetch-execution-and-sql-count"></a>
+### How it runs, and the number of SQL statements
+
+| End of the path | How it runs | SQL statements |
+|---|---|---|
+| A to-one association | Adds `left join fetch` to the main query. If the condition or the sort joins the same path, `fetch` is added to that join. | 1 |
+| A collection | After the main query, collects the owner entities of the collection and runs `select x from Customer x left join fetch x.orders where x in :owners`. | 1 for the main query + 1 per collection path (per 500 owners) |
+
+A to-one path used only in `fetch` is a `left join`, so rows without the association (orders without a customer) also stay in the result.
+
+If you use the same path in the condition, `fetch` is added to the inner join of the condition. There is one alias.
+
+<!-- region: FetchQueryTest.java#fetch-where-join -->
+```java
+// the condition joins the customer with an inner join, and the fetch uses that join (one alias, no left join)
+SelectQuery<Order> query = qb.from(Order.class)
+        .where(o -> o.getCustomer().getName().equals("Kim"))
+        .fetch(o -> o.getCustomer());
+assertEquals("select e0 from Order e0 join fetch e0.customer j1 where j1.name = 'Kim'", query.toHql().hql());
+```
+
+**SQL by database**
+
+<!-- sql: fetch-where-join -->
+```sql
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
+select o1_0.id,o1_0.active,o1_0.city,o1_0.zip,o1_0.cnt,o1_0.create_at,o1_0.cust_name,c1_0.id,c1_0.grade,c1_0.name,o1_0.description,o1_0.image,o1_0.kind,o1_0.price,o1_0.product_id,o1_0.status,o1_0.tex,o1_0.total,o1_0.update_at
+from orders o1_0
+join customers c1_0 on c1_0.id=o1_0.customer_id
+where c1_0.name='Kim'
+```
+
+A collection path runs one more query after the main query. The example below runs 2 SQL statements, no matter how many customers there are.
+
+<!-- region: FetchQueryTest.java#fetch-collection -->
+```java
+// read the customers, then the orders of all of them with one more query (not one query per customer)
+List<Customer> customers = qb.from(Customer.class)
+        .fetch(c -> c.getOrders())
+        .orderBy(c -> asc(c.getId()))
+        .toList();
+```
+
+The collection query works as follows.
+
+- The owners come from the result rows. For a collection of the root, the owner is the entity of the row. For a collection after a to-one association, it is the entity reached by following the path.
+- Null owners are left out, and an owner that appears in several rows is passed only once, based on identity.
+- If there are more than 500 owners, one query runs for each 500. This is because of the limit of 1000 elements in an IN list on Oracle and the limit of 2100 parameters on SQL Server.
+- The result of the query is not used. Hibernate fills the collections of the owner entities that are in the persistence context.
+- Entity collections (`@OneToMany`), `@ElementCollection` lists and `Map` collections are read in the same way.
+
+The collection is not read with `join fetch` in the main query, for these reasons.
+
+- If one owner appears in several rows of the result, the elements of a `List` collection are duplicated. When `o.customer.orders` was read with `join fetch` in one query for a list of orders, a customer with 2 orders was read with 3, and a customer with 3 orders was read with 5. Adding `distinct` gave the same result (measured on H2, Hibernate 7.4 and 6.6).
+- Together with paging, Hibernate reads all rows and then cuts the page in memory. Hibernate reports this behavior with the warning `HHH90003004`. It was not measured in lambdaQL.
+
+<a id="fetch-and-paging"></a>
+### Paging and result functions
+
+- A to-one `fetch` does not add rows. `limit`, `offset`, `first()`, `one()`, keyset (`after`, `before`) and the tie-breaker id ([4.8](#tie-breaker-automatic-id)) are the same as without `fetch`.
+- With a collection `fetch`, the page of the main query is decided first, and the collection query runs only for the owners of that page. `limit(2)` returns 2 customers, and all orders of both customers are read.
+- If `one()` has a collection `fetch` and there are two or more rows, `NonUniqueResultException` is raised after the collections of the two rows are read. One more query runs only when the error occurs.
+- `count()` and `exists()` ignore `fetch`, because the result is the same.
+
+<a id="fetch-in-select"></a>
+### Using it with `select`
+
+If a `select` holds an entity (the entity itself, an association path, or a record that takes an entity), you can read associations of that entity with `fetch`. Call `fetch` before `select`.
+
+<!-- region: FetchQueryTest.java#fetch-projection -->
+```java
+// the record holds the customer entity: its orders are read with one more query, before the records are made
+List<OrderView> views = qb.from(Order.class)
+        .fetch(o -> o.getCustomer().getOrders())
+        .select(o -> new OrderView(o.getId(), o.getCustomer()))
+        .toList();
+```
+
+- The `fetch` path must go through the selected entity. In the example above, the selected `o.getCustomer()` is the first part of the path `o.getCustomer().getOrders()`.
+- If the path after the selected entity is a collection, the collection query runs before the records are made. Even if the same entity appears in several rows or several columns, it is passed only once.
+- If the path after the selected entity is to-one, `join fetch` is added to that entity and it is read by the same query.
+- If the selected entity is the same as the whole path (`fetch(o -> o.getCustomer())` and `select(o -> o.getCustomer())`), the entity is already read, so there is no extra work.
+
+<!-- region: FetchQueryTest.java#fetch-projection-to-one -->
+```java
+// the record holds the order entity: its customer is read by the same query (a fetch join on the order)
+List<ItemView> views = qb.from(Item.class)
+        .fetch(i -> i.getOrder().getCustomer())
+        .select(i -> new ItemView(i.getId(), i.getOrder()))
+        .toList();
+```
+
+The HQL of this query is `select e0.id, j1 from Item e0 left join e0.order j1 left join fetch j1.customer j2`, and there is one SQL statement.
+The chosen order is a `left join` alias, so items without an order also stay ([6.8 Entities of an association path](06-select-group.md#select-association)). With `fetch`, the result rows are the same as without `fetch`.
+
+<a id="fetch-in-join-queries"></a>
+### Explicit join queries
+
+In an explicit join query ([6.8](06-select-group.md#68-explicit-joins)), the `fetch` lambda expression takes all entity arguments of that stage. A path can start at any argument.
+
+<!-- region: FetchQueryTest.java#fetch-join -->
+```java
+// the fetch lambda gets all entities of the join; the result is the main entity, so the path starts at o
+List<Order> orders = qb.from(Order.class)
+        .join(Customer.class, (o, c) -> o.getCustomer() == c)
+        .where((o, c) -> c.getName().equals("c2"))
+        .fetch((o, c) -> o.getCustomer())
+        .toList();
+```
+
+- The result of `toList()` is the main entity (`o`), so the path starts at `o`.
+- Use a path that starts at the joined entity (`c`) when you put `c` into the result with `select((o, c) -> ...)`. If the result has no `c`, it is an error (`LQL-3075`).
+- A `fetch` called before `join` also applies to the join query. A path added after `join` does not affect the query before `join`.
+
+<a id="fetch-entity-manager"></a>
+### Persistence context and transactions
+
+A collection `fetch` must run the main query and the collection query in the same persistence context. lambdaQL runs them as follows, depending on the `EntityManager` of the builder. If you name only to-one paths, there is one query, so it runs in the same way as without `fetch`.
+
+| `EntityManager` of the builder | How it runs |
+|---|---|
+| `new QueryBuilder(emf)` | Runs both queries in one new `EntityManager` and closes it. The returned entities are detached, and their collections are filled. |
+| A plain `EntityManager` | Runs both queries in that `EntityManager`. No transaction is needed. |
+| The Spring shared `EntityManager`, inside a transaction or with a bound `EntityManager` (open-in-view, `SUPPORTS`) | Runs both queries in the bound `EntityManager`. The returned entities are in that persistence context, so inside a transaction, changes to the entities are saved. |
+| The Spring shared `EntityManager`, no bound `EntityManager` (outside a transaction) | Runs both queries in one new `EntityManager` and closes it. The returned entities are detached, and their collections are filled. |
+| Any other `EntityManager` whose persistence context changes on each call | If `EntityManager.contains` does not confirm the first entity of the main query, the main query runs again in a new `EntityManager`, and then the collection query runs. In this case the main query runs twice. |
+
+Hints and flush work as follows.
+
+- `readOnly()`, `fetchSize(n)` and `hint(...)` also apply to the collection query. The collection elements of a read-only query are read-only too.
+- Hints for an entity graph (`jakarta.persistence.fetchgraph`, `loadgraph`), the query cache (`org.hibernate.cacheable` and others) and locks (`org.hibernate.lockMode` and others) are not passed to the collection query.
+  This is because an entity graph is for the entities of the main query, a query answered from the cache may not fill the collections, and the main query has already taken the locks. These reasons are the basis of the implementation decision and were not measured.
+- If the main query has `jakarta.persistence.fetchgraph`, the collection query gets an empty fetch graph of the parent entity.
+  The collection query reads the parent again, so without the graph, the other EAGER associations of the parent are loaded again (measured: 3 more selects for 3 parents with an EAGER `@ManyToOne`).
+- The flush mode is not changed. With the default `AUTO`, new elements that are not flushed yet are written before the collection query, so they are in the collection.
+
+**Concurrent changes.** If another transaction changes a collection between the main query and the collection query, the collection has the content at the time of the collection query. The result rows (the page) have the content at the time of the main query.
+
+<a id="fetch-and-tostream"></a>
+### Using it with `toStream()`
+
+- A to-one `fetch` is a join of the main query, so a stream also reads it with one cursor. To use an association while you read a stream, name a to-one `fetch` (see [`toStream()`](02-getting-started.md#tostream)).
+- With a collection `fetch`, `toStream()` reads all rows and collections first, as `toList()` does, and then hands them over as a stream. The queries run when you call `toStream()`, not when you consume the stream. No cursor is opened, so no transaction is needed.
+- When another query ran in the same `EntityManager` while a cursor was open, the stream was closed outside a transaction (except on MariaDB with the default fetch size), and in the MySQL streaming mode it failed even inside a transaction (measured on five databases, Hibernate 6 and 7). So the collection query runs after all rows are read without a cursor.
+
+<a id="fetch-errors"></a>
+### Errors
+
+All errors are `TranslationException`.
+
+| Case | Code | When |
+|---|---|---|
+| The last step is not an association (`o -> o.getPrice()`, an embedded value) | `LQL-3072` | On the `fetch` call |
+| An expression that is not a path (the entity itself `o -> o`, a calculation, a condition) | `LQL-3073` | On the `fetch` call |
+| A path that continues after a collection | `LQL-3074` | On the `fetch` call |
+| The result has no entity that the path goes through: a `select` with only values, a `select` with only entities outside the path, or `toList()` of a join query with a path that starts at the joined entity | `LQL-3075` | On the run, `toHql()` |
+| A `groupBy` result | `LQL-3076` | On the run, `toHql()` |
+
+`LQL-3075` and `LQL-3076` are raised when you run the query or call `toHql()`, not when you call `fetch` or `select`. This is because the `fetch` list is shared between stages, so a path can be added to an earlier stage even after `select`.
+`toStream()` is also a run, so it raises these errors.
+
+Example code: [`FetchQueryTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/FetchQueryTest.java) (`fetch-to-one`, `fetch-where-join`, `fetch-collection`, `fetch-projection`, `fetch-projection-to-one`, `fetch-join`).
+
+<a id="414-lazy-others"></a>
+## 4.14 Keeping other EAGER associations lazy (`lazyOthers()`)
+
+`lazyOthers()` reads only the associations named with `fetch`, and leaves the other associations that the entity maps as EAGER lazy for this query.
+Use it to make a particular query lighter without changing the mapping, in an entity model with many EAGER associations.
+
+`Crate` in the examples has a customer (`@ManyToOne` with no fetch type written, so it is EAGER) and a list of tags (`@ElementCollection`).
+
+<!-- region: LazyOthersTest.java#lazy-others -->
+```java
+// the crates only: the customer, mapped EAGER, stays lazy for this query
+List<Crate> crates = qb.from(Crate.class)
+        .lazyOthers()
+        .orderBy(k -> asc(k.getId()))
+        .toList();
+```
+
+<!-- region: LazyOthersTest.java#lazy-others-fetch -->
+```java
+// the customer is named by fetch, so it is read with a join; other EAGER associations stay lazy
+List<Crate> crates = qb.from(Crate.class)
+        .fetch(k -> k.getCustomer())
+        .lazyOthers()
+        .toList();
+```
+
+### Associations read and the number of SQL statements
+
+For 3 `Crate` rows (measured on H2, Hibernate 7.4 and 6.6):
+
+| Query | Associations read | SQL statements |
+|---|---|---|
+| `from(Crate.class).toList()` | The customer (EAGER) | One more select for each customer |
+| `.lazyOthers()` | None | 1 |
+| `.fetch(customer).lazyOthers()` | The customer (join) | 1 |
+| `.fetch(tags).lazyOthers()` | The tags | 2 (the main query and the collection query) |
+
+- When the query runs, the main query gets the JPA hint `jakarta.persistence.fetchgraph`. The graph is a graph of the entity given to `from`, and its only attributes are inverse one-to-one associations. The graph applies to all selected entities (measured), and the HQL does not change.
+- A to-one association named with `fetch` is read by a join of the main query, and a collection is read by the collection query. The collection query also leaves the other EAGER associations of the parent lazy (see [4.13](#fetch-entity-manager)).
+- It also applies to the entities in a `select` result and to the result entities of a join query. It has no effect on a `select` that chooses only values.
+- It also applies to `toStream()`.
+- You can call it anywhere before or after `where`, `orderBy` and `join`, and before `select`, and it applies to the whole query (the query after `select` or `groupBy` does not have it). Like hints, it changes the same query object as the earlier stages.
+
+### Inverse one-to-one
+
+An inverse `@OneToOne(mappedBy)` cannot be made lazy without bytecode enhancement.
+If it is left as it is, one select runs per row (N+1), so `lazyOthers()` puts this association into the graph and reads it with one join (measured: for 3 rows, 4 SQL statements went down to 1).
+It is recognized by the `@OneToOne(mappedBy)` annotation. So an inverse one-to-one mapped only in `orm.xml`, one in a subclass or an embeddable, and one of an entity read with `fetch` are not joined, and one select runs per row. In a build that uses bytecode enhancement, an inverse one-to-one that could really be lazy is joined too.
+
+### Cautions
+
+- If you read a lazy association after the transaction or the `EntityManager` is closed, Hibernate raises `LazyInitializationException`. EAGER mappings are often used to avoid this exception, so use `lazyOthers()` for queries that do not use the association, or that read it inside a transaction.
+- The number of columns does not go down. Without bytecode enhancement, all columns of the entity are read (measured). To read fewer columns, choose only the values you need with `select(...)`.
+- An entity that is already in the persistence context stays as it was loaded.
+- By the specification, a JPA provider may read more than the graph. The behavior above is the result measured on Hibernate 7.4 and 6.6.
+
+### Errors
+
+| Case | Code | When |
+|---|---|---|
+| `lazyOthers()` used together with an entity graph hint (`jakarta.persistence.fetchgraph`, `loadgraph`, including the `javax` names) | `LQL-4065` (`IllegalStateException`) | On the run, before any SQL is sent |
+
+The two cannot be used together, because it would be unclear which graph to follow. Name the associations to keep with `fetch`.
+
+Example code: [`LazyOthersTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/LazyOthersTest.java) (`lazy-others`, `lazy-others-fetch`).
 
 ---
 

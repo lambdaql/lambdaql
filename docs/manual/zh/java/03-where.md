@@ -1182,7 +1182,7 @@ assertEquals("select e0 from Item e0 where e0.qty <> 0 and (e0.price / e0.qty) >
         qb.from(Item.class).where(i -> i.getQty() != 0 && i.getPrice() / i.getQty() > 2).toHql().hql());
 // compare without the division
 SelectQuery<Item> query = qb.from(Item.class).where(i -> i.getQty() > 0 && i.getPrice() > 2 * i.getQty());
-assertEquals("select e0 from Item e0 where e0.qty > 0 and e0.price > (2.0 * e0.qty)", query.toHql().hql());
+assertEquals("select e0 from Item e0 where e0.qty > 0 and e0.price > (2 * e0.qty)", query.toHql().hql());
 ```
 
 不要依赖守卫，请改为不含除法的比较：`i.getQty() > 0 && i.getPrice() > 2 * i.getQty()`。

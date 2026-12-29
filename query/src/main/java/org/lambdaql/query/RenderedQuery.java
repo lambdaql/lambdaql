@@ -1,4 +1,4 @@
-package org.lambdaql.engine.render;
+package org.lambdaql.query;
 
 import java.util.Map;
 

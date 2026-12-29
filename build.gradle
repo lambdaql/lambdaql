@@ -32,6 +32,11 @@ allprojects {
 
 subprojects { subproject ->
 
+    // one test JVM keeps the Spring contexts of every test class open (spring.properties); 512 MB is not enough
+    tasks.withType(Test).configureEach {
+        maxHeapSize = '1g'
+    }
+
     repositories {
         mavenLocal()
 //        maven {

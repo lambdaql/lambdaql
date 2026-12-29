@@ -367,6 +367,7 @@ order by c1_0.name asc nulls first,o1_0.id
 ```
 
 **필수 연관은 inner join을 사용합니다.** `optional = false`로 매핑한 연관(예: `@ManyToOne(optional = false)`)은 대상이 항상 있으므로 inner join으로 행을 잃지 않습니다.
+앞 단계가 선택 연관이거나 `leftJoin`으로 조인한 엔티티에서 시작하는 경로이면 필수 연관도 `left join`입니다. 앞 단계의 대상이 없는 행을 유지하기 위해서입니다.
 그래서 정렬이나 select에만 쓴 경로라도 이런 연관은 `join`을 사용합니다. 그 밖의 연관은 위처럼 `left join`을 사용합니다.
 경로의 모든 연관 단계가 필수이고 값이 NULL이 될 수 없으면 정렬에 `nulls first/last`도 붙지 않습니다.
 

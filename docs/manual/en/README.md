@@ -74,6 +74,7 @@ Both tracks use the same engine, so the same query gives the same HQL in both la
 | 11 | Errors and languages (common) | [11-errors-and-languages.md](11-errors-and-languages.md) | [11-errors-and-languages.md](11-errors-and-languages.md) |
 | 12 | Spring Data JPA: `LambdaQlExecutor<T>`, DML shortcuts, Spring `Sort` and `Pageable`, modules, transactions, `QueryBuilder` bean | [Java](java/12-spring-data-jpa.md) | [Kotlin](kotlin/12-spring-data-jpa.md) |
 | 13 | Spring Boot 3 and 4 (common): versions, artifacts, SQL differences between Hibernate 6.6 and 7.4 | [13-spring-boot-versions.md](13-spring-boot-versions.md) | [13-spring-boot-versions.md](13-spring-boot-versions.md) |
+| 14 | Transaction handles: `begin`, `transaction`, `TxOptions`, local mode and Spring mode, JTA, virtual threads | [Java](java/14-transactions.md) | [Kotlin](kotlin/14-transactions.md) |
 
 <a id="about-the-examples"></a>
 ## About the examples

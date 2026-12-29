@@ -209,6 +209,7 @@ val second = qb.upsert(Archive::class.java).values(changed) { a, l -> a.id = l.i
 - 키는 엔티티 자신의 컬럼이어야 합니다. 연관 경로는 오류입니다.
 - `values { ... }`의 값에서는 행을 읽을 수 없습니다(새 행이기 때문입니다). 기존 행은 `update { ... }`에서만 읽습니다.
 - update와 insert의 대입 규칙을 적용합니다([7.9](07-dml.md#79-all-rules-u1-to-u21-summary) 참고).
+- 엔티티에 `@Version`이 있으면 기존 행을 수정할 때 버전도 올립니다(`version = e0.version + 1`, 시각 버전은 현재 시각). 이전 버전을 읽은 세션은 낙관적 잠금 오류를 받습니다.
 - `insert ... select`로 하는 업서트는 없습니다.
 - 다른 DML 문장과 마찬가지로 업서트에는 트랜잭션이 필요하고, 이미 로드된 엔티티에는 반영되지 않습니다([7.8](07-dml.md#transactions) 참고).
 

@@ -1,7 +1,7 @@
 package org.lambdaql.engine.load;
 
 import org.junit.jupiter.api.Test;
-import org.lambdaql.LambdaQLException;
+import org.lambdaql.exception.LambdaQLException;
 import org.lambdaql.query.Order;
 import org.lambdaql.query.SelectQuery.Where;
 import org.objectweb.asm.Type;

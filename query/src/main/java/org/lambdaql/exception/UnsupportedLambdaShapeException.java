@@ -1,15 +1,15 @@
-package org.lambdaql;
+package org.lambdaql.exception;
 
 import org.lambdaql.i18n.LqlMessage;
 
 /**
- * lambdaQL cannot load or read the lambda (codes 1xxx): a non-serializable lambda, an anonymous class, a class file that cannot be read.
+ * The bytecode of the lambda has a shape that lambdaQL does not support (codes 2xxx): a loop, a value ternary, an instruction that lambdaQL does not know.
  * It is a {@link LambdaQLException}; check {@link #code()} in tests.
  *
  * <p>Example (from the test <a href="https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/i18n/LqlMessagesTest.java">LqlMessagesTest</a>):
  * {@snippet class="org.lambdaql.i18n.LqlMessagesTest" region="exception"}
  */
-public class LambdaAnalysisException extends LambdaQLException {
+public class UnsupportedLambdaShapeException extends LambdaQLException {
 
     /**
      * Makes an exception with a message.
@@ -17,7 +17,7 @@ public class LambdaAnalysisException extends LambdaQLException {
      * @param key  the message
      * @param args the message arguments
      */
-    public LambdaAnalysisException(LqlMessage key, Object... args) {
+    public UnsupportedLambdaShapeException(LqlMessage key, Object... args) {
         super(key, args);
     }
 
@@ -30,7 +30,7 @@ public class LambdaAnalysisException extends LambdaQLException {
      * @param cause  the original exception; may be null
      * @param args   the message arguments
      */
-    public LambdaAnalysisException(LqlMessage key, String where, String detail, Throwable cause, Object[] args) {
+    public UnsupportedLambdaShapeException(LqlMessage key, String where, String detail, Throwable cause, Object[] args) {
         super(key, where, detail, cause, args);
     }
 }

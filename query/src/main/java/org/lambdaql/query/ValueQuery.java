@@ -3,7 +3,6 @@ package org.lambdaql.query;
 import org.lambdaql.i18n.LqlMessage;
 import jakarta.persistence.NonUniqueResultException;
 import org.lambdaql.engine.render.HqlRenderer;
-import org.lambdaql.engine.render.RenderedQuery;
 import org.lambdaql.engine.sem.SelectReader;
 
 import org.lambdaql.engine.ir.Expr;
@@ -174,7 +173,7 @@ public class ValueQuery<R> {
      * Builds the HQL with the current captured values.
      *
      * @return the HQL and its parameters
-     * @throws org.lambdaql.TranslationException if a {@code fetch} path has no selected entity on it
+     * @throws org.lambdaql.exception.TranslationException if a {@code fetch} path has no selected entity on it
      *                                           ({@code LQL-3075}), or the query has {@code groupBy} and a
      *                                           {@code fetch} ({@code LQL-3076})
      */
@@ -202,7 +201,7 @@ public class ValueQuery<R> {
      *
      * @return the values in order
      * @throws IllegalStateException if a NULL goes into a primitive constructor argument (rule J4)
-     * @throws org.lambdaql.TranslationException if a {@code fetch} path has no selected entity on it
+     * @throws org.lambdaql.exception.TranslationException if a {@code fetch} path has no selected entity on it
      *                                           ({@code LQL-3075}), or the query has {@code groupBy} and a
      *                                           {@code fetch} ({@code LQL-3076})
      */
@@ -234,7 +233,7 @@ public class ValueQuery<R> {
      *                                                          {@code beforeKeys} or a collection {@code fetch}, which
      *                                                          open no cursor)
      * @throws IllegalStateException if a NULL goes into a primitive constructor argument (rule J4)
-     * @throws org.lambdaql.TranslationException if a {@code fetch} path has no selected entity on it
+     * @throws org.lambdaql.exception.TranslationException if a {@code fetch} path has no selected entity on it
      *                                           ({@code LQL-3075}), or the query has {@code groupBy} and a
      *                                           {@code fetch} ({@code LQL-3076})
      */
@@ -250,7 +249,7 @@ public class ValueQuery<R> {
      * expected here, so there is no size check (unlike entity {@code toSet()}).
      *
      * @return the distinct values in order
-     * @throws org.lambdaql.TranslationException if a {@code fetch} path has no selected entity on it
+     * @throws org.lambdaql.exception.TranslationException if a {@code fetch} path has no selected entity on it
      *                                           ({@code LQL-3075}), or the query has {@code groupBy} and a
      *                                           {@code fetch} ({@code LQL-3076})
      */
@@ -266,7 +265,7 @@ public class ValueQuery<R> {
      * {@code Optional} cannot hold null: use {@link #toList()} to tell a NULL value from no row.
      *
      * @return the first value
-     * @throws org.lambdaql.TranslationException if a {@code fetch} path has no selected entity on it
+     * @throws org.lambdaql.exception.TranslationException if a {@code fetch} path has no selected entity on it
      *                                           ({@code LQL-3075}), or the query has {@code groupBy} and a
      *                                           {@code fetch} ({@code LQL-3076})
      */
@@ -291,7 +290,7 @@ public class ValueQuery<R> {
      *
      * @return the value
      * @throws NonUniqueResultException if two or more rows match
-     * @throws org.lambdaql.TranslationException if a {@code fetch} path has no selected entity on it
+     * @throws org.lambdaql.exception.TranslationException if a {@code fetch} path has no selected entity on it
      *                                           ({@code LQL-3075}), or the query has {@code groupBy} and a
      *                                           {@code fetch} ({@code LQL-3076})
      */
@@ -355,6 +354,11 @@ public class ValueQuery<R> {
         if (limit != null) hql.append(" limit ").append(limit);
         if (offset > 0) hql.append(" offset ").append(offset);
         return hql.toString();
+    }
+
+    /** The descriptor of the constructor that select calls, or null for one value. Not public API. */
+    String rowConstructor() {
+        return projection.constructor();
     }
 
     /** The row type that select builds (a record or Kotlin data class), or null for one value. Not public API. */
@@ -443,7 +447,7 @@ public class ValueQuery<R> {
      * Matches the fetch paths with the selected entities (see {@link #withFetch}).
      *
      * @return the fetch joins and the collections
-     * @throws org.lambdaql.TranslationException if a path has no selected entity on it ({@code LQL-3075}), or the
+     * @throws org.lambdaql.exception.TranslationException if a path has no selected entity on it ({@code LQL-3075}), or the
      *                                           query has {@code groupBy} ({@code LQL-3076})
      */
     private FetchUse fetchUse() {

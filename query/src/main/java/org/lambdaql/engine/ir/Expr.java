@@ -645,6 +645,30 @@ public sealed interface Expr permits
         }
 
         /**
+         * Makes a cast of a number to a floating-point type, written as {@code cast(value as Double)} in HQL.
+         *
+         * <p>Example: {@code o.getStatus() / 2.0} becomes {@code cast(e0.status as Double) / 2.0}.
+         *
+         * @param value the number to change
+         * @param type  the wanted type, {@code float} or {@code double}
+         * @return the cast expression
+         */
+        public static Func cast(Expr value, Type type) {
+            return new Func("cast", type.getSort() == Type.FLOAT ? "Float" : "Double", null, List.of(value), type);
+        }
+
+        /**
+         * Checks if this is a cast made by {@link #cast}.
+         *
+         * <p>Example: {@code Func.cast(value, Type.DOUBLE_TYPE).isCast()} is {@code true}.
+         *
+         * @return {@code true} for a cast
+         */
+        public boolean isCast() {
+            return builtin() && key.equals("cast");
+        }
+
+        /**
          * Checks if this is a standard HQL function made by {@link #builtin}, not a {@code @SqlFunction} call.
          *
          * <p>Example: {@code Func.builtin("lower", args, STRING).builtin()} is {@code true}.

@@ -1,6 +1,5 @@
 package org.lambdaql.query;
 
-import org.lambdaql.engine.render.RenderedQuery;
 
 import java.util.List;
 import java.util.function.Supplier;

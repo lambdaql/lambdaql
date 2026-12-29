@@ -1,9 +1,6 @@
 <a id="3-conditions-where-java"></a>
 # 3. Conditions (`where`) (Java)
 
-> [!IMPORTANT]
-> This page is older than the Korean manual. See the [Korean page](../../ko/java/03-where.md) for the latest rules.
-
 [Java track](README.md) | [Manual home](../README.md) | Previous: [2. Getting started](02-getting-started.md) | Next: [4. Sorting and paging](04-order-paging.md) | [Kotlin version of this page](../kotlin/03-where.md)
 
 Common pages: [1. Overview](../01-overview.md) · [11. Errors and languages](../11-errors-and-languages.md)
@@ -317,11 +314,6 @@ assertEquals("select e0 from Order e0 where e0.description like '%all' escape '!
 // a String method that has no SQL function of the same meaning
 assertEquals("LQL-3008", assertThrows(LambdaQLException.class,
         () -> qb.from(Order.class).where(o -> o.getDescription().strip().equals("a"))).code());
-// an entity compared with an entity: compare the ids
-assertEquals("LQL-3011", assertThrows(LambdaQLException.class,
-        () -> qb.from(Order.class).where(o -> o.getCustomer() == c)).code());
-assertEquals("select e0 from Order e0 where e0.customer.id = :p1",
-        qb.from(Order.class).where(o -> o.getCustomer().getId() == c.getId()).toHql().hql());
 // operators without short-circuit
 assertEquals("LQL-2013", assertThrows(LambdaQLException.class,
         () -> qb.from(Order.class).where(o -> o.isActive() & o.getStatus() == 1)).code());
@@ -663,7 +655,7 @@ where o1_0.description not in (?,?)
 |---|---|
 | The receiver is a captured `Collection`, `List` or `Set` | Supported |
 | The collection has a `null` element | Exception when the query runs |
-| Empty collection | `contains` is FALSE, `!contains` is TRUE (Hibernate writes `1=0` / `1=1`) |
+| Empty collection | `contains` is FALSE, `!contains` is TRUE (Hibernate writes `1=0` / `1=1`). For a path through an association, `!contains` keeps only rows that have the association (`e0.customer is not null`) |
 | 1,500 elements | Works as one statement on H2, MariaDB and Oracle 23ai (older Oracle versions have a limit of 1,000. Not checked on older versions) |
 | The receiver is an entity collection: `c.getOrders().contains(order)` | **Rejected**. Use an `exists` subquery ([5. Subqueries](05-subquery.md)) |
 | A collection built inside the lambda expression: `List.of(1, 2).contains(o.getCnt())`, `Arrays.asList(...)` | Supported. Like a captured collection, it is built in Java and bound when the query runs |
@@ -866,7 +858,7 @@ where o1_0.description=?
 
 Kotlin's `it.id == id` on a `Long?` id compiles into the same bytecode opcodes, so the Kotlin form also becomes the simple `e0.id = :p1`.
 
-This rule applies **only when the path has no association step**. There are orders without a customer, so `o.getCustomer().getId()` can be NULL, and the null check on this path is kept.
+This rule applies **only when the path has no association step**. It also does not apply to an entity joined with `leftJoin` (without a match its id is NULL too, so `c.getId() == null` is `e1.id is null`). There are orders without a customer, so `o.getCustomer().getId()` can be NULL, and the null check on this path is kept.
 
 <!-- region: SelectQueryTest.java#never-null -->
 ```java
@@ -1024,7 +1016,92 @@ lambdaQL checks each step with the JPA Metamodel.
 | Embedded (`@Embedded`) | The same table, no join. An equality comparison of the whole value object is expanded per column (see below) | `o.getAddress().getCity()` -> `e0.address.city` |
 | A path that ends with the `@Id` of the target | The foreign key column, no join | `o.getCustomer().getId()` -> `e0.customer.id` |
 | The association itself compared with `null` | The foreign key column, no join | `o.getCustomer() == null` -> `e0.customer is null` |
+| The association compared with an entity | The foreign key compared with the id, no join (see below) | `o.getCustomer() == c` -> `e0.customer = :p1` |
 | A collection (`@OneToMany`, `@ManyToMany`) | **Rejected** | `c.getOrders()...` -> use an `exists` subquery |
+
+**Comparing entities.** A comparison of two entities is a comparison of their ids.
+`==`, `equals` and `Objects.equals` all become the same query. Even if the entity class overrides `equals`, the SQL compares the ids.
+
+<!-- region: EntityCompareTest.java#entity-captured -->
+```java
+// an entity compared with a captured entity: compared by the id, with no join
+SelectQuery<Order> q = qb.from(Order.class).where(o -> o.getCustomer() == c);
+assertEquals("select e0 from Order e0 where e0.customer = :p1", q.toHql().hql());
+// equals and Objects.equals give the same query
+assertEquals("select e0 from Order e0 where e0.customer = :p1",
+        qb.from(Order.class).where(o -> o.getCustomer().equals(c)).toHql().hql());
+assertEquals("select e0 from Order e0 where e0.customer = :p1",
+        qb.from(Order.class).where(o -> Objects.equals(o.getCustomer(), c)).toHql().hql());
+```
+
+**SQL by database**
+
+<!-- sql: entity-captured -->
+```sql
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
+select …
+from orders o1_0
+where o1_0.customer_id=?
+```
+
+`!=` follows SQL meaning.
+
+<!-- region: EntityCompareTest.java#entity-not-equal -->
+```java
+// != follows the SQL meaning: an order without a customer is not returned
+SelectQuery<Order> q = qb.from(Order.class).where(o -> o.getCustomer() != c);
+assertEquals("select e0 from Order e0 where e0.customer <> :p1", q.toHql().hql());
+```
+
+**SQL by database**
+
+<!-- sql: entity-not-equal -->
+```sql
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
+select …
+from orders o1_0
+where o1_0.customer_id<>?
+```
+
+Note: in this example, rows whose `customer` column is NULL are not returned.
+
+A joined entity, another association and the entity of the query itself are compared in the same way.
+
+<!-- region: EntityCompareTest.java#entity-join -->
+```java
+// the entity of a join compared with an association
+SelectJoinQuery<Order, Customer> q = qb.from(Order.class)
+        .join(Customer.class, (o, c) -> o.getCustomer() == c)
+        .where((o, c) -> c.getName().equals("Kim"));
+assertEquals("select e0 from Order e0 join Customer e1 on e0.customer = e1 where e1.name = 'Kim'",
+        q.toHql().hql());
+```
+
+**SQL by database**
+
+<!-- sql: entity-join -->
+```sql
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
+select …
+from orders o1_0
+join customers c1_0 on o1_0.customer_id=c1_0.id
+where c1_0.name='Kim'
+```
+
+<!-- region: EntityCompareTest.java#entity-paths -->
+```java
+// two associations compared with each other, and the entity of the query itself
+SelectQuery<Item> q = qb.from(Item.class).where(i -> i.getOrder().getCustomer() == c);
+assertEquals("select e0 from Item e0 join e0.order j1 where j1.customer = :p1", q.toHql().hql());
+
+SelectQuery<Customer> self = qb.from(Customer.class).where(x -> x == c);
+assertEquals("select e0 from Customer e0 where e0 = :p1", self.toHql().hql());
+```
+
+- If the captured entity is `null`, NULL is bound, so no row matches ([3.12.4](#3124-captured-null-values)). To find orders without a customer, use `o.getCustomer() == null`.
+- Comparing with an entity that is not saved and has no id is an error when the query runs (`LQL-4048`).
+
+Example code: [`EntityCompareTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/EntityCompareTest.java) (`entity-captured`, `entity-not-equal`, `entity-join`, `entity-paths`).
 
 **Comparing a whole value object.** When you compare a whole embedded value object (`@Embedded`) for equality, lambdaQL expands it into one comparison per column.
 `o.getAddress().equals(addr)`, `Objects.equals(o.getAddress(), addr)` and `addr.equals(o.getAddress())` all become `e0.address.city = :p1 and e0.address.zip = :p2`.
@@ -1125,7 +1202,7 @@ Hibernate writes `e0.customer is null` as `c1_0.id is null`.
 - When a comparison that can be true on a NULL column (`is null`, `coalesce`) goes through a path, lambdaQL adds `e0.customer is not null` only to that comparison. So this comparison is also true only for orders that have a customer.
   `o.getCustomer() == null || o.getCustomer().getName() == null` becomes `left join ... where e0.customer is null or (e0.customer is not null and j1.name is null)`.
 - A comparison with a value follows SQL meaning. `!o.getCustomer().getName().equals(name)` does not return orders without a customer.
-- A required association mapped with `optional = false` is always an inner join.
+- A required association mapped with `optional = false` is an inner join. After a step that is a `left join`, it is a `left join` too.
 
 To find orders **without** a customer, compare the association itself. This checks the foreign key column without a join.
 <!-- region: SelectQueryTest.java#no-association -->
@@ -1165,7 +1242,6 @@ More:
 
 - The same path gets one alias. This alias is shared by `where`, `orderBy` and `select`.
 - A path used **only** in `orderBy` or `select` is a `left join`, so rows are not lost there. If the same path is also used in `where`, `orderBy` and `select` use the join of `where`.
-- Comparing two entities (`o.getCustomer() == c`) is rejected (`LQL-3011`). Compare the ids: `o.getCustomer().getId() == c.getId()` (here `c` is a captured object, see the `rejected-forms` example in [3.7](#37-strings)).
 
 Example code: [`MappingRulesTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/MappingRulesTest.java) (`embedded-compare`), [`SelectQueryTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/SelectQueryTest.java) (`inner-join`, `null-guard`, `no-association`, `fk-path`).
 
@@ -1182,7 +1258,7 @@ assertEquals("select e0 from Item e0 where e0.qty <> 0 and (e0.price / e0.qty) >
         qb.from(Item.class).where(i -> i.getQty() != 0 && i.getPrice() / i.getQty() > 2).toHql().hql());
 // compare without the division
 SelectQuery<Item> query = qb.from(Item.class).where(i -> i.getQty() > 0 && i.getPrice() > 2 * i.getQty());
-assertEquals("select e0 from Item e0 where e0.qty > 0 and e0.price > (2.0 * e0.qty)", query.toHql().hql());
+assertEquals("select e0 from Item e0 where e0.qty > 0 and e0.price > (2 * e0.qty)", query.toHql().hql());
 ```
 
 Do not rely on the guard. Compare without division: `i.getQty() > 0 && i.getPrice() > 2 * i.getQty()`.
@@ -1205,7 +1281,6 @@ See [11. Errors and languages](../11-errors-and-languages.md).
 | String methods that have no SQL function of the same meaning (`LQL-3008`) | `o.getDescription().strip()` (for the supported methods, see [3.7.1](#371-string-functions)) | Not supported |
 | Other methods of the entity | `o.calcSomething()` | Use only getters |
 | An entity collection path | `c.getOrders().size() > 0` (`Customer.orders`) | An `exists` subquery |
-| Comparing an entity with an entity (`LQL-3011`) | `o.getCustomer() == c` | Compare the ids |
 | A size comparison of value objects, a comparison with another type (`LQL-3012`) | `o.getAddress().compareTo(a) > 0` (when `Address` is `Comparable`) | Compare the fields. Equality comparison is supported |
 | A null captured value with a method call | `o.getDescription().equals(p.trim())` and `o.getStatus() > p.intValue()` (`Double p`) when `p == null` | Put a null guard first (`p == null \|\| ...`), or check `p` before the query |
 | A `NaN` / `Infinity` captured value | `o.getPrice() > Double.NaN` | Do not send NaN |

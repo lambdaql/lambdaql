@@ -81,7 +81,7 @@ public class OrderedJoin10Query<T, U, V, W, X, Y, Z, A, B, C> extends OrderedSel
      *
      * @param path the path lambda with all entities, for example {@code (o, c, i, e3, e4, e5, e6, e7, e8, e9) -> o.getCustomer()}
      * @return this query
-     * @throws org.lambdaql.TranslationException if the path does not end at an association ({@code LQL-3072}), is not a
+     * @throws org.lambdaql.exception.TranslationException if the path does not end at an association ({@code LQL-3072}), is not a
      *                                           getter chain ({@code LQL-3073}), or goes past a collection
      *                                           ({@code LQL-3074})
      */

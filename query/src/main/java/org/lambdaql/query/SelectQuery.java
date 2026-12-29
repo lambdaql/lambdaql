@@ -7,7 +7,6 @@ import org.lambdaql.engine.ir.Pred;
 import org.lambdaql.engine.ir.SortItem;
 import org.lambdaql.engine.load.LambdaRef;
 import org.lambdaql.engine.render.HqlRenderer;
-import org.lambdaql.engine.render.RenderedQuery;
 import org.objectweb.asm.Type;
 
 import java.io.Serializable;
@@ -90,7 +89,7 @@ public class SelectQuery<T> {
      *
      * @param condition the condition lambda
      * @return this query
-     * @throws org.lambdaql.LambdaAnalysisException if the lambda cannot become a condition
+     * @throws org.lambdaql.exception.LambdaAnalysisException if the lambda cannot become a condition
      */
     public SelectQuery<T> where(Where<T> condition) {
         LambdaRef ref = QueryContext.read(condition);
@@ -108,7 +107,7 @@ public class SelectQuery<T> {
      *
      * @param condition the condition lambda
      * @return this query
-     * @throws org.lambdaql.LambdaAnalysisException if the lambda cannot become a condition
+     * @throws org.lambdaql.exception.LambdaAnalysisException if the lambda cannot become a condition
      */
     public SelectQuery<T> where(WhereSub<T> condition) {
         LambdaRef ref = QueryContext.read(condition);
@@ -224,7 +223,7 @@ public class SelectQuery<T> {
      * @param column the column lambda, for example {@code o -> o.getDescription()} or {@code o -> o.getCustomer().getId()};
      *               {@code o -> o} for every row
      * @return the number of non-NULL values, or of different non-NULL values after {@link #distinct()}
-     * @throws org.lambdaql.LambdaAnalysisException if the lambda is not one value of the entity
+     * @throws org.lambdaql.exception.LambdaAnalysisException if the lambda is not one value of the entity
      */
     public long count(Select<T, ?> column) {
         return context.resultList(Long.class, countHql(column, distinct), 0, null, hints).get(0);
@@ -311,7 +310,7 @@ public class SelectQuery<T> {
      *
      * @param spec the sort lambda
      * @return the sorted query (only paging and running are left)
-     * @throws org.lambdaql.LambdaAnalysisException if the lambda is not a chain of {@code by} calls,
+     * @throws org.lambdaql.exception.LambdaAnalysisException if the lambda is not a chain of {@code by} calls,
      *                                                       or a key cannot become SQL
      */
     public OrderedSelectQuery<T> orderBy(SortBy<T> spec) {
@@ -330,7 +329,7 @@ public class SelectQuery<T> {
      * @return the sorted query
      * @throws IllegalArgumentException                      if the spec is for another entity class,
      *                                                       or a path part ({@link SortSpec#ofPath}) is not a property
-     * @throws org.lambdaql.LambdaAnalysisException if a lambda of the spec cannot become SQL
+     * @throws org.lambdaql.exception.LambdaAnalysisException if a lambda of the spec cannot become SQL
      */
     public OrderedSelectQuery<T> orderBy(SortSpec<T> spec) {
         Objects.requireNonNull(spec, "spec");
@@ -351,7 +350,7 @@ public class SelectQuery<T> {
      * @param direction the direction (and NULL position)
      * @return the sorted query
      * @throws NullPointerException                          if {@code direction} is null
-     * @throws org.lambdaql.LambdaAnalysisException if the key cannot become SQL
+     * @throws org.lambdaql.exception.LambdaAnalysisException if the key cannot become SQL
      */
     public OrderedSelectQuery<T> orderBy(SortBy<T> key, Direction direction) {
         Objects.requireNonNull(direction, "direction");
@@ -405,15 +404,16 @@ public class SelectQuery<T> {
      * @param clause the select lambda
      * @param <R>    the value type
      * @return the value query
-     * @throws org.lambdaql.LambdaAnalysisException if the lambda is not a value or one constructor call, or mixes
+     * @throws org.lambdaql.exception.LambdaAnalysisException if the lambda is not a value or one constructor call, or mixes
      *                                                       aggregates with other values (J3)
      */
     public <R> ValueQuery<R> select(Select<T, R> clause) {
         LambdaRef ref = QueryContext.read(clause);
         var projection = context.analyzeSelect(ref, List.of(entityClass));
         org.lambdaql.engine.sem.SelectReader.checkGrouping(projection.columns(), List.of(), List.of(), ref.describe());
-        return new ValueQuery<R>(entityClass, context, wheres, projection, ref.capturedArgs(), ref.classLoader(), null, List.of(),
+        ValueQuery<R> values = new ValueQuery<R>(entityClass, context, wheres, projection, ref.capturedArgs(), ref.classLoader(), null, List.of(),
                 List.of(), null, 0).withJoins(joins).withHints(hints).withFetch(fetchPlan);
+        return distinct ? values.distinct() : values;
     }
 
     /**
@@ -684,7 +684,7 @@ public class SelectQuery<T> {
      * @param path the path lambda, for example {@code o -> o.getCustomer()} or {@code o -> o.getCustomer().getOrders()};
      *             a getter reference such as {@code Order::getCustomer} also works
      * @return this query
-     * @throws org.lambdaql.TranslationException if the path does not end at an association ({@code LQL-3072}), is not a
+     * @throws org.lambdaql.exception.TranslationException if the path does not end at an association ({@code LQL-3072}), is not a
      *                                           getter chain ({@code LQL-3073}), or goes past a collection
      *                                           ({@code LQL-3074})
      */

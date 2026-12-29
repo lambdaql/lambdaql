@@ -13,9 +13,9 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
 import org.junit.jupiter.api.assertThrows
-import org.lambdaql.DbOnlyException
-import org.lambdaql.LambdaQLException
-import org.lambdaql.NonSargableException
+import org.lambdaql.exception.DbOnlyException
+import org.lambdaql.exception.LambdaQLException
+import org.lambdaql.exception.NonSargableException
 import org.lambdaql.SqlFunction
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Autowired

@@ -1,8 +1,8 @@
 package org.lambdaql.engine.decode;
 
 import org.lambdaql.i18n.LqlMessage;
-import org.lambdaql.LambdaQLException;
-import org.lambdaql.LambdaAnalysisException;
+import org.lambdaql.exception.LambdaQLException;
+import org.lambdaql.exception.LambdaAnalysisException;
 import org.lambdaql.engine.ir.Pred;
 
 import java.util.ArrayList;
@@ -45,7 +45,7 @@ public final class ConditionReducer {
      * @param root  the graph from {@link Decoder#decodePredicate}
      * @param where a name for error messages (for example {@link org.lambdaql.engine.load.LambdaRef#describe()})
      * @return the condition; {@link Pred.Bool} when the result is constant
-     * @throws org.lambdaql.LambdaAnalysisException if the graph cannot be reduced, or if it returns a non-boolean value
+     * @throws org.lambdaql.exception.LambdaAnalysisException if the graph cannot be reduced, or if it returns a non-boolean value
      */
     public static Pred reduce(Node root, String where) {
         Node r = root;

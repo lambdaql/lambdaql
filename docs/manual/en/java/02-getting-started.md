@@ -1,9 +1,6 @@
 <a id="2-getting-started-java"></a>
 # 2. Getting started (Java)
 
-> [!IMPORTANT]
-> This page is older than the Korean manual. See the [Korean page](../../ko/java/02-getting-started.md) for the latest rules.
-
 [Java track](README.md) | [Manual home](../README.md) | Previous: [1. Overview](../01-overview.md) | Next: [3. Conditions](03-where.md) | [Kotlin version of this page](../kotlin/02-getting-started.md)
 
 Common pages: [1. Overview](../01-overview.md) · [11. Errors and languages](../11-errors-and-languages.md)
@@ -74,7 +71,7 @@ repositories {
 }
 
 dependencies {
-    implementation 'io.github.lambdaql:lambdaql:1.1.0'
+    implementation 'io.github.lambdaql:lambdaql:1.1.1'
 }
 ```
 
@@ -84,7 +81,7 @@ Maven:
 <dependency>
   <groupId>io.github.lambdaql</groupId>
   <artifactId>lambdaql</artifactId>
-  <version>1.1.0</version>
+  <version>1.1.1</version>
 </dependency>
 ```
 
@@ -224,6 +221,7 @@ public static class OrderRepository {
 ```
 
 - The shared `EntityManager` is bound to the current transaction. Inside `@Transactional`, lambdaQL runs in the same transaction.
+- `begin()` of this bean opens a local transaction, not a Spring transaction. To open a Spring transaction with `begin()`, use `SpringQueryBuilder` of `lambdaql-spring-data-jpa` ([14.4](14-transactions.md#144-local-mode-and-spring-mode)).
 - To write lambdaQL queries inside a Spring Data repository, see [12. Spring Data JPA](12-spring-data-jpa.md).
 
 Example code: [`ManualJavaStartTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/ManualJavaStartTest.java) (`create`, `config`, `repository`).
@@ -358,7 +356,7 @@ Example code: [`ManualJavaStartTest.java`](https://github.com/lambdaql/lambdaql/
 <a id="getting-the-result"></a>
 ## Getting the result
 
-`toList()` is not the only way to run a query. lambdaQL has six result functions.
+`toList()` is not the only way to run a query. lambdaQL has seven result functions.
 
 | Function | Return type | Where you can call it | What it does |
 |---|---|---|---|
@@ -368,6 +366,7 @@ Example code: [`ManualJavaStartTest.java`](https://github.com/lambdaql/lambdaql/
 | `count()` | `long` | Only after `where` | Returns the number of rows that match the condition. |
 | `exists()` | `boolean` | Only after `where` | Returns `true` if a row matches. It reads one row and does not load entities. |
 | `toSet()` | `SequencedSet<T>` | After `where`, and after `orderBy` / `limit` / `offset` | Returns all rows (or one page) as a Set that keeps the row order. If the Set is smaller than the number of rows, it throws `IllegalStateException`. |
+| `toStream()` | `Stream<T>` | After `where`, after `orderBy` / `limit` / `offset`, and after `select` | Returns a stream that hands over the rows one by one while it reads them. You must close it after use. With the Spring shared `EntityManager`, use it only inside a transaction (or in a scope with a bound `EntityManager`, such as open-in-view) (`LQL-4056`). The paths that open no cursor are an exception. |
 
 "After `where`" means the query that you get from `qb.from(...)` and `where(...)` (type `SelectQuery`). This manual calls it the **where stage**. You can also call these functions right after `qb.from(...)` without `where`.
 
@@ -584,6 +583,132 @@ assertEquals(2, qb.from(Tag.class).toList().size());
 ```
 
 Example code: [`ResultQueryTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/ResultQueryTest.java) (`first`, `one`, `count`, `exists`, `to-set`, `to-set-check`).
+
+<a id="tostream"></a>
+### `toStream()`
+
+<!-- region: StreamQueryTest.java#to-stream -->
+```java
+// the rows are read while the stream is used; close it after use (it holds a database cursor)
+try (Stream<Order> rows = qb.from(Order.class)
+        .where(o -> o.isActive())
+        .orderBy(o -> asc(o.getPrice()))
+        .toStream()) {
+    rows.forEach(o -> prices.add(o.getPrice()));
+}
+```
+
+The stream does not load all rows into memory. It reads them from a database cursor while you use it. Use it when the list is large, for example when you export many rows to a file.
+
+- The stream holds a database cursor, so you must close it after use.
+- The entities that were read stay in the persistence context. If there are very many rows, clear it from time to time with `EntityManager.clear()`.
+- `before` of keyset paging has to read the rows backwards, so all rows are read first and then handed over as a stream. `limit(0)` returns an empty stream.
+  With a collection `fetch`, the rows and the collections are all read first, as in `toList()`, and then handed over as a stream (see [4.13](04-order-paging.md#413-fetching-associations)). These three cases open no cursor.
+
+**Transaction rules.** A cursor must be bound to one `EntityManager` and one transaction. `toStream()` works as follows, depending on the `EntityManager` that the builder uses.
+
+| `EntityManager` of the builder | `toStream()` |
+|---|---|
+| `new QueryBuilder(emf)` | Opens an `EntityManager` only for the stream and closes it when the stream is closed. No transaction is needed. |
+| A plain `EntityManager` | Reads with that `EntityManager`. |
+| The Spring shared `EntityManager`, inside a transaction | Reads inside that transaction. |
+| The Spring shared `EntityManager`, no transaction but a bound `EntityManager` (open-in-view, `SUPPORTS`) | Reads. If you run another query with the same `EntityManager` while you consume the stream, the stream is closed. This was so on every measured database, and the only exception is MariaDB with the default fetch size (measured). |
+| The Spring shared `EntityManager`, no bound `EntityManager` (outside a transaction) | `jakarta.persistence.TransactionRequiredException` (`LQL-4056`) |
+| A transaction handle (`qb.begin()`) | Reads inside the transaction of the handle. You must close the stream before the handle ends ([14. Transaction handles](14-transactions.md#handle-states)). |
+
+The error for a missing bound `EntityManager` is raised when you call `toStream()`, before the cursor is opened and before the first row is read.
+Call it inside `@Transactional`, or inside a transaction that Spring started, such as with `TransactionTemplate`.
+You can also call it inside a lambdaQL transaction handle (`qb.begin()`). Outside Spring too, a handle lets you read several queries and streams in one transaction ([14. Transaction handles](14-transactions.md)).
+
+<!-- region: StreamTransactionTest.java#stream-needs-transaction -->
+```java
+// a shared entity manager (Spring) without a transaction: the cursor is not opened, no row is read
+TransactionRequiredException e = assertThrows(TransactionRequiredException.class,
+        () -> qb.from(Order.class).orderBy(o -> asc(o.getPrice())).toStream());
+```
+
+**Large exports.** If you choose only the values you need with `select` instead of entities, and read them with `fetchSize`, the rows are processed one by one and do not pile up in the persistence context.
+
+<!-- region: StreamTransactionTest.java#stream-export -->
+```java
+// a large export inside a transaction: values (not entities) are read in parts and not kept in memory
+try (Stream<OrderView> rows = qb.from(Order.class)
+        .orderBy(o -> asc(o.getPrice()))
+        .select(o -> new OrderView(o.getId(), o.getPrice()))
+        .fetchSize(500)
+        .toStream()) {
+    rows.forEach(r -> lines.add(r.id() + "," + r.price()));
+}
+```
+
+**Memory of an entity stream.** `readOnly()` reduces only the cost per entity (the snapshot for dirty checking). The entities that were read still stay in the persistence context, so memory grows in proportion to the number of rows read.
+If there are very many rows, `select` values instead of entities.
+
+**When rows are read in parts, and the cost.** Using a stream does not mean that the JDBC driver always reads the result in parts. The following is based on the driver documentation and was not measured.
+
+- PostgreSQL reads in parts when there is a `fetchSize` inside a transaction.
+- MySQL reads in parts when there is the connection setting `useCursorFetch=true` and a `fetchSize`. Without the setting, it receives the whole result into memory.
+- MariaDB reads in parts when you set a `fetchSize`. If you do not, it receives the whole result into memory.
+- Oracle always reads with a cursor, and `fetchSize` sets how many rows it gets at a time.
+- Until you close the stream, it occupies the connection and the transaction, and reading in parts adds database round trips.
+- A long transaction is a load on the database. On PostgreSQL, vacuum is delayed. On MySQL, undo records grow. On Oracle, ORA-01555 (snapshot too old) can occur.
+
+**MySQL streaming mode.** The streaming mode of MySQL, which uses `Integer.MIN_VALUE` as the JDBC fetch size hint, worked as follows (measured).
+
+- While the stream is being read, other SQL on the same connection fails, and SQL that reads a `LAZY` association fails too.
+- Together with `useCursorFetch=true`, closing the stream can wait forever.
+
+`fetchSize(n)` accepts only 1 or more (`LQL-4055`), so this value is passed with `hint("org.hibernate.fetchSize", Integer.MIN_VALUE)`. Do not use this hint together with `useCursorFetch=true`.
+
+**Streams and associations.** If you read a `LAZY` association while you read a stream, one more SQL statement runs for each row, and in the MySQL streaming mode that SQL fails.
+To use an association in a stream, read it together in the main query with a to-one `fetch`. A to-one `fetch` is a join of the main query, so one cursor reads everything (see [4.13](04-order-paging.md#413-fetching-associations)).
+
+Example code: [`StreamQueryTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/StreamQueryTest.java) (`to-stream`), [`StreamTransactionTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/StreamTransactionTest.java) (`stream-needs-transaction`, `stream-export`).
+
+<a id="read-only-and-hints"></a>
+### Read-only and query hints
+
+<!-- region: QueryHintsTest.java#read-only -->
+```java
+// entities read only to show them: no snapshot for dirty checking, so changes are not written
+List<Order> rows = qb.from(Order.class)
+        .where(o -> o.isActive())
+        .orderBy(o -> asc(o.getPrice()))
+        .readOnly()
+        .toList();
+```
+
+<!-- region: QueryHintsTest.java#hints -->
+```java
+// the JDBC fetch size for a large read, and any JPA hint: here a time limit in milliseconds
+try (Stream<Order> rows = qb.from(Order.class)
+        .orderBy(o -> asc(o.getPrice()))
+        .fetchSize(500)
+        .hint("jakarta.persistence.query.timeout", 5000)
+        .toStream()) {
+    prices = rows.map(Order::getPrice).toList();
+}
+```
+
+- `readOnly()` makes Hibernate skip the snapshot for dirty checking of the entities it reads. For a large list, this reduces memory and flush cost.
+  Changes to an entity that was read as read-only are not written to the database. Entities that were already in the same persistence context stay as they are.
+- `fetchSize(n)` is the number of rows that the JDBC driver gets at a time. The behavior differs by driver. Oracle uses 10 rows by default, PostgreSQL reads in parts only inside a transaction, and MySQL reads in parts only with the connection setting `useCursorFetch=true` (based on the driver documentation, not measured).
+- `hint(name, value)` passes a JPA query hint as it is. Examples: `jakarta.persistence.query.timeout` (milliseconds), `org.hibernate.comment`.
+- You can call the three methods at any stage of the query. If you call them at the `where` stage and continue with `orderBy`, `select` or a join, the same hints apply.
+- A value less than 1 for `fetchSize` gives `IllegalArgumentException` (`LQL-4055`).
+- Inside Spring's `@Transactional(readOnly = true)`, Spring already makes the whole session read-only.
+
+**Warm-up at startup.** The first query of a new JVM has the extra cost of loading the HQL parser of Hibernate (about 110 ms) and of the first lambda analysis of lambdaQL (about 26 ms) (measured).
+`warmUp()` analyzes a lambda expression on the first entity and only parses the HQL, so it moves this cost to the application startup. It sends nothing to the database.
+In Spring Boot, lambdaQL warms up automatically at startup (see [12.8](12-spring-data-jpa.md#128-the-querybuilder-bean)). Call it yourself when you use lambdaQL without Spring.
+
+<!-- region: QueryHintsTest.java#warm-up -->
+```java
+// when the application starts: loads the HQL parser and the lambda analysis, sends nothing to the database
+new QueryBuilder(emf).warmUp();
+```
+
+Example code: [`QueryHintsTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/QueryHintsTest.java) (`read-only`, `hints`, `warm-up`).
 
 <a id="things-to-know"></a>
 ## Things to know

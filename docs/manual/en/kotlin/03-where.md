@@ -1,9 +1,6 @@
 <a id="3-conditions-where-kotlin"></a>
 # 3. Conditions (`where`) (Kotlin)
 
-> [!IMPORTANT]
-> This page is older than the Korean manual. See the [Korean page](../../ko/kotlin/03-where.md) for the latest rules.
-
 [Kotlin track](README.md) | [Manual home](../README.md) | Previous: [2. Getting started](02-getting-started.md) | Next: [4. Sorting and paging](04-order-paging.md) | [Java version of this page](../java/03-where.md)
 
 Common pages: [1. Overview](../01-overview.md) · [11. Errors and languages](../11-errors-and-languages.md)
@@ -559,7 +556,7 @@ Rows whose value is NULL do not match `not in`, and lambdaQL logs `LQL-5009` at 
 | The collection is a captured `List`, `Set` or other `Collection` | Supported |
 | A captured array (`Array<Short>`, `IntArray` and others) | Supported |
 | The collection has a `null` element | Exception when the query runs |
-| Empty collection | `in` is FALSE, `!in` is TRUE (Hibernate writes `1=0` / `1=1`) |
+| Empty collection | `in` is FALSE, `!in` is TRUE (Hibernate writes `1=0` / `1=1`). For a path through an association written with `!!` or without a mark, `!in` keeps only rows that have the association (`e0.customer is not null`) |
 | 1,500 elements | Works as one statement on H2, MariaDB and Oracle 23ai (older Oracle versions have a limit of 1,000. Not verified) |
 | The collection is an entity collection: `item in it.items` | **Rejected**. Use an `exists()` subquery ([5. Subqueries](05-subquery.md)) |
 | A collection or array built inside the lambda: `it.cnt in listOf(1, 2)`, `setOf(...)`, `arrayOf(...)`, `intArrayOf(...)` | Supported. Like a captured collection, it is built in Kotlin and bound when the query runs |
@@ -1029,7 +1026,69 @@ lambdaQL checks each step with the JPA Metamodel.
 | Embedded (`@Embedded`) | Same table, no join. An equality comparison of a whole value object is expanded per column (see below) | If `Order` has an embedded `address`: `it.address.city` -> `e0.address.city` |
 | A path that ends with the target's `@Id` | Foreign key column, no join | `it.customer?.id` -> `e0.customer.id` |
 | The association itself compared with `null` | Foreign key column, no join | `it.customer == null` -> `e0.customer is null` |
+| The association compared with an entity | Foreign key compared with the id, no join (see below) | `it.customer == c` -> `e0.customer = :p1` |
 | Collection (`@OneToMany`, `@ManyToMany`) | **Rejected** | `it.items...` -> use an `exists()` subquery |
+
+**Comparing entities.** `==` between entities is an id comparison. Even if the entity class overrides `equals`, the SQL compares the ids.
+`!=` follows the SQL meaning.
+
+<!-- region: KotlinEntityCompareTest.kt#entity-captured -->
+```kotlin
+// an entity compared with a captured entity: compared by the id, with no join
+val q = qb.from(Order::class.java).where { it.customer == c }
+assertEquals("select e0 from Order e0 where e0.customer = :p1", q.toHql().hql())
+// != follows the SQL meaning: an order without a customer is not returned
+val other = qb.from(Order::class.java).where { it.customer != c }
+assertEquals("select e0 from Order e0 where e0.customer <> :p1", other.toHql().hql())
+```
+
+**SQL by database**
+
+<!-- sql: entity-captured -->
+```sql
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
+select …
+from orders o1_0
+where o1_0.customer_id=?
+```
+
+<!-- sql: entity-not-equal -->
+```sql
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
+select …
+from orders o1_0
+where o1_0.customer_id<>?
+```
+
+Note: in the example, rows whose `customer` column is NULL are not returned by `!=`.
+
+A joined entity is compared in the same way.
+
+<!-- region: KotlinEntityCompareTest.kt#entity-join -->
+```kotlin
+// the entity of a join compared with an association
+val q = qb.from(Order::class.java)
+    .join(Customer::class.java) { o, c -> o.customer == c }
+    .where { _, c -> c.name == "Kim" }
+assertEquals("select e0 from Order e0 join Customer e1 on e0.customer = e1 where e1.name = 'Kim'",
+    q.toHql().hql())
+```
+
+**SQL by database**
+
+<!-- sql: entity-join -->
+```sql
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
+select …
+from orders o1_0
+join customers c1_0 on o1_0.customer_id=c1_0.id
+where c1_0.name='Kim'
+```
+
+- If the captured entity is `null`, NULL is bound, so no row matches (see [3.12.4](#3124-captured-null-values)). To find orders without a customer, use `it.customer == null`.
+- Comparing with an entity that was not saved and has no id is an error when the query runs (`LQL-4048`).
+
+Example code: [`KotlinEntityCompareTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinEntityCompareTest.kt) (`entity-captured`, `entity-join`).
 
 **Comparing a whole value object.** If you compare a whole embedded value object (`@Embedded`) for equality, lambdaQL expands it into one comparison per column.
 `it.address == addr` becomes `e0.address.city = :p1 and e0.address.zip = :p2`.
@@ -1232,8 +1291,7 @@ More notes:
 - The same path gets one alias. `where`, `orderBy` and `select` share this alias.
 - `it.customer?.id == 5L` uses the foreign key column `e0.customer.id`. No join is needed.
 - A path used **only** in `orderBy` or `select` is a `left join`, so no rows are lost there. This is also true with `!!`. If the same path is also used in `where`, `orderBy` and `select` use the join of `where`.
-- This join rule applies to `where` in selects, `count`, subqueries and join queries. A path inside the `on` of an explicit join is a `left join`, as before. A required association (`optional = false`) is always an inner join.
-- Do not compare an association with an entity object (`it.customer == c`). Compare the id: `it.customer?.id == c.id` (here `c` is a captured object).
+- This join rule applies to `where` in selects, `count`, subqueries and join queries. A path inside the `on` of an explicit join is a `left join`, as before. A required association (`optional = false`) is an inner join. After a step that is a `left join`, it is a `left join` too.
 
 Example code: [`KotlinQueryTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinQueryTest.kt) (`embedded-compare`, `safe-call-and`, `safe-call-or`, `safe-call-null`, `not-null-assert`, `safe-and-assert`), [`ManualKotlinStartTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinStartTest.kt) (`join-path`), [`ManualKotlinWhereTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinWhereTest.kt) (`null-guard`, `no-customer`).
 
@@ -1276,7 +1334,6 @@ See [11. Errors and languages](../11-errors-and-languages.md).
 | Your own non-inline extension function | `it.isOpen()` | Make it an `inline fun` or write the condition directly |
 | Other methods of the entity | `it.calcSomething()` | Use properties only |
 | An entity collection path | `it.items.size > 0` | An `exists()` subquery |
-| Entity compared with entity | `it.customer == c` | Compare ids |
 | Ordering comparison of a value object, comparison with another type (`LQL-3012`) | `it.address > a` (when `Address` is `Comparable`) | Compare the fields. `==` and `!=` are supported |
 | A `NaN` / `Infinity` captured value | `it.price!! > Double.NaN` | Do not send NaN |
 | `isNaN()` | `it.price!!.isNaN()` | – |
