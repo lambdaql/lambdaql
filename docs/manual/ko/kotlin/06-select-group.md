@@ -406,9 +406,11 @@ assertEquals("select e0.customer.id, count(*), sum(e0.price) from Order e0 group
 | `limit(n)`, `offset(n)` | 페이징 |
 | `toList()` | 쿼리를 실행하고 값을 순서대로 반환 |
 | `toSet()` | `select distinct`로 쿼리를 실행하고 순서가 있는 `SequencedSet`을 반환 |
-| `first()` | 첫 번째 값(Java `Optional`) |
-| `one()` | 유일한 값(Java `Optional`). 행이 2개 이상이면 `NonUniqueResultException` |
+| `first()` | 첫 번째 값(Java `Optional`). 값이 `null`이면 `Optional.empty()` |
+| `one()` | 유일한 값(Java `Optional`). 값이 `null`이면 `Optional.empty()`. 행이 2개 이상이면 `NonUniqueResultException` |
 | `toHql()` | 쿼리를 실행하지 않고 HQL과 파라미터를 반환 |
+
+`Optional`은 `null`을 담지 못하므로 `first()`와 `one()`은 `null` 값을 `Optional.empty()`로 반환합니다. 행이 없는 경우와 값이 `null`인 행을 구분하려면 `toList()`를 사용합니다.
 
 <!-- region: ManualKotlinSelectTest.kt#distinct -->
 ```kotlin

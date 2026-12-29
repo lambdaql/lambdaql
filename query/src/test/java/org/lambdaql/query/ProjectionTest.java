@@ -222,6 +222,20 @@ class ProjectionTest {
     }
 
     @Test
+    void firstAndOneOfNullValueAreEmpty() {
+        // the order of price 120 has no customer: its customer name is NULL
+        ValueQuery<String> names = qb.from(Order.class).where(o -> o.getPrice() == 120).select(o -> o.getCustomer().getName());
+        assertEquals(java.util.Collections.singletonList(null), names.toList());
+        // first() and one() return empty for a NULL value, as for no row
+        assertEquals(Optional.empty(), names.first());
+        assertEquals(Optional.empty(), names.one());
+        // the check for two or more rows comes first
+        assertThrows(jakarta.persistence.NonUniqueResultException.class,
+                () -> qb.from(Order.class).select(o -> o.getCustomer().getName()).one());
+        assertEquals(Optional.empty(), names.limit(1).first());
+    }
+
+    @Test
     void insertGroup() {
         // @start region="insert-group"
         // INSERT ... SELECT with groupBy: one summary row per customer

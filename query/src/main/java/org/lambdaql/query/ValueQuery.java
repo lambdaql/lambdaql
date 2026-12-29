@@ -262,7 +262,8 @@ public class ValueQuery<R> {
     }
 
     /**
-     * Returns the first value (in the query order), or empty.
+     * Returns the first value (in the query order), or empty. A NULL value also gives empty, because an
+     * {@code Optional} cannot hold null: use {@link #toList()} to tell a NULL value from no row.
      *
      * @return the first value
      * @throws org.lambdaql.TranslationException if a {@code fetch} path has no selected entity on it
@@ -276,17 +277,17 @@ public class ValueQuery<R> {
         // reads one row, so the order gets the id tie-breaker as with limit (S9): ties give the same row every time
         if (backwards()) {
             // the first value before the place: read from the start, unless limit or offset count from the place
-            if (limit != null || offset > 0) return toList().stream().findFirst();
+            if (limit != null || offset > 0) return firstOf(toList());
             RenderedQuery q = renderer(use).withKeyset(new HqlRenderer.Keyset(true, keyset.row(), keyset.keys(), true))
                     .values(root, wheres, select, groupBy, havings, sorts, distinct, true);
-            return ((List<R>) projector.build(rows(q, 0, 1, use))).stream().findFirst();
+            return firstOf((List<R>) projector.build(rows(q, 0, 1, use)));
         }
         RenderedQuery q = renderer(use).withKeyset(keyset).values(root, wheres, select, groupBy, havings, sorts, distinct, true);
-        return ((List<R>) projector.build(rows(q, offset, 1, use))).stream().findFirst();
+        return firstOf((List<R>) projector.build(rows(q, offset, 1, use)));
     }
 
     /**
-     * Returns the only value, or empty.
+     * Returns the only value, or empty. A NULL value also gives empty, as in {@link #first()}.
      *
      * @return the value
      * @throws NonUniqueResultException if two or more rows match
@@ -300,7 +301,12 @@ public class ValueQuery<R> {
         RenderedQuery q = render(distinct, use);
         List<R> rows = (List<R>) projector.build(rows(q, offset, 2, use));
         if (rows.size() > 1) throw new NonUniqueResultException(LqlMessage.MORE_THAN_ONE_ROW.format(q.hql()));
-        return rows.stream().findFirst();
+        return firstOf(rows);
+    }
+
+    /** The first value of the rows; empty if there is no row or the value is NULL (an {@code Optional} cannot hold null). */
+    private static <R> Optional<R> firstOf(List<R> rows) {
+        return rows.isEmpty() ? Optional.empty() : Optional.ofNullable(rows.get(0));
     }
 
     // ------------------------------------------------------------------ explicit joins (ROADMAP D44)
