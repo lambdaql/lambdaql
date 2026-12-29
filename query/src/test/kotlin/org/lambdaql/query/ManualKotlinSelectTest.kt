@@ -465,16 +465,16 @@ class ManualKotlinSelectTest {
     @Test
     fun derivedInnerLimit() {
         // @start region="derived-limit"
-        // the three most expensive orders, then the cheapest of them
+        // the three most expensive orders, then the cheapest of them (id decides between equal prices)
         val cheapestOfTop = qb.from(qb.from(Order::class.java)
                 .orderBy { o -> desc(o.price) }
                 .limit(3)
                 .select { Priced(it.id, it.price) })
-            .orderBy { r -> asc(r.price) }
+            .orderBy { r -> asc(r.price).asc(r.id) }
             .first()
         // @end
         val top = orders.sortedWith(compareByDescending<Order> { it.price }.thenBy { it.id }).take(3)
-        val cheapest = top.minBy { it.price }
+        val cheapest = top.minWith(compareBy<Order> { it.price }.thenBy { it.id })
         assertEquals(Priced(cheapest.id, cheapest.price), cheapestOfTop.orElseThrow())
     }
 
