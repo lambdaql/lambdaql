@@ -74,6 +74,7 @@ order by e0.price desc, e0.id asc
 | 11 | 错误与语言（公共） | [11-errors-and-languages.md](11-errors-and-languages.md) | [11-errors-and-languages.md](11-errors-and-languages.md) |
 | 12 | Spring Data JPA：`LambdaQlExecutor<T>`、DML 快捷方法、Spring `Sort` 和 `Pageable`、模块、事务、`QueryBuilder` bean | [Java](java/12-spring-data-jpa.md) | [Kotlin](kotlin/12-spring-data-jpa.md) |
 | 13 | Spring Boot 3 与 4（公共）：版本、构件、Hibernate 6.6 与 7.4 的 SQL 差异 | [13-spring-boot-versions.md](13-spring-boot-versions.md) | [13-spring-boot-versions.md](13-spring-boot-versions.md) |
+| 14 | 事务句柄：`begin`、`transaction`、`TxOptions`、本地模式与 Spring 模式、JTA、虚拟线程 | [Java](java/14-transactions.md) | [Kotlin](kotlin/14-transactions.md) |
 
 <a id="about-the-examples"></a>
 ## 关于示例

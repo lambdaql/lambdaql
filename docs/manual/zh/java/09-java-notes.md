@@ -63,6 +63,7 @@ assertEquals("select e0 from Order e0 where e0.cnt = 1", q.toHql().hql());
 ```
 
 lambdaQL **忽略**装箱和拆箱调用（`valueOf`、`intValue`、`doubleValue` 等），只保留其含义。
+把实体的小数值转换为整数的调用和强制转换（`o.getTotal().intValue()`、`(int) o.getPrice()`）会改变值，因此会被拒绝（`LQL-3077`）。
 
 这对 NULL 意味着：
 
@@ -115,7 +116,7 @@ javac 生成的比较取决于两侧的 **Java 类型**。
 | `Boolean` 列 | `true` | 拆箱 | `e0.active = true` |
 | 值对象（`@Embedded`） | 同类型的捕获值对象 | `equals` / 对象比较 | `e0.address.city = :p1 and e0.address.zip = :p2`（见 [3.13](03-where.md#313-association-paths)） |
 | 任意 | `null` | null 检查 | `x is null` |
-| 实体 | 实体（`o.getCustomer() == c`） | 对象比较 | –（请改为比较 id） |
+| 实体 | 实体（`o.getCustomer() == c`） | 对象比较 | `e0.customer = :p1`（比较 id，参见 [3.13](03-where.md#313-association-paths)） |
 
 与捕获值比较时：
 

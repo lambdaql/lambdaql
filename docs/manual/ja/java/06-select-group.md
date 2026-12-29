@@ -287,6 +287,26 @@ group by o1_0.customer_id,o1_0.status
 |---|---|
 | `Set.of(a, b)` | 集合は重複を取り除き、順序がない |
 
+<a id="association-key"></a>
+### 関連エンティティのキー
+
+関連エンティティをキーにすると、そのエンティティを `select` で選べます。
+
+<!-- region: SelectEntityTest.java#group-by-association -->
+```java
+// a group per customer, and one group for the orders without a customer (customer = null)
+ValueQuery<CustomerCount> q = qb.from(Order.class)
+        .groupBy(o -> o.getCustomer())
+        .select(o -> new CustomerCount(o.getCustomer(), Agg.count()));
+```
+
+`CustomerCount` は `record CustomerCount(Customer customer, long count)` です。HQL は `select j1, count(*) from Order e0 left join e0.customer j1 group by e0.customer` です。
+
+- 選んだエンティティは `left join` のエイリアスなので、顧客のない注文は `customer` が `null` の 1 つのグループになります（ルール J1）。
+- グループの数は、id をキーにしたクエリ（`groupBy(o -> o.getCustomer().getId())`）と同じです。
+
+コード例: [`SelectEntityTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/SelectEntityTest.java)（`group-by-association`）。
+
 <a id="every-non-aggregate-value-must-be-a-key-rule-j3"></a>
 ### 集約でない値はすべてキーであること（ルール J3）
 
@@ -359,9 +379,11 @@ having sum(o1_0.price)>200.0
 | `limit(n)`、`offset(n)` | ページング |
 | `toList()` | クエリを実行し、値を順に返す |
 | `toSet()` | `select distinct` でクエリを実行し、順序のある `SequencedSet` を返す |
-| `first()` | 最初の値、または `Optional.empty()` |
-| `one()` | 唯一の値、または `Optional.empty()`。行が 2 つ以上なら `NonUniqueResultException` |
+| `first()` | 最初の値、または `Optional.empty()`。値が `null` の場合も `Optional.empty()` |
+| `one()` | 唯一の値、または `Optional.empty()`。値が `null` の場合も `Optional.empty()`。行が 2 つ以上なら `NonUniqueResultException` |
 | `toHql()` | クエリを実行せずに HQL とパラメーターを返す |
+
+`Optional` は `null` を保持できないので、`first()` と `one()` は `null` の値を `Optional.empty()` として返します。行がない場合と、値が `null` の行がある場合を区別するには、`toList()` を使います。
 
 <!-- region: ProjectionTest.java#distinct -->
 ```java
@@ -470,6 +492,7 @@ assertEquals("select e0 from Order e0 left join Customer e1 on e0.customer.id = 
         + " where e1.id is null or e1.name = 'Kim'", q.toHql().hql());
 ```
 
+- `on` の条件で、いま結合しているエンティティの関連を経由するパス（`(cu, o) -> o.getCustomer().getName() == cu.getName()`）は、`LQL-4066` で拒否します。その関連を別のエンティティとして先に結合するか、id で比較します。
 - `c == null` は「対がない」という意味です。lambdaQL はこれを `e1.id is null`（結合したエンティティの `@Id`）と書きます。
 - `leftJoin` の後に結合したエンティティのカラムにかける条件は、**SQL の意味** に従います。対がなければカラムは NULL なので条件は真にならず、その行は結果から抜けます。
   Java では存在しない `c` に `c.getName()` を呼び出すと `NullPointerException` が発生しますが、lambdaQL はこの動作に従いません。
@@ -551,7 +574,34 @@ ValueQuery<Customer> big = qb.from(Customer.class)
         .select((c, t) -> c);
 ```
 
-コード例: [`SelectEntityTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/SelectEntityTest.java)（`select-joined`、`select-entities`、`select-self`、`select-entity-cte`）。
+<a id="select-association"></a>
+#### 関連のパスのエンティティ
+
+関連のパスでエンティティを選ぶと、その関連は `left join` のエイリアスになります（ルール J1）。関連のない行も結果に残ります。
+
+<!-- region: SelectEntityTest.java#select-association -->
+```java
+// a selected association is a left join: an order without a customer gives null (J1)
+ValueQuery<Customer> q = qb.from(Order.class).select(o -> o.getCustomer());
+```
+
+HQL は `select j1 from Order e0 left join e0.customer j1` です。顧客のない注文の値は `null` です。
+
+エンティティを 1 つ選ぶと、Hibernate は同じエンティティを 1 回だけ返し、`null` も 1 回だけ返します。そのため、`limit(n)` で読んだ要素が `n` 個より少なくなることがあります。行ごとに値が必要なら、record に入れます。
+
+<!-- region: SelectEntityTest.java#select-association-record -->
+```java
+// every order is a row; the order without a customer has customer = null
+ValueQuery<PriceAndCustomer> q = qb.from(Order.class).select(o -> new PriceAndCustomer(o.getPrice(), o.getCustomer()));
+```
+
+`PriceAndCustomer` は `record PriceAndCustomer(double price, Customer customer)` です。HQL は `select e0.price, j1 from Order e0 left join e0.customer j1` で、注文ごとに 1 行です。
+
+- 必須の関連（`optional = false`）は inner join です（A4）。同じパスを `where` で使うと、`select` は `where` の結合を使います（R24）。
+- サブクエリの `select` と `insert ... select` で使った関連のパスは、結合せずに外部キーのカラムを使います。
+- 1.1.0 までは、この関連が inner join だったため、関連のない行が結果から抜けていました（D90）。
+
+コード例: [`SelectEntityTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/SelectEntityTest.java)（`select-joined`、`select-entities`、`select-self`、`select-entity-cte`、`select-association`、`select-association-record`）。
 
 <a id="three-entities-and-repeated-rows"></a>
 ### 複数のエンティティと繰り返される行
@@ -797,6 +847,7 @@ Hibernate 7.4 は、派生テーブルのカラムに `c0`、`c1`、`c2` のよ�
 
 - 行の型は **Java の record** でなければなりません（Kotlin の data class も可）。
   lambdaQL は record のコンポーネントから順にカラム名を取得します。
+- `select` は record の標準コンストラクター（すべてのコンポーネントを順に受け取るコンストラクター）を呼び出す必要があります。ほかのコンストラクターを呼び出すと `LQL-3078` が発生します。
 - 通常の DTO クラスや 1 つの値はここでは使えません。lambdaQL がカラム名を決められないからです。この場合、`TranslationException`（`LQL-3064`）が発生します。
 
 <!-- region: DerivedQueryTest.java#rules -->
@@ -854,7 +905,7 @@ MariaDB と Oracle は本物の `with` を実行します。カラムのリス�
 
 | # | ルール | 状態 |
 |---|---|---|
-| J1 | `select` のラムダ式は **1 つの値の式** か **1 つのコンストラクター呼び出し** を返します。コンストラクターの各引数は値の式です（[3. 条件（`where`）](03-where.md) のルール）。エンティティそのものも値になれます（[エンティティの選択](#select-entities)）。値を選ぶ三項演算子は `case when` になります（[3.11](03-where.md#311-values-chosen-by-a-condition)）。`select` だけで使った関連のパスは `left join` のエイリアスになるので、行を失いません。必須の関連（`optional = false`）は inner join です（A4）。同じパスを `where` で使うと、`select` は `where` の結合を使います（R24）。 | 実装済み |
+| J1 | `select` のラムダ式は **1 つの値の式** か **1 つのコンストラクター呼び出し** を返します。コンストラクターの各引数は値の式です（[3. 条件（`where`）](03-where.md) のルール）。エンティティそのものも値になれます（[エンティティの選択](#select-entities)）。値を選ぶ三項演算子は `case when` になります（[3.11](03-where.md#311-values-chosen-by-a-condition)）。`select` だけで使った関連のパスは `left join` のエイリアスになるので、行を失いません。必須の関連（`optional = false`）は inner join です（A4）。同じパスを `where` で使うと、`select` は `where` の結合を使います（R24）。関連エンティティを選ぶパス（`o.getCustomer()`）と、そのエンティティをキーにした `groupBy` の `select` も同じです（[関連のパスのエンティティ](#select-association)、D90）。 | 実装済み |
 | J2 | コンストラクターの場合、lambdaQL はカラムだけを選択し、コンストラクターは Java で呼び出します。`select new` は書きません。 | 実装済み |
 | J3 | 集約があれば、`select` と `having`（そして `insert ... select` の値）で集約でない値はすべて `groupBy` のキーでなければなりません。そうでなければ解析時にエラーが発生します。 | 実装済み。エラーは `TranslationException`（`LQL-3035`、[11](../11-errors-and-languages.md) を参照） |
 | J4 | `sum`/`avg`/`min`/`max` は、行がないかすべての値が NULL なら NULL を返します。`count` は 0 を返します。NULL になりうる値にはボクシング型を使ってください。プリミティブのコンストラクター引数に NULL が来ると、該当する引数を示す `IllegalStateException` が発生します。 | 実装済み |

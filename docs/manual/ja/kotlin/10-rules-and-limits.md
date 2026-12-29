@@ -1,9 +1,6 @@
 <a id="10-rules-and-limits-kotlin"></a>
 # 10. ルールと制限（Kotlin）
 
-> [!IMPORTANT]
-> このページは韓国語版のマニュアルより古い内容です。最新のルールは[韓国語のページ](../../ko/kotlin/10-rules-and-limits.md)を参照してください。
-
 [Kotlin トラック](README.md) | [マニュアルのホーム](../README.md) | 前: [9. Kotlin の注意点](09-kotlin-notes.md) | 次: [11. エラーと言語](../11-errors-and-languages.md) | [このページの Java 版](../java/10-rules-and-limits.md)
 
 共通ページ: [1. 概要](../01-overview.md) · [11. エラーと言語](../11-errors-and-languages.md)
@@ -172,6 +169,8 @@ MariaDB では、`NOT DETERMINISTIC`（デフォルト）の関数は引数が�
 | `it.customer == null \|\| it.customer?.name == p` | `e0.customer is null or j1.name = :p1` + `left join e0.customer j1` | 顧客なし: 返される。`!!` で書いても同じ |
 | `?.` と `!!` を混ぜる: `it.customer?.name == null \|\| it.customer!!.grade == null` | `j1.name is null or (e0.customer is not null and j1.grade is null)` + `left join e0.customer j1` | 顧客なし: `?.` の側の比較で返される。警告なし |
 | 同じパスを `orderBy` や `select` にだけ使う | `j1.name` + `left join e0.customer j1`。必須の関連（`optional = false`）は `join` | 顧客なし: カラムが NULL |
+| `it.price.toInt()`（小数を整数にする変換） | エラー（`LQL-3077`）。整数どうしの変換と拡大変換は HQL に書かない | Kotlin は小数部を切り捨て、丸め方は DB ごとに異なる。範囲の条件か `@SqlFunction` を使う |
+| `it.cnt.toDouble() / it.status` | `(cast(e0.cnt as Double) / e0.status)` | Kotlin と同じく小数で割る |
 | `it.customer == null`、`it.customer != null` | `e0.customer is null`、`e0.customer is not null`（外部キーのカラム、結合なし） | 顧客のない注文 / 顧客のある注文 |
 | `it.customer?.id` | `e0.customer.id`（外部キーのカラム、結合なし） | 顧客なし: NULL |
 | `a ?: b` | select の値、条件、`set` の値で `coalesce(a, b)`。Boolean の条件の `?: false` は null チェックとして読む | [9.5](09-kotlin-notes.md#95-null-operators---and-) を参照 |
@@ -205,7 +204,7 @@ MariaDB では、`NOT DETERMINISTIC`（デフォルト）の関数は引数が�
 | R3 | `x == null`、`x != null` | `IS NULL`、`IS NOT NULL` |
 | R6 | `!`、`&&`、`\|\|` | `NOT`、`AND`、`OR`。SQL の 3 値論理 |
 | R7 | 文字列の値の比較 | **DB の照合順序** に従う（大文字と小文字、末尾の空白）。Oracle は `''` を NULL として扱う |
-| R8 | エンティティ `==` エンティティ | サポートしない（KC13、`LQL-3011`） |
+| R8 | エンティティ `==` エンティティ | id の比較（`it.customer == c` -> `e0.customer = :p1`）、結合なし。SQL の意味 |
 | R9 | キャプチャした値 | 実行時の値を持つバインドパラメーター |
 | R10 | プロパティへのアクセス（`it.price`） | getter の呼び出し。JPA の属性にマッピングされる |
 | R11 | `Intrinsics.areEqual` にコンパイルされる Kotlin の `==`、`!=`（参照型、または両側とも nullable） | 値の等価性: SQL の意味の `=` / `<>`。キャプチャした `null` はどの行にも一致しない |
@@ -265,6 +264,7 @@ Java 専用のルール R4（エンティティの値に対する `equals`）と
 | `BigDecimal` の割り算と関数の結果 | Kotlin のスケールのルール（`HALF_EVEN`） | スケールは DB が決める（例: 関数の結果に対して H2 は 1、MariaDB と Oracle は 0） | 文書化 |
 | Unicode の大文字と小文字の無視（`ſ`、`İ`） | Kotlin のルール | DB の照合順序 | DB に従う |
 | 文字列の長さ | UTF-16 の単位 | H2 は UTF-16 の単位、MariaDB はコードポイント | 文書化 |
+| 文字列と数値をつないだ値の比較（`"${it.description}-${it.cnt}" == "a-5"`） | そのまま比較 | MariaDB は、カラムと接続の照合順序が違うと `Illegal mix of collations` エラー | JDBC URL の `connectionCollation` をカラムの照合順序に合わせてください（例: `connectionCollation=utf8mb4_unicode_ci`） |
 | NULL を含む文字列テンプレート | `"null"` というテキスト | NULL（Oracle: `NULL \|\| 'x'` は `'x'`） | DB に従う。キャプチャした値だけを使うテンプレートは Kotlin で計算 |
 | 文字列の位置 | 0 から数える。`indexOf` は見つからないと -1 | 1 から数える。`locate` は見つからないと 0 | 位置を 1 ずつずらす（`substring(x, a + 1)`、`locate(s, x) - 1`） |
 | nullable な範囲の対象 | false。`!in` は true | 返されない。`!in` でも同じ | SQL の意味 |
@@ -372,7 +372,6 @@ lambdaQL は、このリストのすべての形について明確なエラー�
 | boolean の `if (c) x else y`、`takeIf`（`LQL-2021`）、対象のある `when (subject)`（`LQL-2010`） | `&&` / `\|\|`。値を選ぶ `if`/`when` はサポート: キャプチャした値と定数だけならバインドパラメーター、エンティティの値なら `case when`（[3.11](03-where.md#311-values-chosen-by-a-condition)） |
 | （サポート: `if (c) x else false`、`if (c) true else x`、`when { a -> true; ...; else -> false }`） | それぞれ `AND`、`OR` を意味する |
 | boolean の中置関数 `and`、`or`、`xor` | `&&`、`\|\|` |
-| エンティティ `==` エンティティ（`it.customer == c`）（`LQL-3011`） | `it.customer?.id == c.id` |
 | 値オブジェクト（`@Embedded`）の大小の比較、別の型との比較（`LQL-3012`） | フィールドを比較する。同じ型との `==`、`!=`、`null` との比較はサポート |
 | コレクションのパス（`it.items...`、`@OneToMany`、`@ManyToMany`） | `exists()` サブクエリか結合 |
 | `item in it.items` | `exists()` サブクエリ |
@@ -408,7 +407,7 @@ lambdaQL は、このリストのすべての形について明確なエラー�
 | `orderBy` のプロパティ参照（`orderBy(Order::price)`） | ラムダ式: `orderBy { it.price }` |
 | ソートの名前と方向を一緒に持つ 1 つの文字列（`"price,desc_nulls_last"`） | 方向は `Direction.parse(text)`、名前は `SortSpec.ofPath`。名前はソートポリシーがチェック（[4.10](04-order-paging.md#sort-policy)） |
 | 結合結果の `distinct()` で、結合したエンティティのカラムや関連のパスでソート（`LQL-3046`） | 主エンティティ自身のカラムでソートするか、`exists` サブクエリを使う |
-| `limit` / `offset` と一緒に使うコレクションの fetch join | 先にページングし、それからコレクションを読み込む |
+| コレクションを本クエリの 1 つの `join fetch` で読む（コレクションとページを 1 つの SQL で） | `fetch { it.orders }`。コレクションは所有者を基準にした別のクエリで読むので、`limit` / `offset` と一緒に動きます（[4.13](04-order-paging.md#413-fetching-associations)） |
 | Spring の `Sort` の `ignoreCase()`（[12.5](12-spring-data-jpa.md#125-spring-sort-and-pageable)） | `ignoreCase()` のないソート |
 | 関数のキー（`lower(name)`） | – |
 | 集約の別名でのソート（`desc(s.total)`） | – |

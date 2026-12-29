@@ -58,6 +58,7 @@ List<Order> orders = query.toList();
 | 11 | [エラーと言語](../11-errors-and-languages.md)（共通） | エラーコード、例外、メッセージの言語、ログ |
 | 12 | [Spring Data JPA](12-spring-data-jpa.md) | `LambdaQlExecutor<T>`、リポジトリの default メソッド、DML の短縮メソッド（`deleteAll`、`updateOne` など）、Spring の `Sort` と `Pageable`、モジュール、トランザクション、`QueryBuilder` の Bean |
 | 13 | [Spring Boot 3 と 4](../13-spring-boot-versions.md)（共通） | バージョン表、アーティファクト（共通の jar と `-boot3`・`-boot4` のスターター）、Hibernate 6.6 と 7.4 の SQL の違い、検証の範囲 |
+| 14 | [トランザクションハンドル](14-transactions.md) | `begin`、`transaction`、`runTransaction`、`TxOptions`、ローカルモードと Spring モード、独立したトランザクションの注意点、JTA、仮想スレッド、WebFlux |
 
 <a id="example-entities"></a>
 ## 例で使うエンティティ

@@ -1,9 +1,6 @@
 <a id="3-conditions-where-kotlin"></a>
 # 3. 条件（`where`）（Kotlin）
 
-> [!IMPORTANT]
-> このページは韓国語版のマニュアルより古い内容です。最新のルールは[韓国語のページ](../../ko/kotlin/03-where.md)を参照してください。
-
 [Kotlin トラック](README.md) | [マニュアルのホーム](../README.md) | 前: [2. はじめよう](02-getting-started.md) | 次: [4. ソートとページング](04-order-paging.md) | [このページの Java 版](../java/03-where.md)
 
 共通ページ: [1. 概要](../01-overview.md) · [11. エラーと言語](../11-errors-and-languages.md)
@@ -559,7 +556,7 @@ assertEquals("select e0 from Order e0 where e0.status in (:p1)", q.toHql().hql()
 | コレクションがキャプチャした `List`、`Set`、または他の `Collection` | サポート |
 | キャプチャした配列（`Array<Short>`、`IntArray` など） | サポート |
 | コレクションに `null` の要素がある | クエリの実行時に例外 |
-| 空のコレクション | `in` は FALSE、`!in` は TRUE（Hibernate は `1=0` / `1=1` を書く） |
+| 空のコレクション | `in` は FALSE、`!in` は TRUE（Hibernate は `1=0` / `1=1` を書く）。`!!` または印なしで関連をたどるパスの `!in` は、関連のある行だけを残す（`e0.customer is not null`） |
 | 要素 1,500 個 | H2、MariaDB、Oracle 23ai で 1 つの文として動く（以前の Oracle のバージョンには 1,000 個の制限がある。未検証） |
 | コレクションがエンティティのコレクション: `item in it.items` | **拒否される**。`exists()` サブクエリを使う（[5. サブクエリ](05-subquery.md)） |
 | ラムダ式の中で作ったコレクションと配列: `it.cnt in listOf(1, 2)`、`setOf(...)`、`arrayOf(...)`、`intArrayOf(...)` | サポート。キャプチャしたコレクションと同じように、クエリの実行時に Kotlin で作ってバインド |
@@ -1029,7 +1026,69 @@ lambdaQL は JPA Metamodel で各段階を確認します。
 | 埋め込み（`@Embedded`） | 同じテーブル、結合なし。値オブジェクト全体の等値比較はカラムごとに展開（下を参照） | `Order` に埋め込みの `address` がある場合: `it.address.city` -> `e0.address.city` |
 | 対象の `@Id` で終わるパス | 外部キーのカラム、結合なし | `it.customer?.id` -> `e0.customer.id` |
 | 関連そのものを `null` と比較 | 外部キーのカラム、結合なし | `it.customer == null` -> `e0.customer is null` |
+| 関連をエンティティと比較 | 外部キーと id の比較、結合なし（下を参照） | `it.customer == c` -> `e0.customer = :p1` |
 | コレクション（`@OneToMany`、`@ManyToMany`） | **拒否される** | `it.items...` -> `exists()` サブクエリを使う |
+
+**エンティティの比較。** エンティティどうしの `==` は id の比較です。エンティティクラスが `equals` をオーバーライドしていても、SQL では id を比較します。
+`!=` は SQL の意味に従います。
+
+<!-- region: KotlinEntityCompareTest.kt#entity-captured -->
+```kotlin
+// an entity compared with a captured entity: compared by the id, with no join
+val q = qb.from(Order::class.java).where { it.customer == c }
+assertEquals("select e0 from Order e0 where e0.customer = :p1", q.toHql().hql())
+// != follows the SQL meaning: an order without a customer is not returned
+val other = qb.from(Order::class.java).where { it.customer != c }
+assertEquals("select e0 from Order e0 where e0.customer <> :p1", other.toHql().hql())
+```
+
+**データベースごとの SQL**
+
+<!-- sql: entity-captured -->
+```sql
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
+select …
+from orders o1_0
+where o1_0.customer_id=?
+```
+
+<!-- sql: entity-not-equal -->
+```sql
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
+select …
+from orders o1_0
+where o1_0.customer_id<>?
+```
+
+参考: 例で `customer` カラムの値が NULL の行は、`!=` では返されません。
+
+結合したエンティティも同じ方法で比較します。
+
+<!-- region: KotlinEntityCompareTest.kt#entity-join -->
+```kotlin
+// the entity of a join compared with an association
+val q = qb.from(Order::class.java)
+    .join(Customer::class.java) { o, c -> o.customer == c }
+    .where { _, c -> c.name == "Kim" }
+assertEquals("select e0 from Order e0 join Customer e1 on e0.customer = e1 where e1.name = 'Kim'",
+    q.toHql().hql())
+```
+
+**データベースごとの SQL**
+
+<!-- sql: entity-join -->
+```sql
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
+select …
+from orders o1_0
+join customers c1_0 on o1_0.customer_id=c1_0.id
+where c1_0.name='Kim'
+```
+
+- キャプチャしたエンティティが `null` なら NULL をバインドするので、一致する行はありません（[3.12.4](#3124-captured-null-values)）。顧客のない注文は `it.customer == null` で探します。
+- 保存しておらず id がないエンティティと比較すると、クエリの実行時にエラーになります（`LQL-4048`）。
+
+コード例: [`KotlinEntityCompareTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinEntityCompareTest.kt)（`entity-captured`、`entity-join`）。
 
 **値オブジェクト全体の比較。** 埋め込みの値オブジェクト（`@Embedded`）全体を等値で比較すると、lambdaQL はカラムごとの比較 1 つずつに展開します。
 `it.address == addr` は `e0.address.city = :p1 and e0.address.zip = :p2` になります。
@@ -1232,8 +1291,7 @@ where o1_0.customer_id is null
 - 同じパスは 1 つの別名を受け取ります。この別名は `where`、`orderBy`、`select` が共有します。
 - `it.customer?.id == 5L` は外部キーのカラム `e0.customer.id` を使います。結合は要りません。
 - `orderBy` や `select` に **だけ** 使ったパスは `left join` なので、そこでは行を失いません。`!!` があっても同じです。同じパスを `where` でも使うと、`orderBy` と `select` は `where` の結合を使います。
-- この結合のルールは、選択、`count`、サブクエリ、結合クエリの `where` に適用します。明示的な結合の `on` の中のパスは、これまでどおり `left join` です。必須の関連（`optional = false`）は常に inner join です。
-- 関連をエンティティのオブジェクトと比較せず（`it.customer == c`）、id を比較してください: `it.customer?.id == c.id`（ここで `c` はキャプチャしたオブジェクト）。
+- この結合のルールは、選択、`count`、サブクエリ、結合クエリの `where` に適用します。明示的な結合の `on` の中のパスは、これまでどおり `left join` です。必須の関連（`optional = false`）は inner join です。前の段階が `left join` なら、必須の関連も `left join` です。
 
 コード例: [`KotlinQueryTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinQueryTest.kt)（`embedded-compare`、`safe-call-and`、`safe-call-or`、`safe-call-null`、`not-null-assert`、`safe-and-assert`）、[`ManualKotlinStartTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinStartTest.kt)（`join-path`）、[`ManualKotlinWhereTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinWhereTest.kt)（`null-guard`、`no-customer`）。
 
@@ -1276,7 +1334,6 @@ lambdaQL は解析に失敗すると、コード `[LQL-xxxx]` とソースの行
 | 自分で作った inline でない拡張関数 | `it.isOpen()` | `inline fun` にするか、条件を直接書く |
 | エンティティの他のメソッド | `it.calcSomething()` | プロパティだけを使う |
 | エンティティのコレクションのパス | `it.items.size > 0` | `exists()` サブクエリ |
-| エンティティとエンティティの比較 | `it.customer == c` | id を比較する |
 | 値オブジェクトの大小の比較、別の型との比較（`LQL-3012`） | `it.address > a`（`Address` が `Comparable` のとき） | フィールドを比較する。`==`、`!=` はサポート |
 | `NaN` / `Infinity` のキャプチャした値 | `it.price!! > Double.NaN` | NaN を送らない |
 | `isNaN()` | `it.price!!.isNaN()` | – |

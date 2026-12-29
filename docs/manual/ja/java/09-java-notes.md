@@ -63,6 +63,7 @@ assertEquals("select e0 from Order e0 where e0.cnt = 1", q.toHql().hql());
 ```
 
 lambdaQL はボクシングとアンボクシングの呼び出し（`valueOf`、`intValue`、`doubleValue`、...）を **無視します**。意味だけを保ちます。
+小数を整数に変えるエンティティ値の呼び出しとキャスト（`o.getTotal().intValue()`、`(int) o.getPrice()`）は、値が変わるので拒否します（`LQL-3077`）。
 
 NULL に関してこれが意味すること:
 
@@ -115,7 +116,7 @@ javac が作る比較は、両辺の **Java の型** によって変わります
 | `Boolean` のカラム | `true` | アンボクシング | `e0.active = true` |
 | 値オブジェクト（`@Embedded`） | 同じ型のキャプチャした値オブジェクト | `equals` / オブジェクトの比較 | `e0.address.city = :p1 and e0.address.zip = :p2`（[3.13](03-where.md#313-association-paths) を参照） |
 | 何でも | `null` | null チェック | `x is null` |
-| エンティティ | エンティティ（`o.getCustomer() == c`） | オブジェクトの比較 | –（代わりに id を比較） |
+| エンティティ | エンティティ（`o.getCustomer() == c`） | オブジェクトの比較 | `e0.customer = :p1`（id の比較、[3.13](03-where.md#313-association-paths) を参照） |
 
 キャプチャ値と比較するとき:
 

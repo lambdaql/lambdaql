@@ -1,9 +1,6 @@
 <a id="11-errors-and-languages"></a>
 # 11. エラーと言語
 
-> [!IMPORTANT]
-> このページは韓国語版のマニュアルより古い内容です。最新のルールは[韓国語のページ](../ko/11-errors-and-languages.md)を参照してください。
-
 [マニュアルのホーム](README.md) | トラック: [Java](java/README.md) | [Kotlin](kotlin/README.md) | 前: 10. ルールと制限（[Java](java/10-rules-and-limits.md) | [Kotlin](kotlin/10-rules-and-limits.md)） | 次: 12. Spring Data JPA（[Java](java/12-spring-data-jpa.md) | [Kotlin](kotlin/12-spring-data-jpa.md)）
 
 このページは両方の言語向けです。コードは **Java** と **Kotlin** のセクションに分けて載せています。
@@ -28,8 +25,8 @@ assertEquals("[LQL-4014] limit은 0 이상이어야 합니다: -1", LqlMessage.L
 |---|---|---|---|
 | `LQL-1xxx` | 入力とラムダ式の読み込み | `LQL-1001`〜`LQL-1013` | `LambdaAnalysisException` |
 | `LQL-2xxx` | バイトコードのデコード | `LQL-2001`〜`LQL-2025` | `UnsupportedLambdaShapeException` |
-| `LQL-3xxx` | 意味の解釈と Java で計算する値 | `LQL-3001`〜`LQL-3069` | `TranslationException`（`LQL-3066` はサブクラスの `NonSargableException`） |
-| `LQL-4xxx` | レンダリング、バインド、実行 | `LQL-4001`〜`LQL-4047`、`LQL-4999`（内部エラー） | `LambdaQLException` そのもの、または JDK/JPA の標準例外（[例外](#exceptions) を参照）。`LQL-4045` は `WARN` ログ（同じ基本型へのアンボクシングだけがある比較は `DEBUG`） |
+| `LQL-3xxx` | 意味の解釈と Java で計算する値 | `LQL-3001`〜`LQL-3078` | `TranslationException`（`LQL-3066` はサブクラスの `NonSargableException`） |
+| `LQL-4xxx` | レンダリング、バインド、実行 | `LQL-4001`〜`LQL-4066`、`LQL-4999`（内部エラー） | `LambdaQLException` そのもの、または JDK/JPA の標準例外（[例外](#exceptions) を参照）。`LQL-4045` は `WARN` ログ（同じ基本型へのアンボクシングだけがある比較は `DEBUG`） |
 | `LQL-5xxx` | 警告（ログに出力） | `LQL-5001`〜`LQL-5013` | –（ログ 1 行。レベルは `WARN`。`LQL-5004`〜`LQL-5006`、`LQL-5008` と、デフォルトのソートモードの `LQL-5003` は `INFO`、`LQL-5009`〜`LQL-5011`、`LQL-5013` は `DEBUG`） |
 
 実際のコードの例:
@@ -47,6 +44,13 @@ assertEquals("[LQL-4014] limit은 0 이상이어야 합니다: -1", LqlMessage.L
 | `LQL-3067` | `TranslationException` | 派生テーブル・CTE の行には id がないため null と比較できません。列を比較してください（例: x.customerId() == null）: {0} |
 | `LQL-3068` | `TranslationException` | @Version のカラムには代入できません。Hibernate が update ごとに 1 ずつ増やします（U15）: {0} |
 | `LQL-3069` | `TranslationException` | Direction の引数と一緒に使う場合、ソートのラムダはキー 1 つでなければなりません。By の関数を使うなら orderBy(o -> sort(o.getPrice(), direction)) のように書いてください。 |
+| `LQL-3072` | `TranslationException` | fetch のパスは o -> o.getCustomer() や o -> o.getCustomer().getOrders() のように to-one 関連をたどり、関連かコレクションで終わる必要があります。列と組み込み値は fetch できません: {0} |
+| `LQL-3073` | `TranslationException` | fetch のラムダは o -> o.getCustomer() のようにエンティティから始まる getter の連鎖でなければなりません。エンティティ自体、計算、条件は使えません: {0} |
+| `LQL-3074` | `TranslationException` | fetch のパスはコレクションの先へ進めません。c -> c.getOrders() のようにコレクションで終えてください: {0} |
+| `LQL-3075` | `TranslationException` | 結果に fetch のパスが通るエンティティがないため、fetch は効果がありません。パスが通るエンティティを結果に含めるか、fetch を削除してください。パス: {0}（fetch ラムダの {1} 番目のエンティティ引数から開始） |
+| `LQL-3076` | `TranslationException` | グループの結果にはエンティティがないため、fetch は効果がありません。このクエリから fetch を削除してください: {0} |
+| `LQL-3077` | `TranslationException` | Java では {1} へのキャストは小数部を切り捨てますが、丸め方はデータベースごとに異なります: {0}。範囲で比較する（o.getPrice() >= 5 && o.getPrice() < 6）、データベース関数を宣言する（@SqlFunction）、または値を読み込んだ後に Java で変換してください。 |
+| `LQL-3078` | `TranslationException` | 派生テーブルや CTE の select は {0} の標準コンストラクター（すべてのレコードコンポーネントを順番に受け取るもの）を呼び出す必要があります。別のコンストラクターでは値が別の列に入ることがあります。 |
 | `LQL-4009` | `LambdaQLException` | null の値は <、<=、>、>= で比較できません（Java では NullPointerException）: {0} |
 | `LQL-4014` | `IllegalArgumentException` | limit は 0 以上でなければなりません: {0} |
 | `LQL-4025` | `NonUniqueResultException` | one() の条件に合う行が 2 行以上あります。条件を絞るか first() を使ってください: {0} |
@@ -58,6 +62,25 @@ assertEquals("[LQL-4014] limit은 0 이상이어야 합니다: -1", LqlMessage.L
 | `LQL-4045` | –（実行時の `WARN` ログ。同じ基本型へのアンボクシングを経た比較は `DEBUG`） | {0} でキャプチャした値が null です。SQL では = NULL と <> NULL はどの行にも合いません。ラムダで x == null を使うか、クエリの前に値を確認してください。 |
 | `LQL-4046` | `IllegalStateException` | By のソート関数 {0} はソートのラムダの中だけで使います。lambdaQL はこの関数を読むだけで実行しません。 |
 | `LQL-4047` | `LambdaQLException` | startsWith、endsWith、contains に使う文字列が null です（Java では NullPointerException）: {0} |
+| `LQL-4048` | `LambdaQLException` | id がまだない（保存されていない）エンティティは比較できません: {0} |
+| `LQL-4049` | `IllegalStateException` | keyset ページング（after、before）には orderBy が必要です。順序がないと次の行を決められません。 |
+| `LQL-4050` | `IllegalArgumentException` | keyset の値はソートキーごとに 1 つ必要です。ソートキー: {0} 個（{1}）、値: {2} 個 |
+| `LQL-4051` | `IllegalArgumentException` | ソートキー {0} の値は行から読めません。afterKeys か beforeKeys で値を渡してください。 |
+| `LQL-4052` | `IllegalStateException` | before は派生テーブルや CTE のクエリには使えません。行を逆順に読む必要があるためです。after を使ってください。 |
+| `LQL-4053` | `IllegalArgumentException` | スクロール位置にソートプロパティ {0} の値がありません。位置のキー: {1} |
+| `LQL-4054` | `UnsupportedOperationException` | findBy の {0} はサポートしていません。値の選択には query().where(...).select(...) を使ってください。 |
+| `LQL-4055` | `IllegalArgumentException` | fetchSize は 1 以上でなければなりません: {0} |
+| `LQL-4056` | `jakarta.persistence.TransactionRequiredException` | toStream() はトランザクションが必要な DB カーソルを開きます。@Transactional の中で実行するか、QueryBuilder.begin() でトランザクションを開いてください。 |
+| `LQL-4057` | `IllegalStateException` | このトランザクションハンドルはすでにコミット、ロールバック、またはクローズされています。QueryBuilder.begin() で新しいハンドルを開いてください。 |
+| `LQL-4058` | `IllegalStateException` | 読み取り専用トランザクションでは UPDATE・INSERT・DELETE を実行できません。readOnly() なしでトランザクションを開いてください。 |
+| `LQL-4059` | `IllegalStateException` | JTA 永続性ユニットでは QueryBuilder.begin() でローカルトランザクションを開始できません。lambdaQL の Spring Boot 自動設定の QueryBuilder Bean か @Transactional を使ってください（自分で定義した QueryBuilder Bean はローカルモードです）。 |
+| `LQL-4060` | `IllegalStateException` | このトランザクションハンドルは別のスレッドで開かれ、その Spring トランザクションは開いたスレッドに結び付いています。ハンドルは開いたスレッドでのみ使ってください。 |
+| `LQL-4061` | `IllegalStateException` | 後に開いたトランザクションハンドルが開いたままこのハンドルを閉じたため、後に開いたハンドルとこのハンドルをすべてロールバックしました。最後に開いたハンドルから閉じてください（try-with-resources を使用）。 |
+| `LQL-4062` | `IllegalStateException` | Spring トランザクションマネージャーを 1 つに決められないため、begin() でトランザクションを開始できません。PlatformTransactionManager の Bean を 1 つだけ登録するか、1 つに @Primary を付けてください。 |
+| `LQL-4063` | `IllegalStateException` | このトランザクションハンドルはこのスレッドの現在のトランザクションではありません（ハンドルの中で別のトランザクションが開始されました）。内側のトランザクションを先に終えてください。 |
+| `LQL-4064` | `IllegalStateException` | このビルダーが使うトランザクションマネージャーは、ビルダーの永続性ユニットを管理していません。その永続性ユニットのトランザクションマネージャーをビルダーに渡してください。 |
+| `LQL-4065` | `IllegalStateException` | lazyOthers() はエンティティグラフのヒント {0} と一緒には使えません。lazyOthers() と fetch(...) を使うか、lazyOthers() なしでグラフのヒントを渡してください。 |
+| `LQL-4066` | `LambdaQLException` | 結合条件が、結合中のエンティティの関連を通して {0} を読み取っています。その関連を別のエンティティとして先に結合するか、id で比較してください。 |
 | `LQL-5001` | –（`WARN` ログ） | 関数 {0} が列 {1} に適用されているため、列の通常のインデックスを使えず、全件スキャンになることがあります。列を値と比較する形に変えるか、（Oracle、PostgreSQL）同じ式の関数ベースのインデックスを作ってください: {2} |
 | `LQL-5002` | –（`WARN` ログ） | limit のないサブクエリのソートは結果に影響しないため削除しました（Q4）: {0} |
 | `LQL-5003` | –（`INFO` または `WARN` ログ） | 外部からのソートが {0} のソート規則にありません: {1}。今は実行しますが、SortMode.STRICT では拒否されます。 |
@@ -93,7 +116,7 @@ lambdaQL の例外はすべて `org.lambdaql.exception.LambdaQLException` を継
 | `LambdaQLException` | `LQL-4xxx` | lambdaQL のすべての例外の基底クラス。レンダリング、バインド、実行の問題では、このクラスそのものを投げます | データベースと一致しないプロシージャのスタブ（`LQL-4036`）。データベースの引数名と順序が違うスタブ引数（`LQL-4043`。[8.4](java/08-procedures-functions.md#84-warning-argument-order) の `@DbParam` を参照）。 |
 | `LambdaAnalysisException` | `LQL-1xxx` | lambdaQL がラムダ式を読み込めないとき | ラムダ式ではなく匿名クラス（Kotlin の `object : ...`）。シリアライズできないラムダ式（`LQL-1002`）。 |
 | `UnsupportedLambdaShapeException` | `LQL-2xxx` | lambdaQL がサポートしていない形のバイトコードのとき | ループ（`LQL-2004`）。`switch` と Kotlin の対象付き `when (x)`（`LQL-2010`）。一般的な boolean の三項演算子 `c ? x : y`。 |
-| `TranslationException` | `LQL-3xxx` | ラムダ式に HQL での意味が定義されていないとき | getter ではないエンティティのメソッド。2 つのエンティティを `==` で比較する（まだサポートしていない）。値オブジェクトの大小比較（`LQL-3012`）。`groupBy` のキーではない、集計されていない値（`LQL-3035`）。 |
+| `TranslationException` | `LQL-3xxx` | ラムダ式に HQL での意味が定義されていないとき | getter ではないエンティティのメソッド。値オブジェクトの大小比較（`LQL-3012`）。`groupBy` のキーではない、集計されていない値（`LQL-3035`）。 |
 | `DbOnlyException` | `LQL-4034` | 自分で作った `@SqlFunction` メソッドを、lambdaQL のラムダ式の外で Java から呼んだとき | `OrderFns.discount(1.0)`（[ラムダ式の外で呼んだプレースホルダー](#placeholders-called-outside-a-lambda) を参照） |
 | `NonSargableException` | `LQL-3066` | `SargableMode.STRICT` で、インデックスを使えない条件（`LQL-5001`、`LQL-5007`、`LQL-5012` に当たる場合）を解析したとき。`TranslationException` のサブクラス | `OrderFns.discount(o.getTotal()) > 100`、`o.getCnt() * 2 > n` |
 | `SortNotAllowedException` | `LQL-4040` | `SortMode.STRICT` で、外部のソート（Spring の `Sort`、`SortSpec.ofPath`）がソートのルールにない名前を使ったとき | `name` だけを許可しているときの `Sort.by("grade")`（[4.10 ソートポリシー](java/04-order-paging.md#sort-policy) を参照）。Web アプリケーションは通常 HTTP 400 で応答します（[12.5](java/12-spring-data-jpa.md#sort-policy-with-spring)） |
@@ -104,10 +127,11 @@ lambdaQL の例外はすべて `org.lambdaql.exception.LambdaQLException` を継
 
 | 例外 | 例 | コード |
 |---|---|---|
-| `IllegalArgumentException` | `limit(-1)` | `LQL-4014` |
-| `IllegalStateException` | プリミティブのコンストラクター引数に入る NULL。ラムダ式の外で呼んだ `Agg.sum(...)`。ソートのラムダ式の外で呼んだ `By` のソート関数（`desc(...)` など）。行数より要素が少ない `toSet()` | `LQL-4021`、`LQL-4032`、`LQL-4046`、`LQL-4019` |
+| `IllegalArgumentException` | `limit(-1)`。keyset の値の個数がソートキーと違う。行から読めないソートキー。ソートプロパティの値がないスクロール位置。`fetchSize(0)` | `LQL-4014`、`LQL-4050`、`LQL-4051`、`LQL-4053`、`LQL-4055` |
+| `IllegalStateException` | プリミティブのコンストラクター引数に入る NULL。ラムダ式の外で呼んだ `Agg.sum(...)`。ソートのラムダ式の外で呼んだ `By` のソート関数（`desc(...)` など）。行数より要素が少ない `toSet()`。`orderBy` のない keyset ページング。派生テーブルと CTE のクエリの `before`。終了した、または閉じたトランザクションハンドルの使用。読み取り専用トランザクションの update、insert、delete。トランザクションハンドルを開けない構成（JTA の永続化ユニットのローカルモード、1 つに決められない Spring のトランザクションマネージャー、ビルダーの永続化ユニットを管理しないトランザクションマネージャー）。Spring モードのハンドルの別スレッドでの使用、現在のトランザクションではないハンドルの使用、逆順ではないクローズ。entity graph のヒントと一緒に使った `lazyOthers()` | `LQL-4021`、`LQL-4032`、`LQL-4046`、`LQL-4019`、`LQL-4049`、`LQL-4052`、`LQL-4057`〜`LQL-4065` |
+| `UnsupportedOperationException` | Spring の `Sort` の `ignoreCase()`。`findBy` の `as`、`project` | `LQL-4033`、`LQL-4054` |
 | `jakarta.persistence.NonUniqueResultException` | `one()` の結果が 2 行以上。`executeOne()` の条件に合う行が 2 行以上 | `LQL-4025`、`LQL-4023` |
-| `jakarta.persistence.TransactionRequiredException` | トランザクションなしの update、insert、delete | `LQL-4024` |
+| `jakarta.persistence.TransactionRequiredException` | トランザクションなしの update、insert、delete。Spring の共有 `EntityManager` を使い、トランザクションの外で呼んだ `toStream()` | `LQL-4024`、`LQL-4056` |
 
 `LambdaQLException` のメソッド:
 
@@ -411,7 +435,7 @@ lambdaQL は **SLF4J API** でログを出します。
 
 | コード | 発生する条件 |
 |---|---|
-| `LQL-4045` | `=`・`<>`（`==`、`!=`、`equals`、`Objects.equals`）でキャプチャした値が `null` のため、合う行がないとき（SQL の意味）。実行するときにだけ分かる。`WARN` レベルで出る。大小比較のように同じ基本型へのアンボクシング（`min.doubleValue()`）を経た場合は `DEBUG` レベル。NULL を探すには `x == null`（3.6 を参照: [Java](java/03-where.md#312-null-rules) \| [Kotlin](kotlin/03-where.md#312-null-rules)） |
+| `LQL-4045` | `=`・`<>`（`==`、`!=`、`equals`、`Objects.equals`）でキャプチャした値が `null` のため、合う行がないとき（SQL の意味）。実行するときにだけ分かる。`WARN` レベルで出る。大小比較のように同じ基本型へのアンボクシング（`min.doubleValue()`）を経た場合は `DEBUG` レベル。NULL を探すには `x == null`（3.12 を参照: [Java](java/03-where.md#312-null-rules) \| [Kotlin](kotlin/03-where.md#312-null-rules)） |
 | `LQL-5001` | 条件で DB 関数がカラムを包んでいるとき（`OrderFns.discount(o.getPrice()) > 10`、カラムに適用した Boolean の関数、`IN` や `IS NULL` の中の関数、`String` のメソッドから来た `lower(e0.description)` のような標準関数）。通常のインデックスを使えない。`where` のラムダ式ごとに 1 回、`WARN` レベルで出る。Oracle や PostgreSQL で同じ式の関数ベース（式）インデックスがあれば出ない（[8.9](java/08-procedures-functions.md#89-warning-functions-on-columns-and-indexes-sargable) を参照） |
 | `LQL-5002` | サブクエリに `orderBy` があって `limit` がないため、lambdaQL がソートを取り除くとき（ソートは結果に影響しない） |
 | `LQL-5003` | 外部のソート（Spring の `Sort`、`SortSpec.ofPath`）がソートのルールにない名前を使い、モードが `SortMode.INFO`（デフォルト、`INFO` レベルで出る）か `SortMode.WARN`（`WARN` レベルで出る）のとき。ソートは実行される。エンティティと名前ごとに 1 回出る（[4.10 ソートポリシー](java/04-order-paging.md#sort-policy) を参照） |
@@ -420,7 +444,7 @@ lambdaQL は **SLF4J API** でログを出します。
 | `LQL-5006` | Oracle のオーバーロードの取得（`all_arguments`）だけが失敗したとき。オーバーロードの確認なしで呼び出す。`INFO` レベルで出る |
 | `LQL-5007` | 値の側の DB 関数が MariaDB・MySQL で `NOT DETERMINISTIC`、PostgreSQL で `VOLATILE` のとき、その値をカラムと比較すると（`o.getPrice() > OrderFns.nondet(base)`）。関数を行ごとに計算するため、比較するカラムのインデックスが使われない（3 つのデータベースの実行計画で確認）。`WARN` レベルで出る |
 | `LQL-5008` | SARGable の確認のためのインデックス・関数のメタデータを読めないとき（たとえば権限がない）。`INFO` レベルで出る。`LQL-5001` はそのまま出し、`LQL-5007` は確認しない |
-| `LQL-5009` | 条件がエンティティの値を SQL の意味で比較するため、Java・Kotlin なら合う NULL の行が外れることがあるとき: エンティティの値どうしの `==`/`equals`、値との `!=`、NULL になりうる `Boolean` の `!`、サブクエリの `NOT IN`。条件の文ごとに 1 回、`DEBUG` レベルで出る（3.6.3 を参照: [Java](java/03-where.md#3123-write-your-null-checks-yourself) \| [Kotlin](kotlin/03-where.md#3123-write-your-null-checks-yourself)） |
+| `LQL-5009` | 条件がエンティティの値を SQL の意味で比較するため、Java・Kotlin なら合う NULL の行が外れることがあるとき: エンティティの値どうしの `==`/`equals`、値との `!=`、NULL になりうる `Boolean` の `!`、サブクエリの `NOT IN`。条件の文ごとに 1 回、`DEBUG` レベルで出る（3.12.3 を参照: [Java](java/03-where.md#3123-write-your-null-checks-yourself) \| [Kotlin](kotlin/03-where.md#3123-write-your-null-checks-yourself)） |
 | `LQL-5010` | `@Lob` カラムを `order by`、`distinct`、`group by` に使うとき。H2 と MariaDB は実行するが、Oracle は拒否する（ORA-22848、ORA-22849）。`=` の比較は 3 つのデータベースすべてで動く。lambdaQL はクエリを変えない。カラムと使用箇所ごとに 1 回、`DEBUG` レベルで出る（[4.5](java/04-order-paging.md#45-what-a-sort-key-can-be) を参照） |
 | `LQL-5011` | `@Enumerated(EnumType.STRING)` の enum カラムでソートするとき。データベースは名前順、Java・Kotlin は宣言順でソートするので、順序が異なることがある。lambdaQL はクエリを変えない。カラムごとに 1 回、`DEBUG` レベルで出る。`ORDINAL` では出ない（[4.5](java/04-order-paging.md#45-what-a-sort-key-can-be) を参照） |
 | `LQL-5012` | カラム 1 つと値だけの演算（`+ - * /`）が条件のカラム側にあるとき（`o.getCnt() * 2 > n`）。値の側に移せる。`WARN` レベルで出る。`SargableMode.STRICT` ではエラー `LQL-3066`（[8.9](java/08-procedures-functions.md#89-warning-functions-on-columns-and-indexes-sargable) を参照） |

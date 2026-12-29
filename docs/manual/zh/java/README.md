@@ -58,6 +58,7 @@ List<Order> orders = query.toList();
 | 11 | [错误与语言](../11-errors-and-languages.md)（公共） | 错误码、异常、消息语言、日志 |
 | 12 | [Spring Data JPA](12-spring-data-jpa.md) | `LambdaQlExecutor<T>`、repository default 方法、DML 快捷方法（`deleteAll`、`updateOne` 等）、Spring `Sort` 和 `Pageable`、模块、事务、`QueryBuilder` bean |
 | 13 | [Spring Boot 3 与 4](../13-spring-boot-versions.md)（公共） | 版本表、构件（公共 jar 与 `-boot3`、`-boot4` starter）、Hibernate 6.6 与 7.4 的 SQL 差异、验证范围 |
+| 14 | [事务句柄](14-transactions.md) | `begin`、`transaction`、`runTransaction`、`TxOptions`、本地模式与 Spring 模式、独立事务的注意事项、JTA、虚拟线程、WebFlux |
 
 <a id="example-entities"></a>
 ## 示例实体

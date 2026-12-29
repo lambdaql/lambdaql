@@ -1,9 +1,6 @@
 <a id="3-conditions-where-kotlin"></a>
 # 3. 条件（`where`）（Kotlin）
 
-> [!IMPORTANT]
-> 本页比韩文手册旧。最新规则请参见[韩文页面](../../ko/kotlin/03-where.md)。
-
 [Kotlin 路线](README.md) | [手册首页](../README.md) | 上一章：[2. 入门](02-getting-started.md) | 下一章：[4. 排序与分页](04-order-paging.md) | [本页的 Java 版本](../java/03-where.md)
 
 公共页面：[1. 概述](../01-overview.md) · [11. 错误与语言](../11-errors-and-languages.md)
@@ -559,7 +556,7 @@ assertEquals("select e0 from Order e0 where e0.status in (:p1)", q.toHql().hql()
 | 集合是捕获的 `List`、`Set` 或其他 `Collection` | 支持 |
 | 捕获的数组（`Array<Short>`、`IntArray` 等） | 支持 |
 | 集合中有 `null` 元素 | 查询执行时抛出异常 |
-| 空集合 | `in` 为 FALSE，`!in` 为 TRUE（Hibernate 生成 `1=0` / `1=1`） |
+| 空集合 | `in` 为 FALSE，`!in` 为 TRUE（Hibernate 生成 `1=0` / `1=1`）。对于用 `!!` 或不加标记经过关联的路径，`!in` 只保留有关联的行（`e0.customer is not null`） |
 | 1,500 个元素 | 在 H2、MariaDB 和 Oracle 23ai 上用一条语句即可运行（较旧的 Oracle 版本有 1,000 个的限制；未验证） |
 | 集合是实体集合：`item in it.items` | **拒绝**。请使用 `exists()` 子查询（[5. 子查询](05-subquery.md)） |
 | 在 Lambda 表达式内部创建的集合和数组：`it.cnt in listOf(1, 2)`、`setOf(...)`、`arrayOf(...)`、`intArrayOf(...)` | 支持。与捕获的集合一样，在查询执行时于 Kotlin 中创建并绑定 |
@@ -1029,7 +1026,69 @@ lambdaQL 用 JPA Metamodel 检查每一步。
 | 嵌入（`@Embedded`） | 同一张表，不需要 join。值对象整体的相等比较按列展开（见下文） | 如果 `Order` 有嵌入的 `address`：`it.address.city` -> `e0.address.city` |
 | 以目标 `@Id` 结尾的路径 | 外键列，不需要 join | `it.customer?.id` -> `e0.customer.id` |
 | 关联本身与 `null` 比较 | 外键列，不需要 join | `it.customer == null` -> `e0.customer is null` |
+| 关联与实体比较 | 比较外键与 id，不需要 join（见下文） | `it.customer == c` -> `e0.customer = :p1` |
 | 集合（`@OneToMany`、`@ManyToMany`） | **拒绝** | `it.items...` -> 请使用 `exists()` 子查询 |
+
+**实体的比较。** 实体之间的 `==` 是 id 比较。即使实体类重写了 `equals`，SQL 中也比较 id。
+`!=` 遵循 SQL 语义。
+
+<!-- region: KotlinEntityCompareTest.kt#entity-captured -->
+```kotlin
+// an entity compared with a captured entity: compared by the id, with no join
+val q = qb.from(Order::class.java).where { it.customer == c }
+assertEquals("select e0 from Order e0 where e0.customer = :p1", q.toHql().hql())
+// != follows the SQL meaning: an order without a customer is not returned
+val other = qb.from(Order::class.java).where { it.customer != c }
+assertEquals("select e0 from Order e0 where e0.customer <> :p1", other.toHql().hql())
+```
+
+**各数据库的 SQL**
+
+<!-- sql: entity-captured -->
+```sql
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
+select …
+from orders o1_0
+where o1_0.customer_id=?
+```
+
+<!-- sql: entity-not-equal -->
+```sql
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
+select …
+from orders o1_0
+where o1_0.customer_id<>?
+```
+
+参考：示例中 `customer` 列的值为 NULL 的行，用 `!=` 时不会返回。
+
+被 join 的实体也以同样的方式比较。
+
+<!-- region: KotlinEntityCompareTest.kt#entity-join -->
+```kotlin
+// the entity of a join compared with an association
+val q = qb.from(Order::class.java)
+    .join(Customer::class.java) { o, c -> o.customer == c }
+    .where { _, c -> c.name == "Kim" }
+assertEquals("select e0 from Order e0 join Customer e1 on e0.customer = e1 where e1.name = 'Kim'",
+    q.toHql().hql())
+```
+
+**各数据库的 SQL**
+
+<!-- sql: entity-join -->
+```sql
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
+select …
+from orders o1_0
+join customers c1_0 on o1_0.customer_id=c1_0.id
+where c1_0.name='Kim'
+```
+
+- 捕获的实体为 `null` 时会绑定 NULL，因此没有匹配的行（[3.12.4](#3124-captured-null-values)）。没有客户的订单请用 `it.customer == null` 查找。
+- 与尚未保存、没有 id 的实体比较时，执行查询会报错（`LQL-4048`）。
+
+示例代码：[`KotlinEntityCompareTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinEntityCompareTest.kt)（`entity-captured`、`entity-join`）。
 
 **值对象整体的比较。** 对嵌入的值对象（`@Embedded`）整体做相等比较时，lambdaQL 把它展开为每列一个比较。
 `it.address == addr` 变为 `e0.address.city = :p1 and e0.address.zip = :p2`。
@@ -1232,8 +1291,7 @@ where o1_0.customer_id is null
 - 同一条路径只得到一个别名。`where`、`orderBy` 和 `select` 共用这个别名。
 - `it.customer?.id == 5L` 使用外键列 `e0.customer.id`。不需要 join。
 - **只**在 `orderBy` 或 `select` 中使用的路径是 `left join`，因此那里不会丢失行。有 `!!` 时也一样。如果 `where` 也使用同一条路径，`orderBy` 和 `select` 会使用 `where` 的连接。
-- 这一连接规则适用于查询、`count`、子查询和连接查询的 `where`。显式连接的 `on` 中的路径仍像现在一样是 `left join`。必需关联（`optional = false`）总是内连接。
-- 不要把关联与实体对象比较（`it.customer == c`），请比较 id：`it.customer?.id == c.id`（这里 `c` 是捕获的对象）。
+- 这一连接规则适用于查询、`count`、子查询和连接查询的 `where`。显式连接的 `on` 中的路径仍像现在一样是 `left join`。必需关联（`optional = false`）是内连接。如果前一步是 `left join`，必需关联也是 `left join`。
 
 示例代码：[`KotlinQueryTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinQueryTest.kt)（`embedded-compare`、`safe-call-and`、`safe-call-or`、`safe-call-null`、`not-null-assert`、`safe-and-assert`）、[`ManualKotlinStartTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinStartTest.kt)（`join-path`）、[`ManualKotlinWhereTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinWhereTest.kt)（`null-guard`、`no-customer`）。
 
@@ -1276,7 +1334,6 @@ assertEquals("select e0 from Item e0 where e0.qty > 0 and e0.price > (2.0 * e0.q
 | 自己写的非 inline 扩展函数 | `it.isOpen()` | 改为 `inline fun`，或直接写出条件 |
 | 实体上的其他方法 | `it.calcSomething()` | 只使用属性 |
 | 实体集合路径 | `it.items.size > 0` | `exists()` 子查询 |
-| 实体与实体比较 | `it.customer == c` | 比较 id |
 | 值对象的大小比较、与其他类型的比较（`LQL-3012`） | `it.address > a`（`Address` 为 `Comparable` 时） | 比较字段。支持 `==`、`!=` |
 | 捕获的 `NaN` / `Infinity` 值 | `it.price!! > Double.NaN` | 不要发送 NaN |
 | `isNaN()` | `it.price!!.isNaN()` | – |

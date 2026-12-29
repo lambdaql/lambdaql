@@ -836,12 +836,12 @@ The `limit` and `offset` of the inner query stay in the inner query (HQL `limit`
 
 <!-- region: ManualKotlinSelectTest.kt#derived-limit -->
 ```kotlin
-// the three most expensive orders, then the cheapest of them
+// the three most expensive orders, then the cheapest of them (id decides between equal prices)
 val cheapestOfTop = qb.from(qb.from(Order::class.java)
         .orderBy { o -> desc(o.price) }
         .limit(3)
         .select { Priced(it.id, it.price) })
-    .orderBy { r -> asc(r.price) }
+    .orderBy { r -> asc(r.price).asc(r.id) }
     .first()
 ```
 

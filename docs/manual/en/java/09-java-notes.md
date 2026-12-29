@@ -116,7 +116,7 @@ The comparison that javac builds depends on the **Java types** of both sides.
 | `Boolean` column | `true` | Unboxing | `e0.active = true` |
 | Value object (`@Embedded`) | A captured value object of the same type | `equals` / object comparison | `e0.address.city = :p1 and e0.address.zip = :p2` (see [3.13](03-where.md#313-association-paths)) |
 | Anything | `null` | Null check | `x is null` |
-| Entity | Entity (`o.getCustomer() == c`) | Object comparison | – (compare the ids instead) |
+| Entity | Entity (`o.getCustomer() == c`) | Object comparison | `e0.customer = :p1` (compared by id, see [3.13](03-where.md#313-association-paths)) |
 
 When you compare with a captured value:
 

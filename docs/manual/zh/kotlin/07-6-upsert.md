@@ -209,6 +209,7 @@ val second = qb.upsert(Archive::class.java).values(changed) { a, l -> a.id = l.i
 - 键必须是实体本身的列。关联路径是错误。
 - `values { ... }` 中的值不能读取这一行（因为它是新行）。已有行只在 `update { ... }` 中读取。
 - 适用 update 和 insert 的赋值规则（见 [7.9](07-dml.md#79-all-rules-u1-to-u21-summary)）。
+- 实体有 `@Version` 时，更新已有行也会增加版本（`version = e0.version + 1`，时间类型的版本为当前时间）。读取了旧版本的会话会收到乐观锁错误。
 - 没有基于 `insert ... select` 的 upsert。
 - 与其他 DML 语句一样，upsert 需要事务，并且不会反映到已加载的实体上（见 [7.8](07-dml.md#transactions)）。
 

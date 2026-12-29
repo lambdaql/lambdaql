@@ -209,6 +209,7 @@ val second = qb.upsert(Archive::class.java).values(changed) { a, l -> a.id = l.i
 - キーはエンティティ自身のカラムでなければなりません。関連のパスはエラーです。
 - `values { ... }` の値では行を読めません（新しい行だからです）。既存の行は `update { ... }` でだけ読みます。
 - update と insert の代入のルールを適用します（[7.9](07-dml.md#79-all-rules-u1-to-u21-summary) を参照）。
+- エンティティに `@Version` があれば、既存の行を更新するときにバージョンも上げます（`version = e0.version + 1`、時刻のバージョンは現在時刻）。前のバージョンを読んだセッションは、楽観的ロックのエラーを受け取ります。
 - `insert ... select` で行う upsert はありません。
 - 他の DML の文と同じく、upsert にはトランザクションが必要で、すでに読み込まれたエンティティには反映されません（[7.8](07-dml.md#transactions) を参照）。
 

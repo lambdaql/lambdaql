@@ -1,9 +1,6 @@
 <a id="9-kotlin-notes"></a>
 # 9. Kotlin の注意点
 
-> [!IMPORTANT]
-> このページは韓国語版のマニュアルより古い内容です。最新のルールは[韓国語のページ](../../ko/kotlin/09-kotlin-notes.md)を参照してください。
-
 [Kotlin トラック](README.md) | [マニュアルのホーム](../README.md) | 前: [8. プロシージャと DB 関数](08-procedures-functions.md) | 次: [10. ルールと制限](10-rules-and-limits.md) | [このページの Java 版: 9. Java の注意点](../java/09-java-notes.md)
 
 共通ページ: [1. 概要](../01-overview.md) · [11. エラーと言語](../11-errors-and-languages.md)
@@ -524,7 +521,7 @@ assertEquals("select e0 from Order e0 where e0.status = 1", inline.toHql().hql()
 | `==`、`!=` | サポート（[9.4](#94-equality----and-areequal)） |
 | `===`、`!==` | サポート、値の比較 |
 | enum の `==` | サポート |
-| エンティティ `==` エンティティ | **拒否される**（`LQL-3011`）。id を比較する |
+| エンティティ `==` エンティティ | サポート、id の比較（[3.13](03-where.md#313-association-paths) を参照） |
 | 値オブジェクト（`@Embedded`）の `==`、`!=` | サポート。カラムごとに展開（[3.13](03-where.md#313-association-paths) を参照）。大小の比較は `LQL-3012` |
 | `+ - *`、単項の `-` | サポート |
 | `%` | サポート、`mod` として出力 |
@@ -691,7 +688,7 @@ KC1〜KC5 は、ラムダ式を読み込むときに見つかります。この�
 | KC10 | *（D21 で削除）* | – | – |
 | KC11 | 自分で作った inline でない拡張関数や拡張プロパティ、エンティティの `operator` 関数 | lambdaQL は呼び出しの中を見られない | `inline fun` にするか、条件を直接書く |
 | KC12 | キャプチャした変数に対する `n++` | ラムダ式が変数に書き込む | ラムダ式の外で値を計算する |
-| KC13 | エンティティ `==` エンティティ（`it.customer == c`） | サポートしない（`LQL-3011`） | `it.customer?.id == c.id` |
+| KC13 | *（D82 で削除）* | – | – |
 | KC14 | `isNaN()` | サポートしない | NaN を保存しない。[10.5](10-rules-and-limits.md#105-kotlin-and-sql-differences) を参照 |
 | KC15 | `@JvmField` のエンティティのプロパティ | getter ではなくフィールドへのアクセス | 普通の `var` / `val` |
 | KC16 | 変形した getter の名前: `internal` プロパティ、`value class`、`@get:JvmName` | getter を JPA の属性にマッピングできない | public の普通のプロパティ |

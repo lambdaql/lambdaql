@@ -1,9 +1,6 @@
 <a id="2-getting-started-kotlin"></a>
 # 2. 入门（Kotlin）
 
-> [!IMPORTANT]
-> 本页比韩文手册旧。最新规则请参见[韩文页面](../../ko/kotlin/02-getting-started.md)。
-
 [Kotlin 路线](README.md) | [手册首页](../README.md) | 上一章：[1. 概述](../01-overview.md) | 下一章：[3. 条件](03-where.md) | [本页的 Java 版本](../java/02-getting-started.md)
 
 公共页面：[1. 概述](../01-overview.md) · [11. 错误与语言](../11-errors-and-languages.md)
@@ -207,6 +204,7 @@ val qb = QueryBuilder(emf)
 
 使用 `lambdaql-spring-boot-starter-boot4`（`-boot3`）时，Spring Boot 会创建 `QueryBuilder` bean（见 [12.8](12-spring-data-jpa.md#128-the-querybuilder-bean)）。
 不使用 starter 时，请像下面这样声明 bean。
+这个 bean 的 `begin()` 打开的是本地事务，而不是 Spring 事务。要用 `begin()` 打开 Spring 事务，请使用 `lambdaql-spring-data-jpa` 的 `SpringQueryBuilder`（[14.4](14-transactions.md#144-local-mode-and-spring-mode)）。
 
 <!-- region: ManualKotlinStartTest.kt#spring-config -->
 ```kotlin
@@ -374,7 +372,7 @@ where c1_0.name=?
 <a id="getting-the-result"></a>
 ## 获取结果
 
-`toList()` 并不是执行查询的唯一方式。lambdaQL 有六个结果函数。
+`toList()` 并不是执行查询的唯一方式。lambdaQL 有七个结果函数。
 
 | 函数 | 返回类型 | 可调用的位置 | 作用 |
 |---|---|---|---|
@@ -384,6 +382,7 @@ where c1_0.name=?
 | `count()` | `Long` | 仅 `where` 之后 | 返回匹配条件的行数。 |
 | `exists()` | `Boolean` | 仅 `where` 之后 | 有匹配的行时返回 `true`。读取一行，不加载实体。 |
 | `toSet()` | `SequencedSet<T>` | `where` 之后，以及 `orderBy` / `limit` / `offset` 之后 | 以保持行顺序的 Set 返回所有行（或一页）。Set 的大小小于行数时抛出 `IllegalStateException`。 |
+| `toStream()` | `Stream<T>` | `where` 之后，`orderBy` / `limit` / `offset` 之后，以及 `select` 之后 | 返回一边读取所有行一边逐行传递的流。使用后必须关闭。Spring 共享 `EntityManager` 只能在事务（或像 open-in-view 那样绑定了 `EntityManager` 的范围）中使用（`LQL-4056`）。不打开游标的路径除外。 |
 
 "`where` 之后"指通过 `qb.from(...)` 和 `where { }` 得到的查询（类型为 `SelectQuery`）。本手册把它称为 **where 阶段**。也可以不写 `where`，直接在 `qb.from(...)` 之后调用这些函数。
 
@@ -579,6 +578,127 @@ assertEquals(2, tags.size)
 ```
 
 示例代码：[`ManualKotlinStartTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinStartTest.kt)（`first`、`one`、`count`、`exists`、`to-set`、`to-set-check`）。
+
+<a id="tostream"></a>
+### `toStream()`
+
+<!-- region: KotlinStreamQueryTest.kt#to-stream -->
+```kotlin
+// the rows are read while the stream is used; use closes it (it holds a database cursor)
+qb.from(Order::class.java)
+    .where { it.isActive }
+    .orderBy { o -> asc(o.price) }
+    .toStream()
+    .use { rows -> rows.forEach { prices += it.price } }
+```
+
+流不会把所有行都放入内存，而是在使用期间从数据库游标读取。适合列表很大的情况，例如把大量行导出到文件。
+
+- 流持有数据库游标，因此使用后必须关闭（`use`）。
+- 读取的实体会留在持久化上下文中。行非常多时，请在中途用 `EntityManager.clear()` 清空。
+- keyset 分页的 `before` 需要倒序读取行，因此会先读完所有行，再以流的形式传递。`limit(0)` 返回空流。
+  有集合 `fetch` 时，与 `toList()` 一样先读完行和集合，再以流的形式传递（见 [4.13](04-order-paging.md#413-fetching-associations)）。这三种情况不打开游标。
+
+**事务规则。** 游标必须绑定到一个 `EntityManager` 和一个事务。根据构建器使用的 `EntityManager`，`toStream()` 的行为如下。
+
+| 构建器的 `EntityManager` | `toStream()` |
+|---|---|
+| `QueryBuilder(emf)` | 打开流专用的 `EntityManager`，关闭流时将其关闭。不需要事务。 |
+| 普通 `EntityManager` | 用该 `EntityManager` 读取。 |
+| Spring 共享 `EntityManager`，在事务中 | 在该事务中读取。 |
+| Spring 共享 `EntityManager`，没有事务而只绑定了 `EntityManager`（open-in-view、`SUPPORTS`） | 可以读取。在消费流期间用同一个 `EntityManager` 执行其他查询时，流会被关闭。实测的所有数据库都是如此，唯一的例外是使用默认 fetch size 的 MariaDB（实测）。 |
+| Spring 共享 `EntityManager`，没有绑定的 `EntityManager`（事务外） | `jakarta.persistence.TransactionRequiredException`（`LQL-4056`） |
+| 事务句柄（`qb.begin()`） | 在句柄的事务中读取。必须在句柄结束之前关闭流（[14. 事务句柄](14-transactions.md#handle-states)）。 |
+
+没有绑定的 `EntityManager` 时，错误发生在调用 `toStream()` 的时刻，即打开游标之前、读取第一行之前。
+请在 `@Transactional` 中调用，或在由 Spring 启动的事务（例如 `TransactionTemplate`）中调用。
+也可以在 lambdaQL 的事务句柄（`qb.begin()`）中调用。在 Spring 之外，也可以用句柄在一个事务中读取多个查询和流（[14. 事务句柄](14-transactions.md)）。
+
+<!-- region: KotlinStreamTransactionTest.kt#stream-needs-transaction -->
+```kotlin
+// a shared entity manager (Spring) without a transaction: the cursor is not opened, no row is read
+val e = assertThrows(TransactionRequiredException::class.java) {
+    qb.from(Order::class.java).orderBy { o -> asc(o.price) }.toStream()
+}
+```
+
+**大量导出。** 用 `select` 只选择需要的值而不是实体，并与 `fetchSize` 一起读取，就可以逐行处理，且不会在持久化上下文中累积。
+
+<!-- region: KotlinStreamTransactionTest.kt#stream-export -->
+```kotlin
+// a large export inside a transaction: values (not entities) are read in parts and not kept in memory
+qb.from(Order::class.java)
+    .orderBy { o -> asc(o.price) }
+    .select { o -> OrderView(o.id, o.price) }
+    .fetchSize(500)
+    .toStream()
+    .use { rows -> rows.forEach { lines += "${it.id},${it.price}" } }
+```
+
+**实体流的内存。** `readOnly()` 只减少每个实体的开销（用于变更检测的快照）。读取的实体仍然留在持久化上下文中，因此内存随读取的行数成比例增加。
+行非常多时，请 `select` 值而不是实体。
+
+**分批读取的条件与代价。** 使用流并不意味着 JDBC 驱动总是分批读取结果。以下内容依据驱动文档，未经测量。
+
+- PostgreSQL 在事务中且设置了 `fetchSize` 时分批读取。
+- MySQL 在有连接设置 `useCursorFetch=true` 且设置了 `fetchSize` 时分批读取。没有这个设置时，会把整个结果接收到内存中。
+- MariaDB 指定 `fetchSize` 时分批读取。不指定时，会把整个结果接收到内存中。
+- Oracle 始终用游标读取，`fetchSize` 决定一次获取的行数。
+- 在关闭流之前会一直占用数据库连接和事务，并且分批读取会相应增加与数据库的往返次数。
+- 事务变长会给数据库带来负担。PostgreSQL 的 vacuum 会延迟，MySQL 的 undo 记录会增加，Oracle 可能出现 ORA-01555（snapshot too old）。
+
+**MySQL 流式模式。** 把 `Int.MIN_VALUE` 用作 JDBC fetch size 提示的 MySQL 流式模式，行为如下（实测）。
+
+- 读取流期间，同一数据库连接上的其他 SQL 会失败，读取 `LAZY` 关联的 SQL 也会失败。
+- 与 `useCursorFetch=true` 一起使用时，关闭流可能会无限期等待。
+
+`fetchSize(n)` 只接受 1 以上的值（`LQL-4055`），因此这个值要用 `hint("org.hibernate.fetchSize", Int.MIN_VALUE)` 传递。不要把这个提示与 `useCursorFetch=true` 一起使用。
+
+**流与关联。** 读取流期间读取 `LAZY` 关联时，每行会多执行一条 SQL，而在 MySQL 流式模式下这条 SQL 会失败。
+要在流中使用关联，请用 to-one `fetch` 在主查询中一起读取。to-one `fetch` 是主查询的 join，因此用一个游标读取（见 [4.13](04-order-paging.md#413-fetching-associations)）。
+
+示例代码：[`KotlinStreamQueryTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinStreamQueryTest.kt)（`to-stream`）、[`KotlinStreamTransactionTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinStreamTransactionTest.kt)（`stream-needs-transaction`、`stream-export`）。
+
+<a id="read-only-and-hints"></a>
+### 只读与查询提示
+
+<!-- region: KotlinQueryHintsTest.kt#read-only -->
+```kotlin
+// entities read only to show them: no snapshot for dirty checking, so changes are not written
+val rows = qb.from(Order::class.java)
+    .where { it.isActive }
+    .orderBy { o -> asc(o.price) }
+    .readOnly()
+    .toList()
+```
+
+<!-- region: KotlinQueryHintsTest.kt#hints -->
+```kotlin
+// the JDBC fetch size for a large read, and any JPA hint: here a time limit in milliseconds
+val prices = qb.from(Order::class.java)
+    .orderBy { o -> asc(o.price) }
+    .fetchSize(500)
+    .hint("jakarta.persistence.query.timeout", 5000)
+    .toStream()
+    .use { rows -> rows.map { it.price }.toList() }
+
+// when the application starts (without Spring Boot): loads the HQL parser and the lambda analysis
+QueryBuilder(emf).warmUp()
+```
+
+- `readOnly()` 让 Hibernate 不为读取的实体创建用于变更检测的快照。对于大列表，可以减少内存和 flush 的开销。
+  以只读方式读取的实体，即使修改了值也不会反映到数据库。同一持久化上下文中原本就有的实体保持不变。
+- `fetchSize(n)` 是 JDBC 驱动一次获取的行数。各驱动的行为不同。Oracle 默认为 10 行，PostgreSQL 只在事务中分批读取，MySQL 需要连接设置 `useCursorFetch=true` 才会分批读取（依据驱动文档，未测量）。
+- `hint(name, value)` 原样传递 JPA 查询提示。例如：`jakarta.persistence.query.timeout`（毫秒）、`org.hibernate.comment`。
+- 这三个方法可以在查询的任何阶段调用。在 `where` 阶段调用后继续 `orderBy`、`select`、join 时，也会应用相同的提示。
+- 向 `fetchSize` 传入小于 1 的值时，抛出 `IllegalArgumentException`（`LQL-4055`）。
+- 在 Spring 的 `@Transactional(readOnly = true)` 中，Spring 已经把整个会话设为只读。
+
+**启动时预热。** 新 JVM 的第一个查询会加上加载 Hibernate HQL 解析器的开销（约 110ms）和 lambdaQL 第一次分析 Lambda 表达式的开销（约 26ms）（实测）。
+`warmUp()` 用第一个实体分析 Lambda 表达式，并且只解析 HQL，从而把这些开销移到应用启动时。不会向数据库发送任何内容。
+在 Spring Boot 中，lambdaQL 会在启动时自动预热（见 [12.8](12-spring-data-jpa.md#128-the-querybuilder-bean)）。不使用 Spring 时，请像上面的示例那样直接调用。
+
+示例代码：[`KotlinQueryHintsTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinQueryHintsTest.kt)（`read-only`、`hints`）。
 
 <a id="things-to-know"></a>
 ## 需要知道的事

@@ -287,6 +287,26 @@ group by o1_0.customer_id,o1_0.status
 |---|---|
 | `Set.of(a, b)` | 集合会去重且没有顺序 |
 
+<a id="association-key"></a>
+### 关联实体作为键
+
+把关联实体用作键时，可以在 `select` 中选择该实体。
+
+<!-- region: SelectEntityTest.java#group-by-association -->
+```java
+// a group per customer, and one group for the orders without a customer (customer = null)
+ValueQuery<CustomerCount> q = qb.from(Order.class)
+        .groupBy(o -> o.getCustomer())
+        .select(o -> new CustomerCount(o.getCustomer(), Agg.count()));
+```
+
+`CustomerCount` 是 `record CustomerCount(Customer customer, long count)`。HQL 是 `select j1, count(*) from Order e0 left join e0.customer j1 group by e0.customer`。
+
+- 所选实体是 `left join` 别名，因此没有客户的订单组成一个 `customer` 为 `null` 的分组（规则 J1）。
+- 分组数与以 id 为键的查询（`groupBy(o -> o.getCustomer().getId())`）相同。
+
+示例代码：[`SelectEntityTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/SelectEntityTest.java)（`group-by-association`）。
+
 <a id="every-non-aggregate-value-must-be-a-key-rule-j3"></a>
 ### 每个非聚合值都必须是键（规则 J3）
 
@@ -359,9 +379,11 @@ having sum(o1_0.price)>200.0
 | `limit(n)`、`offset(n)` | 分页 |
 | `toList()` | 执行查询，按顺序返回值 |
 | `toSet()` | 以 `select distinct` 执行查询，返回有序的 `SequencedSet` |
-| `first()` | 第一个值，或 `Optional.empty()` |
-| `one()` | 唯一的值，或 `Optional.empty()`。有 2 行以上时抛出 `NonUniqueResultException` |
+| `first()` | 第一个值，或 `Optional.empty()`。值为 `null` 时也是 `Optional.empty()` |
+| `one()` | 唯一的值，或 `Optional.empty()`。值为 `null` 时也是 `Optional.empty()`。有 2 行以上时抛出 `NonUniqueResultException` |
 | `toHql()` | 不执行查询，返回 HQL 和参数 |
+
+`Optional` 不能包含 `null`，因此 `first()` 和 `one()` 把 `null` 值返回为 `Optional.empty()`。要区分没有行的情况和值为 `null` 的行，请使用 `toList()`。
 
 <!-- region: ProjectionTest.java#distinct -->
 ```java
@@ -470,6 +492,7 @@ assertEquals("select e0 from Order e0 left join Customer e1 on e0.customer.id = 
         + " where e1.id is null or e1.name = 'Kim'", q.toHql().hql());
 ```
 
+- 在 `on` 条件中，经过当前正在连接的实体的关联的路径（`(cu, o) -> o.getCustomer().getName() == cu.getName()`）会以 `LQL-4066` 被拒绝。请先把该关联作为单独的实体连接，或按 id 比较。
 - `c == null` 表示“没有匹配”。lambdaQL 把它写成 `e1.id is null`（被连接实体的 `@Id`）。
 - 在 `leftJoin` 之后，针对被连接实体列的条件遵循 **SQL 语义**。没有匹配时列为 NULL，条件不为真，该行会从结果中排除。
   在 Java 中，对不存在的 `c` 调用 `c.getName()` 会产生 `NullPointerException`，但 lambdaQL 不遵循这种行为。
@@ -551,7 +574,34 @@ ValueQuery<Customer> big = qb.from(Customer.class)
         .select((c, t) -> c);
 ```
 
-示例代码：[`SelectEntityTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/SelectEntityTest.java)（`select-joined`、`select-entities`、`select-self`、`select-entity-cte`）。
+<a id="select-association"></a>
+#### 关联路径上的实体
+
+通过关联路径选择实体时，该关联成为 `left join` 别名（规则 J1）。没有关联的行也留在结果中。
+
+<!-- region: SelectEntityTest.java#select-association -->
+```java
+// a selected association is a left join: an order without a customer gives null (J1)
+ValueQuery<Customer> q = qb.from(Order.class).select(o -> o.getCustomer());
+```
+
+HQL 是 `select j1 from Order e0 left join e0.customer j1`。没有客户的订单的值为 `null`。
+
+只选择一个实体时，Hibernate 对相同的实体只返回一次，`null` 也只返回一次。因此用 `limit(n)` 读取的元素可能少于 `n` 个。如果每行都需要一个值，请放入 record。
+
+<!-- region: SelectEntityTest.java#select-association-record -->
+```java
+// every order is a row; the order without a customer has customer = null
+ValueQuery<PriceAndCustomer> q = qb.from(Order.class).select(o -> new PriceAndCustomer(o.getPrice(), o.getCustomer()));
+```
+
+`PriceAndCustomer` 是 `record PriceAndCustomer(double price, Customer customer)`。HQL 是 `select e0.price, j1 from Order e0 left join e0.customer j1`，每个订单一行。
+
+- 必需关联（`optional = false`）是 inner join（A4）。同一路径在 `where` 中使用时，`select` 使用 `where` 的连接（R24）。
+- 子查询的 `select` 和 `insert ... select` 中使用的关联路径不做连接，使用外键列。
+- 在 1.1.0 及之前，这种关联是 inner join，因此没有关联的行会从结果中排除（D90）。
+
+示例代码：[`SelectEntityTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/SelectEntityTest.java)（`select-joined`、`select-entities`、`select-self`、`select-entity-cte`、`select-association`、`select-association-record`）。
 
 <a id="three-entities-and-repeated-rows"></a>
 ### 多个实体与重复的行
@@ -797,6 +847,7 @@ Hibernate 7.4 给派生表的列起 `c0`、`c1`、`c2` 这样的名字。H2 把�
 
 - 行类型必须是 **Java record**（也可以是 Kotlin data class）。
   lambdaQL 按顺序从 record 组件获取列名。
+- `select` 必须调用 record 的规范构造函数（按顺序接收所有组件的构造函数）。调用其他构造函数时会产生 `LQL-3078`。
 - 普通 DTO 类或单个值不能在这里使用，因为 lambdaQL 无法确定列名。这时会产生 `TranslationException`（`LQL-3064`）。
 
 <!-- region: DerivedQueryTest.java#rules -->
@@ -854,7 +905,7 @@ MariaDB 和 Oracle 执行真正的 `with`。列列表由 Hibernate 直接写出�
 
 | # | 规则 | 状态 |
 |---|---|---|
-| J1 | `select` Lambda 表达式返回**一个值表达式**或**一个构造函数调用**。构造函数的每个参数都是值表达式（[3. 条件（`where`）](03-where.md) 的规则）。实体本身也可以作为值（[选择实体](#select-entities)）。选择值的三元运算符会变成 `case when`（[3.11](03-where.md#311-values-chosen-by-a-condition)）。只用在 `select` 中的关联路径成为 `left join` 别名，因此不会丢失行。必需关联（`optional = false`）是 inner join（A4）。同一路径在 `where` 中使用时，`select` 使用 `where` 的连接（R24）。 | 已实现 |
+| J1 | `select` Lambda 表达式返回**一个值表达式**或**一个构造函数调用**。构造函数的每个参数都是值表达式（[3. 条件（`where`）](03-where.md) 的规则）。实体本身也可以作为值（[选择实体](#select-entities)）。选择值的三元运算符会变成 `case when`（[3.11](03-where.md#311-values-chosen-by-a-condition)）。只用在 `select` 中的关联路径成为 `left join` 别名，因此不会丢失行。必需关联（`optional = false`）是 inner join（A4）。同一路径在 `where` 中使用时，`select` 使用 `where` 的连接（R24）。选择关联实体的路径（`o.getCustomer()`），以及以该实体为键的 `groupBy` 的 `select` 也是如此（[关联路径上的实体](#select-association)，D90）。 | 已实现 |
 | J2 | 对于构造函数，lambdaQL 只查询列，在 Java 中调用构造函数。不使用 `select new`。 | 已实现 |
 | J3 | 有聚合时，`select` 和 `having`（以及 `insert ... select` 的值）中所有非聚合值都必须是 `groupBy` 键。否则在分析时报错。 | 已实现。错误为 `TranslationException`（`LQL-3035`，见 [11](../11-errors-and-languages.md)） |
 | J4 | `sum`/`avg`/`min`/`max` 在没有行或所有值都为 NULL 时返回 NULL。`count` 返回 0。可能为 NULL 的值请使用装箱类型。NULL 进入基本类型构造函数参数时，会产生指出该参数的 `IllegalStateException`。 | 已实现 |

@@ -1,7 +1,7 @@
 <a id="13-spring-boot-3-and-4"></a>
 # 13. Spring Boot 3 与 4
 
-[手册首页](README.md) | 路线：[Java](java/README.md) | [Kotlin](kotlin/README.md) | 上一章：12. Spring Data JPA（[Java](java/12-spring-data-jpa.md) | [Kotlin](kotlin/12-spring-data-jpa.md)）
+[手册首页](README.md) | 路线：[Java](java/README.md) | [Kotlin](kotlin/README.md) | 上一章：12. Spring Data JPA（[Java](java/12-spring-data-jpa.md) | [Kotlin](kotlin/12-spring-data-jpa.md)） | 下一章：14. 事务句柄（[Java](java/14-transactions.md) | [Kotlin](kotlin/14-transactions.md)）
 
 本页适用于两种语言。
 
@@ -106,4 +106,4 @@ JDK 25 的 `java.lang.classfile` 读取器在 Spring Boot 4 上确认。读取�
 
 ---
 
-[手册首页](README.md) | 上一章：12. Spring Data JPA（[Java](java/12-spring-data-jpa.md) | [Kotlin](kotlin/12-spring-data-jpa.md)）
+[手册首页](README.md) | 上一章：12. Spring Data JPA（[Java](java/12-spring-data-jpa.md) | [Kotlin](kotlin/12-spring-data-jpa.md)） | 下一章：14. 事务句柄（[Java](java/14-transactions.md) | [Kotlin](kotlin/14-transactions.md)）

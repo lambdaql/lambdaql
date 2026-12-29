@@ -349,12 +349,13 @@ Oracle には、バインド値 65,535 個という厳しい上限がありま�
 <a id="transactions"></a>
 ### トランザクション
 
-一括の文にはトランザクションが必要です。lambdaQL がトランザクションを開くのは、`EntityManagerFactory` のコンストラクターを使ったビルダーだけです。
+一括の文にはトランザクションが必要です。lambdaQL がトランザクションを開くのは、`EntityManagerFactory` のコンストラクターを使ったビルダーの文の実行と、トランザクションハンドル（`qb.begin()`）です。
 
 | ビルダー | トランザクション |
 |---|---|
 | `QueryBuilder(entityManagerFactory)` | `execute()` と `executeOne()` が自分のトランザクションを開いてコミットします。エラーになるとロールバックします |
 | `EntityManager` を使うビルダー: `QueryBuilder(entityManager)`、Spring の `QueryBuilder` Bean、リポジトリーの実行器 | 呼び出し側のトランザクション（`@Transactional`、またはその `EntityManager` のアクティブなトランザクション）。トランザクションがなければ、SQL を送る前に `TransactionRequiredException` で失敗します（Java）。Spring のリポジトリーの呼び出しでは `InvalidDataAccessApiUsageException` になります（[12.6](12-spring-data-jpa.md#126-transactions-and-exceptions) を参照） |
+| トランザクションハンドル: `qb.begin().use { tx -> ... }` | ハンドルのトランザクション。複数の文を 1 つのトランザクションにまとめ、`commit()` しなければすべてロールバックします（[14. トランザクションハンドル](14-transactions.md)） |
 
 <a id="the-persistence-context-is-not-updated"></a>
 ### 永続コンテキストへの未反映

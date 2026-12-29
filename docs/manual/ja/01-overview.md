@@ -1,9 +1,6 @@
 <a id="1-overview"></a>
 # 1. 概要
 
-> [!IMPORTANT]
-> このページは韓国語版のマニュアルより古い内容です。最新のルールは[韓国語のページ](../ko/01-overview.md)を参照してください。
-
 [マニュアルのホーム](README.md) | トラック: [Java](java/README.md) | [Kotlin](kotlin/README.md) | 次: 2. はじめよう（[Java](java/02-getting-started.md) | [Kotlin](kotlin/02-getting-started.md)）
 
 このページは両方の言語向けです。コードは **Java** と **Kotlin** のセクションに分けて載せています。
@@ -111,152 +108,121 @@ lambdaQL はラムダ式ごとに解析結果をキャッシュするので、�
 lambdaQL に渡す Kotlin のラムダ式リテラルは、Java のラムダ式と同じ種類のシリアライズ可能なラムダ式にコンパイルされます。
 そのため、1 つのエンジンで両方の言語を読めます。
 
-<a id="design-principles"></a>
-## 設計方針
+<a id="usage-examples"></a>
+## 使用例
 
-<a id="one-lambda-per-clause"></a>
-### 1 つのクエリ句に 1 つのラムダ式
-
-`where`、`orderBy`、`select` のようなクエリ句は、それぞれ **1 つの** ラムダ式を受け取ります。
-各句の 1 つのラムダ式に、取得するカラムやソートキーをすべて書きます。
+<a id="usage-select"></a>
+### 取得（`select`）
 
 #### Java
 
-<!-- region: ManualSharedTest.java#one-lambda-per-clause -->
+<!-- region: ManualSharedTest.java#usage-select -->
 ```java
-ValueQuery<OrderView> q = qb.from(Order.class)
-        .where(o -> o.getStatus() == 1 && o.isActive())                 // one condition lambda
-        .orderBy(o -> desc(o.getPrice()).asc(o.getId()))     // one sort lambda for all keys
-        .select(o -> new OrderView(o.getId(), o.getPrice()));          // one select lambda
-assertEquals("select e0.id, e0.price from Order e0 where e0.status = 1 and e0.active = true"
-        + " order by e0.price desc, e0.id asc", q.toHql().hql());
+List<OrderView> views = qb.from(Order.class)
+        .where(o -> o.isActive())
+        .orderBy(o -> desc(o.getPrice()))
+        .select(o -> new OrderView(o.getId(), o.getPrice()))
+        .toList();
 ```
 
 #### Kotlin
 
-<!-- region: ManualKotlinSharedTest.kt#one-lambda-per-clause -->
+<!-- region: ManualKotlinSharedTest.kt#usage-select -->
 ```kotlin
-val q = qb.from(Order::class.java)
-    .where { it.status.toInt() == 1 && it.isActive }               // one condition lambda
-    .orderBy { o -> desc(o.price).asc(o.id) }               // one sort lambda for all keys
-    .select { OrderView(it.id, it.price) }                         // one select lambda
-assertEquals("select e0.id, e0.price from Order e0 where e0.status = 1 and e0.active = true"
-    + " order by e0.price desc, e0.id asc", q.toHql().hql())
+val views = qb.from(Order::class.java)
+    .where { it.isActive }
+    .orderBy { o -> desc(o.price) }
+    .select { OrderView(it.id, it.price) }
+    .toList()
 ```
 
-<a id="no-static-helpers-except-agg"></a>
-### static ヘルパー `By`、`Agg`、`Dml`
+以下の例は Kotlin だけで書いています。Java の例は [Java トラック](java/README.md) の各章にあります。
 
-| クラス | 用途 |
-|---|---|
-| `org.lambdaql.query.By` | ソート関数（`asc`、`desc`、`sort`） |
-| `org.lambdaql.Agg` | 集計（`count`、`sum`、`avg`、`min`、`max`、`countDistinct`） |
-| `org.lambdaql.Dml` | setter のないエンティティへの値の代入（`Dml.value(column, value)`） |
+<a id="usage-join-and-dml"></a>
+### 結合、更新、削除、挿入
 
-#### Java
+<!-- region: ManualKotlinSharedTest.kt#usage -->
+```kotlin
+// join: an entity compared with an entity is compared by the id
+val kimOrders = qb.from(Order::class.java)
+    .join(Customer::class.java) { o, c -> o.customer == c }
+    .where { _, c -> c.name == "Kim" }
+    .toList()
 
-<!-- region: ManualSharedTest.java#agg -->
-```java
-ValueQuery<CustomerTotal> q = qb.from(Order.class)
-        .groupBy(o -> o.getCustomer().getId())
-        .having(o -> Agg.sum(o.getPrice()) > 1000)
-        .select(o -> new CustomerTotal(o.getCustomer().getId(), Agg.count(), Agg.sum(o.getPrice())));
-assertEquals("select e0.customer.id, count(*), sum(e0.price) from Order e0 group by e0.customer.id"
-        + " having sum(e0.price) > 1000.0", q.toHql().hql());
+// update, delete, insert
+val changed = qb.update(Order::class.java).set { it.status = 2 }.where { it.status.toInt() == 1 }.execute()
+val deleted = qb.delete(Order::class.java).where { it.status.toInt() == 3 }.execute()
+val inserted = qb.insert(Customer::class.java).values { it.id = 3; it.name = "Park" }.execute()
 ```
 
-#### Kotlin
+<a id="usage-subquery"></a>
+### サブクエリ
 
-<!-- region: ManualKotlinSharedTest.kt#agg -->
+<!-- region: ManualKotlinSubqueryTest.kt#usage-subquery -->
 ```kotlin
-val q = qb.from(Order::class.java)
+// orders without items: a subquery written with sub.from(...)
+val noItems = qb.from(Order::class.java)
+    .where { o, sub -> !sub.from(Item::class.java).where { i -> i.order == o }.exists() }
+    .toList()
+```
+
+<a id="usage-cte"></a>
+### グループ化と CTE
+
+<!-- region: ManualKotlinSelectTest.kt#usage-cte -->
+```kotlin
+// group by, then a CTE (with) that the outer query reads like a table
+val totals = qb.from(Order::class.java)
+    .where { it.customer != null }
     .groupBy { it.customer?.id }
-    .having { Agg.sum(it.price) > 1000 }
     .select { CustomerTotal(it.customer?.id, Agg.count(), Agg.sum(it.price)) }
-assertEquals("select e0.customer.id, count(*), sum(e0.price) from Order e0 group by e0.customer.id"
-    + " having sum(e0.price) > 1000.0", q.toHql().hql())
+val regulars = qb.from(qb.with(totals)).where { r -> r.cnt >= 2 }.toList()
 ```
 
-<a id="a-lambda-is-a-query-not-code"></a>
-### ラムダ式はコードではなくクエリ式
+<a id="usage-upsert"></a>
+### upsert
 
-lambdaQL は Java や Kotlin の実行ルールではなく、ドキュメントに書かれた独自のルールに従います。
+<!-- region: ManualKotlinDmlTest.kt#usage-upsert -->
+```kotlin
+// upsert: insert the row, or update the row with the same @Id
+val saved = qb.upsert(Archive::class.java).values { it.id = 200L; it.price = 3.0 }.execute()
+```
 
-#### Java
+<a id="usage-keyset"></a>
+### keyset ページング
 
-| 書いたコード | lambdaQL での意味 | 理由 |
-|---|---|---|
-| `o.getId() == id`（2 つの `Long` オブジェクト） | 値の等価比較: `e0.id = :p1` | クエリでは、オブジェクトの `==` は「同じオブジェクト」ではなく「同じ値」を意味します。キャプチャした値の `null` は NULL としてバインドされ、どの行にも一致しません（`WARN` レベルの `LQL-4045`）。NULL を探すには `o.getId() == null` と書いてください。 |
-| `Objects.equals(o.getDescription(), o.getCustName())`、`!text.equals(o.getDescription())` | `e0.description = e0.custName`、`e0.description <> :p1`（SQL の意味） | エンティティの値どうしを比較したり、値と `!=` で比較したりすると、値が NULL の行は一致しません。Java ならこれらの行の一部を返します。このような行を残すには `o.getDescription() == null \|\| ...` と書いてください。 |
-| `o.getCustomer().getName()` | 結合した顧客の `name` カラム | 顧客テーブルを内部結合の `join` または `left join` で結合します。詳しいルールは [3.13 関連のパス](java/03-where.md#313-association-paths) を参照してください。 |
-| `status` カラムが NULL のときの `o.getStatus() == 1` | 行は返されない（SQL の意味） | `status` カラムが NULL の行は結果に含まれません。 |
-| `o.getDescription() == null` | `e0.description is null` | null チェックを直接書いたので、lambdaQL はそれを使います。 |
+<!-- region: KotlinKeysetPagingTest.kt#usage-keyset -->
+```kotlin
+// keyset paging: the next page starts after the last row of the page before
+val nextPage = qb.from(Order::class.java).orderBy { o -> asc(o.price) }.after(page1.last()).limit(20).toList()
+```
 
-> [!TIP]
-> IntelliJ は `o.getId() == id` に「Number objects compared using `==`」という警告を出すことがあります。
-> lambdaQL のラムダ式では意図した動作です。メソッドに `@SuppressWarnings("NumberEquality")` を付けると警告を消せます。
+<a id="usage-procedure"></a>
+### プロシージャと DB 関数
 
-#### Kotlin
+<!-- region: ManualKotlinProcedureTest.kt#usage-procedure -->
+```kotlin
+// a stored procedure declared as a method of an interface with @SqlProcedure
+val calculated: Double? = qb.call(OrderProcs::class.java) { it.calc(customerId, rate) }.execute()
+```
 
-| 書いたコード | lambdaQL での意味 | 理由 |
-|---|---|---|
-| `it.id == id`（`id: Long?`、nullable な変数） | 値の等価比較: `e0.id = :p1` | Kotlin の `==` はもともと「同じ値」を意味します。キャプチャした値の `null` は NULL としてバインドされ、どの行にも一致しません（`WARN` レベルの `LQL-4045`）。 |
-| `it.description == it.custName`、`it.description != text` | `e0.description = e0.custName`、`e0.description <> :p1`（SQL の意味） | エンティティの値どうしを比較したり、値と `!=` で比較したりすると、値が NULL の行は一致しません。このような行を残すには `it.description == null \|\| ...` と書いてください。 |
-| `it.customer?.name` または `it.customer!!.name` | 結合した顧客の `name` カラム | 顧客テーブルを内部結合の `join` または `left join` で結合します。詳しいルールは [3.13 関連のパス](kotlin/03-where.md#313-association-paths) を参照してください。 |
-| `price` カラムが NULL のときの `it.price!! > 100.0` | 行は返されない（SQL の意味） | `price` カラムが NULL の行は結果に含まれません。 |
-| `it.description == null` | `e0.description is null` | null チェックを直接書いたので、lambdaQL はそれを使います。 |
+<!-- region: ManualKotlinFunctionTest.kt#usage-function -->
+```kotlin
+// a database function declared with @SqlFunction, used in a condition
+val discounted = qb.from(Order::class.java).where { OrderFns.discount(it.price)!! > 100 }.toList()
+```
 
-**NULL は SQL と同じように扱います。**
-比較するカラムが NULL の行は、NULL の比較条件に合わないので結果に含まれません。
-たとえば `where(o -> !text.equals(o.getDescription()))`（Kotlin では `where { it.description != text }`）は HQL `e0.description <> :p1` になります。
-`description` カラムが NULL の注文はこの条件に合わないので結果に含まれません。Java や Kotlin のリストでは NULL は `text` と異なるので含まれる点が違います。
-NULL の注文も取得するには、`o.getDescription() == null || !text.equals(o.getDescription())` のように null チェックを直接書いてください。
-詳しいルールは 3.6 NULL のルール（[Java](java/03-where.md#312-null-rules) | [Kotlin](kotlin/03-where.md#312-null-rules)）を参照してください。
+<a id="usage-spring"></a>
+### Spring Data JPA との連携
 
-### SARGable な SQL
+<!-- region: ManualKotlinRepositoryTest.kt#usage-spring -->
+```kotlin
+// interface KtMemberRepository : JpaRepository<Member, Long>, LambdaQlExecutor<Member>
+val active: List<Member> = repository.findAll { it.isActive }
+val page: Page<Member> = repository.findAll({ it.isActive }, PageRequest.of(0, 20, Sort.by("name")))
+```
 
-lambdaQL はインデックスを使える（「SARGable」な）SQL を作ります。
-
-- カラム側に関数、演算、`CASE` を置きません。
-- 値を変える必要があるとき（たとえば小文字にする）は、lambdaQL はバインドする前に Java 側で **パラメーター** を変えます。
-- ルール上カラムに関数が必要で、インデックスが役に立たない場合、lambdaQL は警告をログに出します。
-
-#### Java
-
-| 書いたコード | lambdaQL が作ら**ない**もの | lambdaQL が作るもの |
-|---|---|---|
-| `o.getId() != null && o.getId() == id` | `e0.id is not null and e0.id = :p1` | `e0.id = :p1`（id は NULL になれない） |
-| `o.getDescription() == text` | `e0.description is not distinct from :p1`（Oracle では `decode(...)`、インデックスなし） | `e0.description = :p1` |
-
-#### Kotlin
-
-| 書いたコード | lambdaQL が作ら**ない**もの | lambdaQL が作るもの |
-|---|---|---|
-| `it.id == id`（`it.id` は `Long?`） | `not (e0.id is null or e0.id <> :p1)` | `e0.id = :p1`（id は NULL になれない） |
-
-<a id="java-and-kotlin"></a>
-### Java と Kotlin
-
-Java と Kotlin は同じ解析エンジンを使います。そのため、同じ意味の Kotlin のラムダ式と Java のラムダ式は同じ HQL を作ります。
-たとえば Java の `o.getPrice() > 100` と Kotlin の `it.price > 100.0` は、どちらも `e0.price > 100.0` になります。
-ただし、すべての構文をクエリに変換できるわけではありません。ループ、`switch` と Kotlin の対象付き `when (x)`、同じ意味の SQL 関数がない文字列関数（`strip()` など）のような構文を使うと、lambdaQL はクエリを実行する前にエラーを出します。
-言語ごとの違いは 9 章（[Java の注意点](java/09-java-notes.md) | [Kotlin の注意点](kotlin/09-kotlin-notes.md)）を参照してください。
-
-<a id="fail-loudly"></a>
-### 解析できないラムダ式
-
-lambdaQL はラムダ式をクエリとして解析できないと、`[LQL-2004]` のようなコード付きの例外を投げます（[11. エラーと言語](11-errors-and-languages.md) を参照）。
-
-拒否される書き方の例:
-
-| 書き方 | Java | Kotlin |
-|---|---|---|
-| 条件によって選ばれる値 | `o.getStatus() == (flag ? 1 : 2)` | `it.status == if (flag) 1 else 2` |
-| ラムダ式の中のループやローカル変数 | 拒否されます | 拒否されます |
-| ラムダ式ではないもの | 匿名クラス | `object : ...` 式、または Kotlin の関数型の値（`val f: (Order) -> Boolean`） |
-| SQL で意味を持たないメソッド呼び出し | 拒否されます | 拒否されます（自分で書いた inline でない拡張関数も含む） |
-
-コード例: [`ManualSharedTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/ManualSharedTest.java)（`one-lambda-per-clause`、`agg`）、[`ManualKotlinSharedTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinSharedTest.kt)（`one-lambda-per-clause`、`agg`）。
+コード例: [`ManualSharedTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/ManualSharedTest.java)（`usage-select`）、[`ManualKotlinSharedTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinSharedTest.kt)（`usage-select`、`usage`）、[`ManualKotlinRepositoryTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/spring-data-jpa/src/test/kotlin/org/lambdaql/spring/ManualKotlinRepositoryTest.kt)（`usage-spring`）、[`ManualKotlinSubqueryTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinSubqueryTest.kt)（`usage-subquery`）、[`ManualKotlinSelectTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinSelectTest.kt)（`usage-cte`）、[`ManualKotlinDmlTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinDmlTest.kt)（`usage-upsert`）、[`KotlinKeysetPagingTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinKeysetPagingTest.kt)（`usage-keyset`）、[`ManualKotlinProcedureTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinProcedureTest.kt)（`usage-procedure`）、[`ManualKotlinFunctionTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinFunctionTest.kt)（`usage-function`）。
 
 <a id="comparison-with-other-approaches"></a>
 ## ほかの方法との比較

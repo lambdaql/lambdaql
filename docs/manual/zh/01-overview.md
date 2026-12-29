@@ -1,9 +1,6 @@
 <a id="1-overview"></a>
 # 1. 概述
 
-> [!IMPORTANT]
-> 本页比韩文手册旧。最新规则请参见[韩文页面](../ko/01-overview.md)。
-
 [手册首页](README.md) | 路线：[Java](java/README.md) | [Kotlin](kotlin/README.md) | 下一章：2. 入门（[Java](java/02-getting-started.md) | [Kotlin](kotlin/02-getting-started.md)）
 
 本页适用于两种语言。代码分别展示在 **Java** 和 **Kotlin** 两个小节中。
@@ -112,152 +109,121 @@ lambdaQL 按 Lambda 表达式缓存分析结果，因此字节码 opcode 只读�
 传给 lambdaQL 的 Kotlin Lambda 表达式字面量，会被编译为与 Java Lambda 表达式同类的可序列化 Lambda 表达式。
 因此一个引擎可以同时读取两种语言。
 
-<a id="design-principles"></a>
-## 设计原则
+<a id="usage-examples"></a>
+## 使用示例
 
-<a id="one-lambda-per-clause"></a>
-### 每个查询子句一个 Lambda 表达式
-
-`where`、`orderBy`、`select` 等查询子句各自接收**一个** Lambda 表达式。
-要查询的列或排序键全部写在各子句的这一个 Lambda 表达式中。
+<a id="usage-select"></a>
+### 查询（`select`）
 
 #### Java
 
-<!-- region: ManualSharedTest.java#one-lambda-per-clause -->
+<!-- region: ManualSharedTest.java#usage-select -->
 ```java
-ValueQuery<OrderView> q = qb.from(Order.class)
-        .where(o -> o.getStatus() == 1 && o.isActive())                 // one condition lambda
-        .orderBy(o -> desc(o.getPrice()).asc(o.getId()))     // one sort lambda for all keys
-        .select(o -> new OrderView(o.getId(), o.getPrice()));          // one select lambda
-assertEquals("select e0.id, e0.price from Order e0 where e0.status = 1 and e0.active = true"
-        + " order by e0.price desc, e0.id asc", q.toHql().hql());
+List<OrderView> views = qb.from(Order.class)
+        .where(o -> o.isActive())
+        .orderBy(o -> desc(o.getPrice()))
+        .select(o -> new OrderView(o.getId(), o.getPrice()))
+        .toList();
 ```
 
 #### Kotlin
 
-<!-- region: ManualKotlinSharedTest.kt#one-lambda-per-clause -->
+<!-- region: ManualKotlinSharedTest.kt#usage-select -->
 ```kotlin
-val q = qb.from(Order::class.java)
-    .where { it.status.toInt() == 1 && it.isActive }               // one condition lambda
-    .orderBy { o -> desc(o.price).asc(o.id) }               // one sort lambda for all keys
-    .select { OrderView(it.id, it.price) }                         // one select lambda
-assertEquals("select e0.id, e0.price from Order e0 where e0.status = 1 and e0.active = true"
-    + " order by e0.price desc, e0.id asc", q.toHql().hql())
+val views = qb.from(Order::class.java)
+    .where { it.isActive }
+    .orderBy { o -> desc(o.price) }
+    .select { OrderView(it.id, it.price) }
+    .toList()
 ```
 
-<a id="no-static-helpers-except-agg"></a>
-### 静态辅助类 `By`、`Agg`、`Dml`
+以下示例只用 Kotlin 编写。Java 示例见 [Java 路线](java/README.md)的各章。
 
-| 类 | 用途 |
-|---|---|
-| `org.lambdaql.query.By` | 排序函数（`asc`、`desc`、`sort`） |
-| `org.lambdaql.Agg` | 聚合（`count`、`sum`、`avg`、`min`、`max`、`countDistinct`） |
-| `org.lambdaql.Dml` | 为没有 setter 的实体赋值（`Dml.value(column, value)`） |
+<a id="usage-join-and-dml"></a>
+### 连接、更新、删除、插入
 
-#### Java
+<!-- region: ManualKotlinSharedTest.kt#usage -->
+```kotlin
+// join: an entity compared with an entity is compared by the id
+val kimOrders = qb.from(Order::class.java)
+    .join(Customer::class.java) { o, c -> o.customer == c }
+    .where { _, c -> c.name == "Kim" }
+    .toList()
 
-<!-- region: ManualSharedTest.java#agg -->
-```java
-ValueQuery<CustomerTotal> q = qb.from(Order.class)
-        .groupBy(o -> o.getCustomer().getId())
-        .having(o -> Agg.sum(o.getPrice()) > 1000)
-        .select(o -> new CustomerTotal(o.getCustomer().getId(), Agg.count(), Agg.sum(o.getPrice())));
-assertEquals("select e0.customer.id, count(*), sum(e0.price) from Order e0 group by e0.customer.id"
-        + " having sum(e0.price) > 1000.0", q.toHql().hql());
+// update, delete, insert
+val changed = qb.update(Order::class.java).set { it.status = 2 }.where { it.status.toInt() == 1 }.execute()
+val deleted = qb.delete(Order::class.java).where { it.status.toInt() == 3 }.execute()
+val inserted = qb.insert(Customer::class.java).values { it.id = 3; it.name = "Park" }.execute()
 ```
 
-#### Kotlin
+<a id="usage-subquery"></a>
+### 子查询
 
-<!-- region: ManualKotlinSharedTest.kt#agg -->
+<!-- region: ManualKotlinSubqueryTest.kt#usage-subquery -->
 ```kotlin
-val q = qb.from(Order::class.java)
+// orders without items: a subquery written with sub.from(...)
+val noItems = qb.from(Order::class.java)
+    .where { o, sub -> !sub.from(Item::class.java).where { i -> i.order == o }.exists() }
+    .toList()
+```
+
+<a id="usage-cte"></a>
+### 分组与 CTE
+
+<!-- region: ManualKotlinSelectTest.kt#usage-cte -->
+```kotlin
+// group by, then a CTE (with) that the outer query reads like a table
+val totals = qb.from(Order::class.java)
+    .where { it.customer != null }
     .groupBy { it.customer?.id }
-    .having { Agg.sum(it.price) > 1000 }
     .select { CustomerTotal(it.customer?.id, Agg.count(), Agg.sum(it.price)) }
-assertEquals("select e0.customer.id, count(*), sum(e0.price) from Order e0 group by e0.customer.id"
-    + " having sum(e0.price) > 1000.0", q.toHql().hql())
+val regulars = qb.from(qb.with(totals)).where { r -> r.cnt >= 2 }.toList()
 ```
 
-<a id="a-lambda-is-a-query-not-code"></a>
-### Lambda 表达式是查询表达式，不是代码
+<a id="usage-upsert"></a>
+### Upsert
 
-lambdaQL 遵循自身有文档说明的规则，而不是 Java 或 Kotlin 的执行规则。
+<!-- region: ManualKotlinDmlTest.kt#usage-upsert -->
+```kotlin
+// upsert: insert the row, or update the row with the same @Id
+val saved = qb.upsert(Archive::class.java).values { it.id = 200L; it.price = 3.0 }.execute()
+```
 
-#### Java
+<a id="usage-keyset"></a>
+### keyset 分页
 
-| 编写的代码 | lambdaQL 的含义 | 原因 |
-|---|---|---|
-| `o.getId() == id`（两个 `Long` 对象） | 值相等：`e0.id = :p1` | 在查询中，对象上的 `==` 表示“值相同”，而不是“同一个对象”。捕获的值 `null` 绑定为 NULL，不匹配任何行（`WARN` 级别 `LQL-4045`）。要查找 NULL，请写 `o.getId() == null`。 |
-| `Objects.equals(o.getDescription(), o.getCustName())`、`!text.equals(o.getDescription())` | `e0.description = e0.custName`、`e0.description <> :p1`（SQL 语义） | 比较两个实体值，或用 `!=` 与一个值比较时，值为 NULL 的行不匹配。Java 会返回其中一些行。要保留这些行，请写 `o.getDescription() == null \|\| ...`。 |
-| `o.getCustomer().getName()` | 所连接客户的 `name` 列 | 以 inner `join` 或 `left join` 连接客户表。详细规则见 [3.13 关联路径](java/03-where.md#313-association-paths)。 |
-| `status` 列为 NULL 时的 `o.getStatus() == 1` | 不返回该行（SQL 语义） | `status` 列为 NULL 的行不在结果中。 |
-| `o.getDescription() == null` | `e0.description is null` | null 检查是直接写出的，所以 lambdaQL 使用它。 |
+<!-- region: KotlinKeysetPagingTest.kt#usage-keyset -->
+```kotlin
+// keyset paging: the next page starts after the last row of the page before
+val nextPage = qb.from(Order::class.java).orderBy { o -> asc(o.price) }.after(page1.last()).limit(20).toList()
+```
 
-> [!TIP]
-> IntelliJ 可能会对 `o.getId() == id` 显示警告 "Number objects compared using `==`"。
-> 在 lambdaQL 的 Lambda 表达式中这是预期行为。在方法上声明 `@SuppressWarnings("NumberEquality")` 即可消除警告。
+<a id="usage-procedure"></a>
+### 存储过程与数据库函数
 
-#### Kotlin
+<!-- region: ManualKotlinProcedureTest.kt#usage-procedure -->
+```kotlin
+// a stored procedure declared as a method of an interface with @SqlProcedure
+val calculated: Double? = qb.call(OrderProcs::class.java) { it.calc(customerId, rate) }.execute()
+```
 
-| 编写的代码 | lambdaQL 的含义 | 原因 |
-|---|---|---|
-| `it.id == id`（`id: Long?`，可空变量） | 值相等：`e0.id = :p1` | Kotlin 的 `==` 本来就表示“值相同”。捕获的值 `null` 绑定为 NULL，不匹配任何行（`WARN` 级别 `LQL-4045`）。 |
-| `it.description == it.custName`、`it.description != text` | `e0.description = e0.custName`、`e0.description <> :p1`（SQL 语义） | 比较两个实体值，或用 `!=` 与一个值比较时，值为 NULL 的行不匹配。要保留这些行，请写 `it.description == null \|\| ...`。 |
-| `it.customer?.name` 或 `it.customer!!.name` | 所连接客户的 `name` 列 | 以 inner `join` 或 `left join` 连接客户表。详细规则见 [3.13 关联路径](kotlin/03-where.md#313-association-paths)。 |
-| `price` 列为 NULL 时的 `it.price!! > 100.0` | 不返回该行（SQL 语义） | `price` 列为 NULL 的行不在结果中。 |
-| `it.description == null` | `e0.description is null` | null 检查是直接写出的，所以 lambdaQL 使用它。 |
+<!-- region: ManualKotlinFunctionTest.kt#usage-function -->
+```kotlin
+// a database function declared with @SqlFunction, used in a condition
+val discounted = qb.from(Order::class.java).where { OrderFns.discount(it.price)!! > 100 }.toList()
+```
 
-**NULL 的处理与 SQL 相同。**  
-所比较的列为 NULL 的行不满足 NULL 比较条件，因此不在结果中。
-例如 `where(o -> !text.equals(o.getDescription()))`（Kotlin 为 `where { it.description != text }`）会成为 HQL `e0.description <> :p1`。  
-`description` 列为 NULL 的订单不满足此条件，因此不在结果中。这与 Java 或 Kotlin 的列表不同：在列表中 NULL 与 `text` 不同，因此会被包含。
-要同时得到为 NULL 的订单，请像 `o.getDescription() == null || !text.equals(o.getDescription())` 这样直接写出 null 检查。  
-详细规则见 3.6 NULL 规则（[Java](java/03-where.md#312-null-rules) | [Kotlin](kotlin/03-where.md#312-null-rules)）。
+<a id="usage-spring"></a>
+### 与 Spring Data JPA 集成
 
-### SARGable SQL
+<!-- region: ManualKotlinRepositoryTest.kt#usage-spring -->
+```kotlin
+// interface KtMemberRepository : JpaRepository<Member, Long>, LambdaQlExecutor<Member>
+val active: List<Member> = repository.findAll { it.isActive }
+val page: Page<Member> = repository.findAll({ it.isActive }, PageRequest.of(0, 20, Sort.by("name")))
+```
 
-lambdaQL 生成可以使用索引的 SQL（“SARGable”）。
-
-- 不在列一侧使用函数、运算或 `CASE`。
-- 需要转换值时（例如转为小写），lambdaQL 在绑定前在 Java 中转换**参数**。
-- 如果规则要求在列上使用函数且索引无法起作用，lambdaQL 会记录警告日志。
-
-#### Java
-
-| 编写的代码 | lambdaQL **不会**生成 | lambdaQL 生成 |
-|---|---|---|
-| `o.getId() != null && o.getId() == id` | `e0.id is not null and e0.id = :p1` | `e0.id = :p1`（id 不会是 NULL） |
-| `o.getDescription() == text` | `e0.description is not distinct from :p1`（Oracle 上为 `decode(...)`，无法使用索引） | `e0.description = :p1` |
-
-#### Kotlin
-
-| 编写的代码 | lambdaQL **不会**生成 | lambdaQL 生成 |
-|---|---|---|
-| `it.id == id`（`it.id` 是 `Long?`） | `not (e0.id is null or e0.id <> :p1)` | `e0.id = :p1`（id 不会是 NULL） |
-
-<a id="java-and-kotlin"></a>
-### Java 与 Kotlin
-
-Java 和 Kotlin 使用同一个分析引擎。因此含义相同的 Kotlin Lambda 表达式和 Java Lambda 表达式生成相同的 HQL。
-例如 Java 的 `o.getPrice() > 100` 和 Kotlin 的 `it.price > 100.0` 都会成为 `e0.price > 100.0`。
-但并非所有语法都能转换为查询。使用循环、`switch` 和 Kotlin 带对象的 `when (x)`、没有同等含义 SQL 函数的字符串函数（`strip()` 等）这类语法时，lambdaQL 会在执行查询之前报错。
-各语言的差异见第 9 章（[Java 说明](java/09-java-notes.md) | [Kotlin 说明](kotlin/09-kotlin-notes.md)）。
-
-<a id="fail-loudly"></a>
-### 无法分析的 Lambda 表达式
-
-lambdaQL 无法把 Lambda 表达式分析为查询时，会抛出带有类似 `[LQL-2004]` 错误码的异常（见 [11. 错误与语言](11-errors-and-languages.md)）。
-
-会被拒绝的写法示例：
-
-| 写法 | Java | Kotlin |
-|---|---|---|
-| 由条件选择的值 | `o.getStatus() == (flag ? 1 : 2)` | `it.status == if (flag) 1 else 2` |
-| Lambda 表达式内部的循环或局部变量 | 会被拒绝 | 会被拒绝 |
-| 不是 Lambda 表达式 | 匿名类 | `object : ...` 表达式，或 Kotlin 函数类型的值（`val f: (Order) -> Boolean`） |
-| 在 SQL 中没有意义的方法调用 | 会被拒绝 | 会被拒绝（包括自定义的非 inline 扩展函数） |
-
-示例代码：[`ManualSharedTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/ManualSharedTest.java)（`one-lambda-per-clause`、`agg`）、[`ManualKotlinSharedTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinSharedTest.kt)（`one-lambda-per-clause`、`agg`）。
+示例代码：[`ManualSharedTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/ManualSharedTest.java)（`usage-select`）、[`ManualKotlinSharedTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinSharedTest.kt)（`usage-select`、`usage`）、[`ManualKotlinRepositoryTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/spring-data-jpa/src/test/kotlin/org/lambdaql/spring/ManualKotlinRepositoryTest.kt)（`usage-spring`）、[`ManualKotlinSubqueryTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinSubqueryTest.kt)（`usage-subquery`）、[`ManualKotlinSelectTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinSelectTest.kt)（`usage-cte`）、[`ManualKotlinDmlTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinDmlTest.kt)（`usage-upsert`）、[`KotlinKeysetPagingTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinKeysetPagingTest.kt)（`usage-keyset`）、[`ManualKotlinProcedureTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinProcedureTest.kt)（`usage-procedure`）、[`ManualKotlinFunctionTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinFunctionTest.kt)（`usage-function`）。
 
 <a id="comparison-with-other-approaches"></a>
 ## 与其他方式的比较

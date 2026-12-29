@@ -1,9 +1,6 @@
 <a id="3-conditions-where-java"></a>
 # 3. 条件（`where`）（Java）
 
-> [!IMPORTANT]
-> 本页比韩文手册旧。最新规则请参见[韩文页面](../../ko/java/03-where.md)。
-
 [Java 路线](README.md) | [手册首页](../README.md) | 上一章：[2. 入门](02-getting-started.md) | 下一章：[4. 排序与分页](04-order-paging.md) | [本页的 Kotlin 版本](../kotlin/03-where.md)
 
 公共页面：[1. 概述](../01-overview.md) · [11. 错误与语言](../11-errors-and-languages.md)
@@ -317,11 +314,6 @@ assertEquals("select e0 from Order e0 where e0.description like '%all' escape '!
 // a String method that has no SQL function of the same meaning
 assertEquals("LQL-3008", assertThrows(LambdaQLException.class,
         () -> qb.from(Order.class).where(o -> o.getDescription().strip().equals("a"))).code());
-// an entity compared with an entity: compare the ids
-assertEquals("LQL-3011", assertThrows(LambdaQLException.class,
-        () -> qb.from(Order.class).where(o -> o.getCustomer() == c)).code());
-assertEquals("select e0 from Order e0 where e0.customer.id = :p1",
-        qb.from(Order.class).where(o -> o.getCustomer().getId() == c.getId()).toHql().hql());
 // operators without short-circuit
 assertEquals("LQL-2013", assertThrows(LambdaQLException.class,
         () -> qb.from(Order.class).where(o -> o.isActive() & o.getStatus() == 1)).code());
@@ -663,7 +655,7 @@ where o1_0.description not in (?,?)
 |---|---|
 | 接收对象是捕获的 `Collection`、`List`、`Set` | 支持 |
 | 集合中有 `null` 元素 | 执行查询时抛出异常 |
-| 空集合 | `contains` 为 FALSE，`!contains` 为 TRUE（Hibernate 写 `1=0` / `1=1`） |
+| 空集合 | `contains` 为 FALSE，`!contains` 为 TRUE（Hibernate 写 `1=0` / `1=1`）。对经过关联的路径，`!contains` 只保留有关联的行（`e0.customer is not null`） |
 | 1,500 个元素 | 在 H2、MariaDB、Oracle 23ai 上以一条语句运行（旧版 Oracle 有 1,000 个的限制。旧版未确认） |
 | 接收对象是实体集合：`c.getOrders().contains(order)` | **被拒绝**。请使用 `exists` 子查询（[5. 子查询](05-subquery.md)） |
 | 在 Lambda 表达式中创建的集合：`List.of(1, 2).contains(o.getCnt())`、`Arrays.asList(...)` | 支持。与捕获的集合一样，在执行查询时于 Java 中创建并绑定 |
@@ -866,7 +858,7 @@ where o1_0.description=?
 
 针对 `Long?` id 的 Kotlin `it.id == id` 也编译为相同的字节 opcode，因此 Kotlin 写法同样变成简单的 `e0.id = :p1`。
 
-此规则只在路径中**没有关联步骤时**适用。存在没有客户的订单，因此 `o.getCustomer().getId()` 可能为 NULL，该路径上的 null 检查会保留。
+此规则只在路径中**没有关联步骤时**适用。对用 `leftJoin` 连接的实体也不适用（没有匹配时 id 也为 NULL，因此 `c.getId() == null` 是 `e1.id is null`）。存在没有客户的订单，因此 `o.getCustomer().getId()` 可能为 NULL，该路径上的 null 检查会保留。
 
 <!-- region: SelectQueryTest.java#never-null -->
 ```java
@@ -1024,7 +1016,92 @@ lambdaQL 通过 JPA Metamodel 确认每一步。
 | 嵌入（`@Embedded`） | 同一张表，没有连接。值对象整体的相等比较按列展开（见下文） | `o.getAddress().getCity()` -> `e0.address.city` |
 | 以目标的 `@Id` 结尾的路径 | 外键列，没有连接 | `o.getCustomer().getId()` -> `e0.customer.id` |
 | 把关联本身与 `null` 比较 | 外键列，没有连接 | `o.getCustomer() == null` -> `e0.customer is null` |
+| 把关联与实体比较 | 外键与 id 的比较，没有连接（见下文） | `o.getCustomer() == c` -> `e0.customer = :p1` |
 | 集合（`@OneToMany`、`@ManyToMany`） | **被拒绝** | `c.getOrders()...` -> 使用 `exists` 子查询 |
+
+**实体的比较。** 实体之间的比较就是 id 的比较。
+`==`、`equals`、`Objects.equals` 都变成相同的查询。即使实体类重写了 `equals`，在 SQL 中也比较 id。
+
+<!-- region: EntityCompareTest.java#entity-captured -->
+```java
+// an entity compared with a captured entity: compared by the id, with no join
+SelectQuery<Order> q = qb.from(Order.class).where(o -> o.getCustomer() == c);
+assertEquals("select e0 from Order e0 where e0.customer = :p1", q.toHql().hql());
+// equals and Objects.equals give the same query
+assertEquals("select e0 from Order e0 where e0.customer = :p1",
+        qb.from(Order.class).where(o -> o.getCustomer().equals(c)).toHql().hql());
+assertEquals("select e0 from Order e0 where e0.customer = :p1",
+        qb.from(Order.class).where(o -> Objects.equals(o.getCustomer(), c)).toHql().hql());
+```
+
+**各数据库的 SQL**
+
+<!-- sql: entity-captured -->
+```sql
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
+select …
+from orders o1_0
+where o1_0.customer_id=?
+```
+
+`!=` 遵循 SQL 语义。
+
+<!-- region: EntityCompareTest.java#entity-not-equal -->
+```java
+// != follows the SQL meaning: an order without a customer is not returned
+SelectQuery<Order> q = qb.from(Order.class).where(o -> o.getCustomer() != c);
+assertEquals("select e0 from Order e0 where e0.customer <> :p1", q.toHql().hql());
+```
+
+**各数据库的 SQL**
+
+<!-- sql: entity-not-equal -->
+```sql
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
+select …
+from orders o1_0
+where o1_0.customer_id<>?
+```
+
+注：在示例中，不返回 `customer` 列值为 NULL 的行。
+
+被连接的实体、其他关联以及查询的实体本身也以相同方式比较。
+
+<!-- region: EntityCompareTest.java#entity-join -->
+```java
+// the entity of a join compared with an association
+SelectJoinQuery<Order, Customer> q = qb.from(Order.class)
+        .join(Customer.class, (o, c) -> o.getCustomer() == c)
+        .where((o, c) -> c.getName().equals("Kim"));
+assertEquals("select e0 from Order e0 join Customer e1 on e0.customer = e1 where e1.name = 'Kim'",
+        q.toHql().hql());
+```
+
+**各数据库的 SQL**
+
+<!-- sql: entity-join -->
+```sql
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
+select …
+from orders o1_0
+join customers c1_0 on o1_0.customer_id=c1_0.id
+where c1_0.name='Kim'
+```
+
+<!-- region: EntityCompareTest.java#entity-paths -->
+```java
+// two associations compared with each other, and the entity of the query itself
+SelectQuery<Item> q = qb.from(Item.class).where(i -> i.getOrder().getCustomer() == c);
+assertEquals("select e0 from Item e0 join e0.order j1 where j1.customer = :p1", q.toHql().hql());
+
+SelectQuery<Customer> self = qb.from(Customer.class).where(x -> x == c);
+assertEquals("select e0 from Customer e0 where e0 = :p1", self.toHql().hql());
+```
+
+- 捕获的实体为 `null` 时绑定 NULL，因此没有匹配的行（[3.12.4](#3124-captured-null-values)）。没有客户的订单用 `o.getCustomer() == null` 查找。
+- 与尚未保存、没有 id 的实体比较时，执行查询时会报错（`LQL-4048`）。
+
+示例代码：[`EntityCompareTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/EntityCompareTest.java)（`entity-captured`、`entity-not-equal`、`entity-join`、`entity-paths`）。
 
 **值对象整体的比较。** 对嵌入值对象（`@Embedded`）整体做相等比较时，lambdaQL 把它展开为每列一个比较。
 `o.getAddress().equals(addr)`、`Objects.equals(o.getAddress(), addr)`、`addr.equals(o.getAddress())` 都变成 `e0.address.city = :p1 and e0.address.zip = :p2`。
@@ -1125,7 +1202,7 @@ Hibernate 把 `e0.customer is null` 写成 `c1_0.id is null`。
 - 在 NULL 列上可能为真的比较（`is null`、`coalesce`）经过路径时，lambdaQL 只为该比较添加 `e0.customer is not null`。因此这个比较也只对有客户的订单为真。
   `o.getCustomer() == null || o.getCustomer().getName() == null` 变成 `left join ... where e0.customer is null or (e0.customer is not null and j1.name is null)`。
 - 与值的比较遵循 SQL 语义。`!o.getCustomer().getName().equals(name)` 不返回没有客户的订单。
-- 以 `optional = false` 映射的必需关联总是 inner join。
+- 以 `optional = false` 映射的必需关联是 inner join。前一步是 `left join` 时，必需关联也是 `left join`。
 
 要查找**没有**客户的订单，请比较关联本身。不连接，直接检查外键列。
 <!-- region: SelectQueryTest.java#no-association -->
@@ -1165,7 +1242,6 @@ where o1_0.customer_id=1
 
 - 相同的路径获得一个别名。`where`、`orderBy`、`select` 共用该别名。
 - **只**在 `orderBy` 或 `select` 中使用的路径是 `left join`，因此在那里不会丢失行。同一路径也在 `where` 中使用时，`orderBy` 和 `select` 使用 `where` 的连接。
-- 两个实体的比较（`o.getCustomer() == c`）会被拒绝（`LQL-3011`）。请比较 id：`o.getCustomer().getId() == c.getId()`（这里 `c` 是捕获的对象，参阅 [3.7](#37-strings) 的 `rejected-forms` 示例）。
 
 示例代码：[`MappingRulesTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/MappingRulesTest.java)（`embedded-compare`）、[`SelectQueryTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/SelectQueryTest.java)（`inner-join`、`null-guard`、`no-association`、`fk-path`）。
 
@@ -1205,7 +1281,6 @@ lambdaQL 分析失败时，抛出包含代码 `[LQL-xxxx]` 和源代码行号的
 | 没有同等含义 SQL 函数的字符串方法（`LQL-3008`） | `o.getDescription().strip()`（支持的方法见 [3.7.1](#371-string-functions)） | 不支持 |
 | 实体的其他方法 | `o.calcSomething()` | 只使用 getter |
 | 实体集合路径 | `c.getOrders().size() > 0`（`Customer.orders`） | `exists` 子查询 |
-| 实体与实体的比较（`LQL-3011`） | `o.getCustomer() == c` | 比较 id |
 | 值对象的大小比较、与其他类型的比较（`LQL-3012`） | `o.getAddress().compareTo(a) > 0`（`Address` 为 `Comparable` 时） | 比较字段。支持相等比较 |
 | 调用方法的 null 捕获值 | `p == null` 时的 `o.getDescription().equals(p.trim())`、`o.getStatus() > p.intValue()`（`Double p`） | 在前面写 null 守卫（`p == null \|\| ...`），或在查询前检查 `p` |
 | `NaN` / `Infinity` 捕获值 | `o.getPrice() > Double.NaN` | 不要传入 NaN |

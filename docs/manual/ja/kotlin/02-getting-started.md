@@ -1,9 +1,6 @@
 <a id="2-getting-started-kotlin"></a>
 # 2. はじめよう（Kotlin）
 
-> [!IMPORTANT]
-> このページは韓国語版のマニュアルより古い内容です。最新のルールは[韓国語のページ](../../ko/kotlin/02-getting-started.md)を参照してください。
-
 [Kotlin トラック](README.md) | [マニュアルのホーム](../README.md) | 前: [1. 概要](../01-overview.md) | 次: [3. 条件](03-where.md) | [このページの Java 版](../java/02-getting-started.md)
 
 共通ページ: [1. 概要](../01-overview.md) · [11. エラーと言語](../11-errors-and-languages.md)
@@ -207,6 +204,7 @@ val qb = QueryBuilder(emf)
 
 `lambdaql-spring-boot-starter-boot4`（`-boot3`）を使うと、Spring Boot が `QueryBuilder` の Bean を作ります（[12.8](12-spring-data-jpa.md#128-the-querybuilder-bean) を参照）。
 スターターなしで使う場合は、下の例のように Bean を宣言してください。
+この Bean の `begin()` は、Spring のトランザクションではなくローカルトランザクションを開きます。`begin()` で Spring のトランザクションを開くには、`lambdaql-spring-data-jpa` の `SpringQueryBuilder` を使います（[14.4](14-transactions.md#144-local-mode-and-spring-mode)）。
 
 <!-- region: ManualKotlinStartTest.kt#spring-config -->
 ```kotlin
@@ -374,7 +372,7 @@ where c1_0.name=?
 <a id="getting-the-result"></a>
 ## 結果を受け取る
 
-クエリを実行する方法は `toList()` だけではありません。lambdaQL には結果関数が 6 つあります。
+クエリを実行する方法は `toList()` だけではありません。lambdaQL には結果関数が 7 つあります。
 
 | 関数 | 戻り値の型 | 呼べる場所 | 何をするか |
 |---|---|---|---|
@@ -384,6 +382,7 @@ where c1_0.name=?
 | `count()` | `Long` | `where` の後だけ | 条件に合う行の数を返します。 |
 | `exists()` | `Boolean` | `where` の後だけ | 合う行があれば `true` を返します。読むのは 1 行で、エンティティは読み込みません。 |
 | `toSet()` | `SequencedSet<T>` | `where` の後、および `orderBy` / `limit` / `offset` の後 | すべての行（または 1 ページ分）を、行の順序を保つ Set として返します。Set のサイズが行数より小さいと `IllegalStateException` を投げます。 |
+| `toStream()` | `Stream<T>` | `where` の後、および `orderBy` / `limit` / `offset` の後、`select` の後 | すべての行を、読みながら 1 つずつ渡すストリームを返します。使った後は閉じなければなりません。Spring の共有 `EntityManager` は、トランザクション（または open-in-view のように `EntityManager` が結び付いた範囲）の中でだけ使います（`LQL-4056`）。カーソルを開かない経路は例外です。 |
 
 「`where` の後」とは、`qb.from(...)` と `where { }` で得られるクエリ（型は `SelectQuery`）のことです。このマニュアルではこれを **where 段階** と呼びます。`where` なしで、`qb.from(...)` のすぐ後でもこれらの関数を呼べます。
 
@@ -579,6 +578,127 @@ assertEquals(2, tags.size)
 ```
 
 コード例: [`ManualKotlinStartTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinStartTest.kt)（`first`、`one`、`count`、`exists`、`to-set`、`to-set-check`）。
+
+<a id="tostream"></a>
+### `toStream()`
+
+<!-- region: KotlinStreamQueryTest.kt#to-stream -->
+```kotlin
+// the rows are read while the stream is used; use closes it (it holds a database cursor)
+qb.from(Order::class.java)
+    .where { it.isActive }
+    .orderBy { o -> asc(o.price) }
+    .toStream()
+    .use { rows -> rows.forEach { prices += it.price } }
+```
+
+ストリームは、行をすべてメモリーに載せるのではなく、使っている間にデータベースのカーソルから読みます。多くの行をファイルに書き出すときのように、リストが大きい場合に使います。
+
+- ストリームはデータベースのカーソルを保持するので、使った後は閉じなければなりません（`use`）。
+- 読んだエンティティは永続コンテキストに残ります。行が非常に多い場合は、途中で `EntityManager.clear()` を呼んで空にします。
+- keyset ページングの `before` は行を逆順に読む必要があるので、行をすべて読んでからストリームで渡します。`limit(0)` は空のストリームを返します。
+  コレクションの `fetch` があると、`toList()` と同じく行とコレクションをすべて読んでからストリームで渡します（[4.13](04-order-paging.md#413-fetching-associations) を参照）。この 3 つの場合はカーソルを開きません。
+
+**トランザクションのルール。** カーソルは 1 つの `EntityManager` とトランザクションに結び付いていなければなりません。ビルダーが使う `EntityManager` によって、`toStream()` は次のように動きます。
+
+| ビルダーの `EntityManager` | `toStream()` |
+|---|---|
+| `QueryBuilder(emf)` | ストリーム専用の `EntityManager` を開き、ストリームを閉じるときに閉じます。トランザクションは要りません。 |
+| 通常の `EntityManager` | その `EntityManager` で読みます。 |
+| Spring の共有 `EntityManager`、トランザクションの中 | そのトランザクションの中で読みます。 |
+| Spring の共有 `EntityManager`、トランザクションはなく `EntityManager` だけが結び付いている場合（open-in-view、`SUPPORTS`） | 読みます。ストリームを消費している間に同じ `EntityManager` で別のクエリを実行すると、ストリームが閉じます。実測したすべてのデータベースでそうなり、例外はデフォルトの fetch size の MariaDB だけです（実測）。 |
+| Spring の共有 `EntityManager`、結び付いた `EntityManager` なし（トランザクションの外） | `jakarta.persistence.TransactionRequiredException`（`LQL-4056`） |
+| トランザクションハンドル（`qb.begin()`） | ハンドルのトランザクションの中で読みます。ハンドルが終わる前にストリームを閉じなければなりません（[14. トランザクションハンドル](14-transactions.md#handle-states)）。 |
+
+結び付いた `EntityManager` がないときのエラーは、`toStream()` を呼んだ時点で発生します。カーソルを開く前で、最初の行を読む前です。
+`@Transactional` の中で呼ぶか、`TransactionTemplate` のように Spring が始めたトランザクションの中で呼びます。
+lambdaQL のトランザクションハンドル（`qb.begin()`）の中で呼んでもかまいません。Spring の外でも、ハンドルを使えば複数のクエリとストリームを 1 つのトランザクションで読めます（[14. トランザクションハンドル](14-transactions.md)）。
+
+<!-- region: KotlinStreamTransactionTest.kt#stream-needs-transaction -->
+```kotlin
+// a shared entity manager (Spring) without a transaction: the cursor is not opened, no row is read
+val e = assertThrows(TransactionRequiredException::class.java) {
+    qb.from(Order::class.java).orderBy { o -> asc(o.price) }.toStream()
+}
+```
+
+**大量の書き出し。** エンティティの代わりに必要な値だけを `select` で選び、`fetchSize` と一緒に読むと、行を 1 つずつ処理し、永続コンテキストにためません。
+
+<!-- region: KotlinStreamTransactionTest.kt#stream-export -->
+```kotlin
+// a large export inside a transaction: values (not entities) are read in parts and not kept in memory
+qb.from(Order::class.java)
+    .orderBy { o -> asc(o.price) }
+    .select { o -> OrderView(o.id, o.price) }
+    .fetchSize(500)
+    .toStream()
+    .use { rows -> rows.forEach { lines += "${it.id},${it.price}" } }
+```
+
+**エンティティのストリームのメモリー。** `readOnly()` が減らすのは、エンティティごとのコスト（変更検知用のスナップショット）だけです。読んだエンティティは引き続き永続コンテキストに残るので、メモリーは読んだ行数に比例して増えます。
+行が非常に多い場合は、エンティティの代わりに値を `select` します。
+
+**分割して読む条件とコスト。** ストリームだからといって、JDBC ドライバーが常に結果を分割して読むわけではありません。以下はドライバーのドキュメントに基づくもので、測定はしていません。
+
+- PostgreSQL は、トランザクションの中で `fetchSize` があるときに分割して読みます。
+- MySQL は、接続設定の `useCursorFetch=true` と `fetchSize` があるときに分割して読みます。設定がなければ、結果全体をメモリーに受け取ります。
+- MariaDB は、`fetchSize` を指定すると分割して読みます。指定しなければ、結果全体をメモリーに受け取ります。
+- Oracle は常にカーソルで読み、`fetchSize` が 1 回に取得する行数を決めます。
+- ストリームを閉じるまで接続とトランザクションを占有し、分割して読む分だけデータベースとの往復が増えます。
+- トランザクションが長くなると、データベースの負担になります。PostgreSQL は vacuum が遅れ、MySQL は undo の記録が増え、Oracle は ORA-01555（snapshot too old）が発生することがあります。
+
+**MySQL のストリーミングモード。** JDBC の fetch size のヒントに `Int.MIN_VALUE` を使う MySQL のストリーミングモードは、次のように動きました（実測）。
+
+- ストリームを読んでいる間、同じ接続の別の SQL が失敗し、`LAZY` の関連を読む SQL も失敗します。
+- `useCursorFetch=true` と一緒に使うと、ストリームを閉じるときに無期限に待つことがあります。
+
+`fetchSize(n)` は 1 以上だけを受け取るので（`LQL-4055`）、この値は `hint("org.hibernate.fetchSize", Int.MIN_VALUE)` で渡します。このヒントと `useCursorFetch=true` は一緒に使いません。
+
+**ストリームと関連。** ストリームを読んでいる間に `LAZY` の関連を読むと、行ごとに SQL が 1 つずつ余分に実行され、MySQL のストリーミングモードではその SQL が失敗します。
+ストリームで関連を使うには、to-one の `fetch` を使って本クエリで一緒に読みます。to-one の `fetch` は本クエリの結合なので、1 つのカーソルで読みます（[4.13](04-order-paging.md#413-fetching-associations) を参照）。
+
+コード例: [`KotlinStreamQueryTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinStreamQueryTest.kt)（`to-stream`）、[`KotlinStreamTransactionTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinStreamTransactionTest.kt)（`stream-needs-transaction`、`stream-export`）。
+
+<a id="read-only-and-hints"></a>
+### 読み取り専用とクエリのヒント
+
+<!-- region: KotlinQueryHintsTest.kt#read-only -->
+```kotlin
+// entities read only to show them: no snapshot for dirty checking, so changes are not written
+val rows = qb.from(Order::class.java)
+    .where { it.isActive }
+    .orderBy { o -> asc(o.price) }
+    .readOnly()
+    .toList()
+```
+
+<!-- region: KotlinQueryHintsTest.kt#hints -->
+```kotlin
+// the JDBC fetch size for a large read, and any JPA hint: here a time limit in milliseconds
+val prices = qb.from(Order::class.java)
+    .orderBy { o -> asc(o.price) }
+    .fetchSize(500)
+    .hint("jakarta.persistence.query.timeout", 5000)
+    .toStream()
+    .use { rows -> rows.map { it.price }.toList() }
+
+// when the application starts (without Spring Boot): loads the HQL parser and the lambda analysis
+QueryBuilder(emf).warmUp()
+```
+
+- `readOnly()` は、Hibernate が読んだエンティティの変更検知用のスナップショットを作らないようにします。大きなリストで、メモリーと flush のコストが減ります。
+  読み取り専用で読んだエンティティは、値を変えても DB に反映されません。同じ永続コンテキストにすでにあったエンティティはそのままです。
+- `fetchSize(n)` は、JDBC ドライバーが 1 回に取得する行数です。動作はドライバーごとに異なります。Oracle はデフォルトが 10 行で、PostgreSQL はトランザクションの中でだけ分割して読み、MySQL は接続設定の `useCursorFetch=true` がないと分割して読みません（ドライバーのドキュメントに基づく、未測定）。
+- `hint(name, value)` は、JPA のクエリのヒントをそのまま渡します。例: `jakarta.persistence.query.timeout`（ミリ秒）、`org.hibernate.comment`。
+- 3 つのメソッドは、クエリのどの段階で呼んでもかまいません。`where` 段階で呼んでから `orderBy`、`select`、結合へ続けても、同じヒントが適用されます。
+- `fetchSize` に 1 より小さい値を渡すと `IllegalArgumentException` です（`LQL-4055`）。
+- Spring の `@Transactional(readOnly = true)` の中では、Spring がすでにセッション全体を読み取り専用にしています。
+
+**起動時のウォームアップ。** 新しい JVM の最初のクエリには、Hibernate の HQL パーサーを読み込むコスト（約 110ms）と、lambdaQL が最初のラムダ式を解析するコスト（約 26ms）が加わります（実測）。
+`warmUp()` は、最初のエンティティでラムダ式を解析し、HQL はパースだけを行って、このコストをアプリケーションの起動時に移します。データベースには何も送りません。
+Spring Boot では、lambdaQL が起動時に自動でウォームアップします（[12.8](12-spring-data-jpa.md#128-the-querybuilder-bean) を参照）。Spring なしで使う場合は、上の例のように直接呼びます。
+
+コード例: [`KotlinQueryHintsTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinQueryHintsTest.kt)（`read-only`、`hints`）。
 
 <a id="things-to-know"></a>
 ## 知っておくこと

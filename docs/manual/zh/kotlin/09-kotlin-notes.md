@@ -1,9 +1,6 @@
 <a id="9-kotlin-notes"></a>
 # 9. Kotlin 说明
 
-> [!IMPORTANT]
-> 本页比韩文手册旧。最新规则请参见[韩文页面](../../ko/kotlin/09-kotlin-notes.md)。
-
 [Kotlin 路线](README.md) | [手册首页](../README.md) | 上一章：[8. 存储过程与数据库函数](08-procedures-functions.md) | 下一章：[10. 规则与限制](10-rules-and-limits.md) | [本页的 Java 版本：9. Java 说明](../java/09-java-notes.md)
 
 公共页面：[1. 概述](../01-overview.md) · [11. 错误与语言](../11-errors-and-languages.md)
@@ -524,7 +521,7 @@ assertEquals("select e0 from Order e0 where e0.status = 1", inline.toHql().hql()
 | `==`、`!=` | 支持（[9.4](#94-equality----and-areequal)） |
 | `===`、`!==` | 支持，值比较 |
 | enum `==` | 支持 |
-| 实体 `==` 实体 | **拒绝**（`LQL-3011`）。请比较 id |
+| 实体 `==` 实体 | 支持，比较 id（见 [3.13](03-where.md#313-association-paths)） |
 | 值对象（`@Embedded`）`==`、`!=` | 支持。按列展开（见 [3.13](03-where.md#313-association-paths)）。大小比较是 `LQL-3012` |
 | `+ - *`、一元 `-` | 支持 |
 | `%` | 支持，输出为 `mod` |
@@ -691,7 +688,7 @@ KC1 到 KC5 在加载 Lambda 表达式时就会被发现。在这些情况下 la
 | KC10 | *（已被 D21 移除）* | – | – |
 | KC11 | 自己定义的非 inline 扩展函数或扩展属性，实体的 `operator` 函数 | lambdaQL 看不到调用的内部 | 改为 `inline fun`，或直接写出条件 |
 | KC12 | 对捕获的变量使用 `n++` | Lambda 表达式写入了一个变量 | 在 Lambda 表达式外部计算该值 |
-| KC13 | 实体 `==` 实体（`it.customer == c`） | 不支持（`LQL-3011`） | `it.customer?.id == c.id` |
+| KC13 | *（已被 D82 移除）* | – | – |
 | KC14 | `isNaN()` | 不支持 | 不要存储 NaN。见 [10.5](10-rules-and-limits.md#105-kotlin-and-sql-differences) |
 | KC15 | `@JvmField` 实体属性 | 是字段访问，而不是 getter | 普通的 `var` / `val` |
 | KC16 | 被改名（mangled）的 getter 名：`internal` 属性、`value class`、`@get:JvmName` | getter 无法映射到 JPA 属性 | 公开的普通属性 |

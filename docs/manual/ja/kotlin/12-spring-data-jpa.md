@@ -1,9 +1,6 @@
 <a id="12-spring-data-jpa-kotlin"></a>
 # 12. Spring Data JPA（Kotlin）
 
-> [!IMPORTANT]
-> このページは韓国語版のマニュアルより古い内容です。最新のルールは[韓国語のページ](../../ko/kotlin/12-spring-data-jpa.md)を参照してください。
-
 [Kotlin トラック](README.md) | [マニュアルのホーム](../README.md) | 前: [11. エラーと言語](../11-errors-and-languages.md) | 次: [13. Spring Boot 3 と 4](../13-spring-boot-versions.md) | [このページの Java 版](../java/12-spring-data-jpa.md)
 
 ---
@@ -19,9 +16,9 @@ Spring Data JPA では、リポジトリーのインターフェースを書き�
 | 構成要素 | 機能 | 節 |
 |---|---|---|
 | `LambdaQlExecutor<T>` | すべてのリポジトリーで、ラムダ式の条件で `findAll`、`findSet`、`findFirst`、`findOne`、`count`、`exists`、`query()` を実行 | [12.3](#123-repository-setup)、[12.4](#124-executor-methods) |
-| Spring の `Sort` と `Pageable` | `findAll(where, sort)`、`findSet(where, sort)`、Spring の `Page` を返す `findAll(where, pageable)` | [12.5](#125-spring-sort-and-pageable) |
+| Spring の `Sort` と `Pageable` | `findAll(where, sort)`、`findSet(where, sort)`、Spring の `Page` を返す `findAll(where, pageable)`、`Slice` を返す `findSlice(where, pageable)`、`Window` を返す `findScroll(where, sort, limit, position)`、`Stream` を返す `findStream`、Spring の `FluentQuery` の形の `findBy(where, q -> ...)` | [12.5](#125-spring-sort-and-pageable) |
 | 更新、削除、挿入、upsert | `deleteAll { ... }`、`updateOne({ ... }) { ... }` のような短縮メソッドが、1 回の呼び出しで文を実行。`updateQuery()`、`deleteQuery()`、`insertQuery()`、`upsertQuery()` が、リポジトリーのエンティティに対して [7. 更新、挿入、削除](07-dml.md) の文を始める。どれも呼び出し側のトランザクションが必要 | [12.4](#124-executor-methods)、[12.6](#126-transactions-and-exceptions) |
-| `QueryBuilder` の Bean | サービスで使う `QueryBuilder` の Bean を Spring Boot が作る | [12.8](#128-the-querybuilder-bean) |
+| `QueryBuilder` の Bean | サービスで使う `QueryBuilder` の Bean を Spring Boot が作る。`begin()` は Spring のトランザクションのハンドルを開く（[14. トランザクションハンドル](14-transactions.md)） | [12.8](#128-the-querybuilder-bean) |
 
 <a id="122-modules"></a>
 ## 12.2 モジュール
@@ -164,6 +161,10 @@ interface KtMemberRepository : JpaRepository<Member, Long>, LambdaQlExecutor<Mem
 | `findAll(Where<T>, SortSpec<T>)` | `List<T>` | 条件に合うすべての行をソートして返す |
 | `findAll(Where<T>, Sort)` | `List<T>` | Spring の `Sort` でソート（[12.5](#125-spring-sort-and-pageable) を参照）。`Sort.unsorted()` はソートなし |
 | `findAll(Where<T>, Pageable)` | `Page<T>` | 1 ページ。count クエリは必要なときだけ実行。`Pageable.unpaged()` はすべての行 |
+| `findSlice(Where<T>, Pageable)` | `Slice<T>` | 全体の件数のない 1 ページ。count クエリなし |
+| `findScroll(Where<T>, Sort, int, ScrollPosition)` | `Window<T>` | offset または keyset のスクロール。`Sort` と `int`（ウィンドウのサイズ）を省いたオーバーロードもある（[12.5](#slice-and-scroll) を参照） |
+| `findStream(Where<T>)`、`findStream(Where<T>, Sort)` | `Stream<T>` | 使っている間に行を読むストリーム。トランザクションの中で使い、使った後は閉じる（[下](#stream-and-findby) を参照） |
+| `findBy(Where<T>, Function)` | 関数の結果 | Spring の `FetchableFluentQuery` で実行（`JpaSpecificationExecutor.findBy` と同じ形、[下](#stream-and-findby) を参照） |
 | `findSet(Where<T>)` | `SequencedSet<T>` | 条件に合うすべての行を Set で返す。順序は決まっていない（`findAll(Where<T>)` と同じ）。`distinct` なし。Set のサイズが行数より小さいと `IllegalStateException`（[`toSet()`](02-getting-started.md#toset) を参照） |
 | `findSet(Where<T>, SortSpec<T>)` | `SequencedSet<T>` | 条件に合うすべての行を、ソートの順に Set で返す |
 | `findSet(Where<T>, Sort)` | `SequencedSet<T>` | 上と同じ。Spring の `Sort` でソート（[12.5](#125-spring-sort-and-pageable) を参照） |
@@ -357,6 +358,72 @@ assertEquals("PropertyReferenceException", unknown.javaClass.simpleName)
 val page: Page<Member> = repository.findAll({ it.isActive }, PageRequest.of(1, 2, Sort.by("name")))
 ```
 
+<a id="slice-and-scroll"></a>
+### `Slice` とスクロール（`Window`）
+
+<!-- region: ManualKotlinRepositoryTest.kt#slice-scroll -->
+```kotlin
+// a page without the total: no count query, hasNext() tells if more rows follow
+val slice: Slice<Member> = repository.findSlice({ it.isActive }, PageRequest.of(0, 2, byName))
+
+// keyset scrolling: each window continues after the last row of the window before
+val first: Window<Member> = repository.findScroll({ it.isActive }, byName, 2, ScrollPosition.keyset())
+val next: Window<Member> = repository.findScroll({ it.isActive }, byName, 2, first.positionAt(first.size() - 1))
+```
+
+`findSlice(where, pageable)` は、全体の件数のないページ（`Slice`）を返します。
+
+- ページサイズより 1 行多く読んで次のページがあるか（`hasNext()`）を確認するので、count クエリを実行しません。
+- ソートとタイブレーカーの id は `findAll(where, pageable)` と同じです。
+
+`findScroll(where, sort, limit, position)` は、Spring の `Window` を返します。
+
+- `ScrollPosition.keyset()` で始めると、keyset ページング（[4.8](04-order-paging.md#keyset-paging)）です。`window.positionAt(i)` のキーはソートプロパティと id の値で、次の呼び出しはその行の次から読みます。
+- `ScrollPosition.backward(keys)` は、その行の前の行を読みます。ウィンドウの行はソートの順序を保ちます。
+- `ScrollPosition.offset()` で始めると、offset で読みます。
+- `limit` より 1 行多く読んで、その方向に行がまだあるか（`window.hasNext()`）を確認します。
+- ソートがなければ、keyset のスクロールは id でソートします。
+- 位置のキーにソートプロパティの値がなければ `IllegalArgumentException` です（`LQL-4053`）。リポジトリーを通すと、Spring が `InvalidDataAccessApiUsageException` に変換します。
+
+`Sort` とウィンドウのサイズは省けます（`findScroll(where, position)`、`findScroll(where, limit, position)`、`findScroll(where, sort, position)`）。ソートがなければ keyset のスクロールは id の順で、ウィンドウのサイズがなければ、位置からのすべての行を 1 つのウィンドウに入れます。
+
+コード例: [`ManualKotlinRepositoryTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/spring-data-jpa/src/test/kotlin/org/lambdaql/spring/ManualKotlinRepositoryTest.kt)（`slice-scroll`）。
+
+<a id="stream-and-findby"></a>
+### ストリームと `findBy`
+
+<!-- region: ManualKotlinRepositoryTest.kt#find-stream -->
+```kotlin
+// inside a transaction; use closes the stream
+repository.findStream({ it.isActive }, byName).use { rows -> rows.forEach { names += it.name } }
+```
+
+<!-- region: ManualKotlinRepositoryTest.kt#find-by -->
+```kotlin
+// the same form as JpaSpecificationExecutor.findBy
+val top2: List<Member> = repository.findBy({ it.isActive }) { q -> q.sortBy(byName).limit(2).all() }
+val count: Long = repository.findBy({ it.isActive }) { q -> q.count() }
+// every row: the methods without the condition
+val firstOfAll: Optional<Member> = repository.findBy { q -> q.sortBy(byName).first() }
+```
+
+`findStream` は、行をすべてメモリーに載せるのではなく、使っている間にデータベースのカーソルから読みます（[`toStream()`](02-getting-started.md#tostream) を参照）。Spring Data JPA の `Stream` のメソッドと同じく、トランザクションの中で使い、使った後は閉じます。
+
+トランザクションの外で呼ぶと、カーソルを開く前に `jakarta.persistence.TransactionRequiredException`（`LQL-4056`）が発生し、リポジトリーを通すと、Spring が `InvalidDataAccessApiUsageException` に変換します。原因の例外が `TransactionRequiredException` です。
+`@Transactional` の中、Spring モードのトランザクションハンドル（[14.4](14-transactions.md#spring-mode)）の中、open-in-view では動きます。大量の書き出しの例と、分割して読む条件は [`toStream()`](02-getting-started.md#tostream) にあります。
+
+`findBy(where, q -> ...)` は `JpaSpecificationExecutor.findBy` と同じ形です。`q` は Spring の `FluentQuery.FetchableFluentQuery<T>` です。
+
+- `sortBy(Sort)` と `limit(int)` を指定した後、`all()`、`first()`、`firstValue()`、`one()`、`oneValue()`、`page(Pageable)`、`slice(Pageable)`、`scroll(ScrollPosition)`、`stream()`、`count()`、`exists()` のどれかで実行します。
+- `sortBy` は、Spring Data と同じくソートを後ろに付け加えます。`page` と `slice` は、このソートの次に `Pageable` のソートを適用します。
+- `one()` と `oneValue()` は、2 行以上なら `IncorrectResultSizeDataAccessException` です。
+- `as(Class)` と `project(...)` はサポートしません（`UnsupportedOperationException`、`LQL-4054`）。値の選択には `query().where(...).select(...)` を使います。
+
+**条件のない形。** `findSlice(Pageable)`、`findScroll(...)` の 4 種類、`findStream()`、`findStream(Sort)`、`findBy(q -> ...)` は、条件なしですべての行に対して実行します。
+リスト、ページ、件数は、Spring Data の `findAll()`、`findAll(Pageable)`、`count()` をそのまま使います。条件のない存在の確認、最初の行、Set は、`query().exists()`、`query().orderBy(...).first()`、`query().toSet()` と書きます。
+
+コード例: [`ManualKotlinRepositoryTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/spring-data-jpa/src/test/kotlin/org/lambdaql/spring/ManualKotlinRepositoryTest.kt)（`find-stream`、`find-by`）。
+
 **リクエストパラメーターで受け取るソート。** Spring MVC は、`?page=1&size=20&sort=name,desc` のようなリクエストパラメーターから `Pageable` を作れます。
 ソートポリシーも `@Sortable` フィールドもなければ、永続プロパティはすべて受け付けるので、利用者はどのカラムでもソートできます。このとき lambdaQL は、エンティティと名前ごとに 1 回、`LQL-5003` を `INFO` レベルでログに出します。
 一部の名前だけを許可するには、下のソートポリシーを使ってください。
@@ -421,9 +488,13 @@ open class KtLambdaQlConfig {
             .alias("level") { it.grade })
 
     @Bean
-    open fun queryBuilder(entityManagerFactory: EntityManagerFactory) =
-        // the same as the auto-configuration: a shared, transaction-bound EntityManager
-        QueryBuilder(SharedEntityManagerCreator.createSharedEntityManager(entityManagerFactory))
+    open fun queryBuilder(
+        entityManagerFactory: EntityManagerFactory,
+        transactionManagers: ObjectProvider<PlatformTransactionManager>,
+    ): QueryBuilder =
+        // the same as the auto-configuration: a shared, transaction-bound EntityManager, and begin() opens
+        // Spring transactions (a plain QueryBuilder here would open local transactions in begin())
+        SpringQueryBuilder(SharedEntityManagerCreator.createSharedEntityManager(entityManagerFactory), transactionManagers)
 }
 ```
 
@@ -457,12 +528,14 @@ assertThrows<SortNotAllowedException> { repository.findAll({ it.isActive }, Sort
 更新、削除、挿入、upsert には、呼び出し側のトランザクションが必要です。短縮メソッド（`deleteAll`、`updateOne` など）、ビルダー（`updateQuery()` など）、`QueryBuilder` の Bean のどれも同じです。
 
 サービスのメソッドに `@Transactional` を付けるか、`TransactionTemplate` を使ってください。トランザクションがなければ、SQL を送る前に呼び出しが失敗します。
+`QueryBuilder` の Bean のトランザクションハンドル（`qb.begin()`、`qb.transaction(...)`）も、Spring のトランザクションを開きます（[14. トランザクションハンドル](14-transactions.md)）。
 
 | 場合 | 動作 |
 |---|---|
 | `@Transactional` の中の選択 | lambdaQL は同じトランザクションで実行され、まだ flush されていない変更も照会します。ロールバックの後は、lambdaQL からもその変更は照会されません |
 | `@Transactional` または `TransactionTemplate` の中の更新、削除、挿入、upsert | そのトランザクションで実行され、トランザクションと一緒にロールバックされます |
 | トランザクションの外の更新、削除、挿入、upsert | SQL を送る前に失敗します。何も変更しません（次の表を参照） |
+| トランザクションハンドル（`qb.begin()`）の中の選択、更新、削除、挿入、upsert | ハンドルが始めた `REQUIRES_NEW` トランザクションで実行されます。リポジトリーの呼び出しも同じトランザクションに参加します（[14.4](14-transactions.md#spring-mode)） |
 
 DML を自分のトランザクションで実行するビルダーは、`QueryBuilder(entityManagerFactory)` だけです（[7.8](07-dml.md#transactions) を参照）。Spring のアプリケーションでは、このビルダーを使わないでください（[12.8](#128-the-querybuilder-bean) を参照）。
 
@@ -519,6 +592,7 @@ class KtMemberRepositoryCustomImpl(private val em: EntityManager) : KtMemberRepo
 Spring Boot では、自動構成 `org.lambdaql.spring.boot.LambdaQlAutoConfiguration` が `QueryBuilder` の Bean を作ります。1 つのリポジトリーに属さないクエリは、この Bean をサービスに注入して書きます。
 
 - Bean は、トランザクションに結び付く Spring の共有 `EntityManager` を使います。そのため、リポジトリーのメソッドと同じく、クエリが現在のトランザクションに参加します。
+- Bean のクラスは、`QueryBuilder` を継承した `org.lambdaql.spring.SpringQueryBuilder` です。違うのは、`begin()` が Spring の `REQUIRES_NEW` トランザクションを開く点だけです（[14.4](14-transactions.md#spring-mode)）。注入は `QueryBuilder` 型で受け取ります。
 - Bean は、`EntityManagerFactory` がちょうど 1 つで、利用者が `QueryBuilder` の Bean を別に定義していない場合にだけ作られます。
 - リポジトリーのメソッド（`LambdaQlExecutor<T>`）には、この Bean は要りません。
 - この Bean で作った更新、削除、挿入、upsert の文にも、リポジトリーのメソッドと同じく呼び出し側のトランザクションが必要です。トランザクションがなければ、SQL を送る前に `TransactionRequiredException` が発生します。
@@ -539,13 +613,67 @@ open class KtMemberService(private val qb: QueryBuilder) {
 
 Spring Boot なしで使う場合や、`EntityManagerFactory` の Bean が 2 つ以上ある場合は、Bean を自分で作ってください。自動構成と同じく、共有 `EntityManager` を使います。
 [12.5](#sort-policy-with-spring) の `KtLambdaQlConfig` にある `queryBuilder` の Bean がその例です。この Bean は自動構成の Bean の代わりになり（`QueryBuilder` の Bean は `queryBuilder` の 1 つだけ）、呼び出し側のトランザクションに参加します。
+この Bean は `SpringQueryBuilder` なので、`begin()` が Spring のトランザクションを開きます。`QueryBuilder(共有 EntityManager)` で作った Bean も、クエリは現在のトランザクションに参加しますが、`begin()` はローカルトランザクションを開きます（[14.4](14-transactions.md#144-local-mode-and-spring-mode)）。
+`begin()` は、1 つだけのトランザクションマネージャー、または `@Primary` のものを使います。そのトランザクションマネージャーが、この Bean の永続化ユニットを管理していなければなりません。
+
+**永続化ユニットが 2 つ以上の場合。** `EntityManagerFactory` の Bean が 2 つ以上あれば、永続化ユニットごとにビルダーを作り、各ビルダーにそのユニットのトランザクションマネージャーを渡します。
+`ObjectProvider` を受け取るコンストラクターは、`@Primary` のトランザクションマネージャーを使います。そのトランザクションマネージャーが管理していない永続化ユニットのビルダーでは、`begin()` は、始めたトランザクションをロールバックして `LQL-4064` で失敗します（[14.4](14-transactions.md#spring-mode)）。
+下の Bean の名前（`secondEntityManagerFactory`、`secondTransactionManager`）は例です。
+
+<!-- region: ManualKotlinBeansTest.kt#second-unit-query-builder -->
+```kotlin
+/** A QueryBuilder for a second persistence unit, with that unit's own transaction manager. */
+@Configuration
+open class KtSecondUnitConfig {
+
+    @Bean
+    open fun secondQueryBuilder(
+        @Qualifier("secondEntityManagerFactory") second: EntityManagerFactory,
+        @Qualifier("secondTransactionManager") secondTransactionManager: PlatformTransactionManager,
+    ): QueryBuilder =
+        // begin() uses the transaction manager of this persistence unit, not the @Primary one
+        SpringQueryBuilder(SharedEntityManagerCreator.createSharedEntityManager(second), secondTransactionManager)
+}
+```
+
+**サービスのトランザクションの指定。** 2 つ目のユニットのビルダーで更新、削除、挿入、upsert を実行するサービスのメソッドは、そのユニットのトランザクションマネージャーが開いたトランザクションの中で実行しなければなりません。
+名前のない `@Transactional` は `@Primary` のトランザクションマネージャーを使い、そのトランザクションには 2 つ目のユニットの共有 `EntityManager` は参加しません。
+`@Transactional(transactionManager = "secondTransactionManager")` をメソッドごとに繰り返す代わりに、この設定を持つ合成アノテーションを 1 回定義して使います。
+合成アノテーションは Spring の一般的な機能です。lambdaQL はトランザクションマネージャーを別に登録しないので、lambdaQL 専用のアノテーションはありません。
+
+<!-- region: ManualKotlinBeansTest.kt#composed-transactional -->
+```kotlin
+/** `@Transactional` with the transaction manager of the second unit, written once. */
+@Target(AnnotationTarget.CLASS, AnnotationTarget.FUNCTION)
+@Retention(AnnotationRetention.RUNTIME)
+@Transactional(transactionManager = "secondTransactionManager")
+annotation class SecondTx
+
+@Service
+open class KtSecondUnitService(@Qualifier("secondQueryBuilder") private val qb: QueryBuilder) {
+
+    @SecondTx
+    open fun gradeInactive(grade: Int): Int =
+        // runs in a transaction of secondTransactionManager, like @Transactional(transactionManager = "...")
+        qb.update(Member::class.java).set { it.grade = grade }.where { !it.isActive }.execute()
+}
+```
+
+- `@SecondTx` を付けた関数は、`secondTransactionManager` が始めたトランザクションで実行されます。
+- 同じ更新をトランザクションなしで呼ぶと、SQL を送る前に `TransactionRequiredException` が発生します（[12.6](#126-transactions-and-exceptions) を参照）。
+- クラスと関数の `open` は、Spring がトランザクションのプロキシを作るときに必要です。Kotlin の Spring コンパイラープラグイン（`kotlin("plugin.spring")`）を使えば省略できます。
+- テストは、1 つの永続化ユニットに 2 つのトランザクションマネージャーを置き、2 つ目のトランザクションマネージャーだけがトランザクションを始めたことを確認します。
 
 `SharedEntityManagerCreator` は Spring のクラス（`org.springframework.orm.jpa`）です。
 Spring のアプリケーションでは、`QueryBuilder(entityManagerFactory)` を使わないでください。このビルダーはクエリごとに自分の `EntityManager` を開き、この `EntityManager` は Spring のトランザクションに参加しません。
 
 **`@DataJpaTest` のテスト。** `@DataJpaTest` のスライステストは、一部の自動構成だけを読み込みます。リポジトリーのメソッドは動きますが、`QueryBuilder` の Bean は作られません。
 
-コード例: [`ManualKotlinRepositories.kt`](https://github.com/lambdaql/lambdaql/blob/main/spring-data-jpa/src/test/kotlin/org/lambdaql/spring/ManualKotlinRepositories.kt)（`service`）。
+**起動時のウォームアップ。** lambdaQL の自動構成は、すべてのシングルトンの Bean を作った後、Web サーバーがリクエストを受け付ける前に、HQL パーサーとラムダ式の解析器をウォームアップします（[結果を受け取る節のウォームアップ](02-getting-started.md#read-only-and-hints) を参照）。
+最初のリクエストから約 110ms と 26ms（実測、新しい JVM の場合）がなくなる代わりに、アプリケーションの起動がその分だけ長くなります。データベースには何も送らず、失敗しても警告ログを残すだけで起動を続けます。
+無効にするには、`lambdaql.warm-up.enabled=false` を設定します。その他の設定は [12.11](#1211-settings) にまとめています。
+
+コード例: [`ManualKotlinRepositories.kt`](https://github.com/lambdaql/lambdaql/blob/main/spring-data-jpa/src/test/kotlin/org/lambdaql/spring/ManualKotlinRepositories.kt)（`service`）、[`ManualKotlinBeansTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/spring-data-jpa/src/test/kotlin/org/lambdaql/spring/ManualKotlinBeansTest.kt)（`beans`、`second-unit-query-builder`、`composed-transactional`）。
 
 <a id="129-kotlin-compile-settings"></a>
 ## 12.9 Kotlin のコンパイルの設定
@@ -574,6 +702,25 @@ Kotlin 2.2 未満の動作は、`-jvm-default=disable` で再現した結果で�
 
 - **Spring Boot のバージョン。** Spring Boot 3.5 と 4.1 以外のバージョンは確認していません（[13. Spring Boot 3 と 4](../13-spring-boot-versions.md) を参照）。
 - Spring の `Sort` の **`ignoreCase()`**。
+
+<a id="1211-settings"></a>
+## 12.11 設定の一覧
+
+lambdaQL の設定の名前は、すべて `lambdaql.` で始まります。設定ごとに読み取る場所が違うので、「設定する場所」の列を確認してください。
+
+| 設定 | 値（デフォルト） | 設定する場所 | 説明 |
+|---|---|---|---|
+| `lambdaql.sort.mode` | `OFF`、`INFO`（デフォルト）、`WARN`、`STRICT` | Spring のプロパティ | 外部のソートのポリシーのモード（[12.5](#sort-policy-with-spring)） |
+| `lambdaql.sort.allow.<Entity>` | 許可するパスをカンマで区切る（デフォルトなし） | Spring のプロパティ | エンティティごとの許可するソートのパス（[12.5](#sort-policy-with-spring)） |
+| `lambdaql.sort.alias.<Entity>.<外部の名前>` | パス（デフォルトなし） | Spring のプロパティ | 外部のソートの名前の別名（[12.5](#sort-policy-with-spring)） |
+| `lambdaql.sargable.mode` | `OFF`、`WARN`（デフォルト）、`STRICT` | Spring のプロパティ | インデックスを使えない条件の扱い（[12.5](#sort-policy-with-spring)、[8.9](08-procedures-functions.md#89-warning-functions-on-columns-and-indexes-sargable)） |
+| `lambdaql.warm-up.enabled` | `true`（デフォルト）、`false` | Spring のプロパティ | 起動時のウォームアップ（[12.8](#128-the-querybuilder-bean)） |
+| `lambdaql.functions.classes` | DB 関数のインターフェースのバイナリー名をカンマで区切る（デフォルトなし） | Hibernate のプロパティ。Spring Boot では `spring.jpa.properties.lambdaql.functions.classes` | 起動時に登録する DB 関数（[8.7](08-procedures-functions.md#registration-optional)） |
+| `lambdaql.locale` | 言語タグ。例: `en`、`ja`、`ko`、`zh`（デフォルト: JVM のデフォルトロケール） | JVM のシステムプロパティ。例: `-Dlambdaql.locale=ja` | メッセージの言語（[11. エラーと言語](../11-errors-and-languages.md#how-lambdaql-chooses-the-language)） |
+
+- Spring のプロパティは自動構成が読みます。自動構成が動くのは、`EntityManagerFactory` がちょうど 1 つのときだけです（[12.8](#128-the-querybuilder-bean)）。それ以外の場合は、`SortPolicy.register(emf, policy)` と `SargablePolicy.register(emf, mode)` を直接呼びます。
+- `lambdaql.functions.classes` は Hibernate が読みます。Spring Boot の `application.properties` では、接頭辞 `spring.jpa.properties.` を付けないと Hibernate に渡りません。
+- `lambdaql.locale` は JVM のシステムプロパティとしてだけ読みます。`application.properties` に書いても適用されません。コードでは `LqlMessages.setLocale(...)` を呼びます。
 
 ---
 

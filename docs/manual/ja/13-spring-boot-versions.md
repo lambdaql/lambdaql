@@ -1,7 +1,7 @@
 <a id="13-spring-boot-3-and-4"></a>
 # 13. Spring Boot 3 と 4
 
-[マニュアルのホーム](README.md) | トラック: [Java](java/README.md) | [Kotlin](kotlin/README.md) | 前: 12. Spring Data JPA（[Java](java/12-spring-data-jpa.md) | [Kotlin](kotlin/12-spring-data-jpa.md)）
+[マニュアルのホーム](README.md) | トラック: [Java](java/README.md) | [Kotlin](kotlin/README.md) | 前: 12. Spring Data JPA（[Java](java/12-spring-data-jpa.md) | [Kotlin](kotlin/12-spring-data-jpa.md)） | 次: 14. トランザクションハンドル（[Java](java/14-transactions.md) | [Kotlin](kotlin/14-transactions.md)）
 
 このページは両方の言語向けです。
 
@@ -106,4 +106,4 @@ JDK 24 での実行は確認していません（未検証）。
 
 ---
 
-[マニュアルのホーム](README.md) | 前: 12. Spring Data JPA（[Java](java/12-spring-data-jpa.md) | [Kotlin](kotlin/12-spring-data-jpa.md)）
+[マニュアルのホーム](README.md) | 前: 12. Spring Data JPA（[Java](java/12-spring-data-jpa.md) | [Kotlin](kotlin/12-spring-data-jpa.md)） | 次: 14. トランザクションハンドル（[Java](java/14-transactions.md) | [Kotlin](kotlin/14-transactions.md)）

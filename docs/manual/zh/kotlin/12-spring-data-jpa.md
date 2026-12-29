@@ -1,9 +1,6 @@
 <a id="12-spring-data-jpa-kotlin"></a>
 # 12. Spring Data JPA（Kotlin）
 
-> [!IMPORTANT]
-> 本页比韩文手册旧。最新规则请参见[韩文页面](../../ko/kotlin/12-spring-data-jpa.md)。
-
 [Kotlin 路线](README.md) | [手册首页](../README.md) | 上一章：[11. 错误与语言](../11-errors-and-languages.md) | 下一章：[13. Spring Boot 3 与 4](../13-spring-boot-versions.md) | [本页的 Java 版本](../java/12-spring-data-jpa.md)
 
 ---
@@ -19,9 +16,9 @@ repository 继承这个接口，自己编写的查询方法则写成使用 lambd
 | 组成部分 | 功能 | 小节 |
 |---|---|---|
 | `LambdaQlExecutor<T>` | 在每个 repository 中用 Lambda 表达式条件执行 `findAll`、`findSet`、`findFirst`、`findOne`、`count`、`exists`、`query()` | [12.3](#123-repository-setup)、[12.4](#124-executor-methods) |
-| Spring `Sort` 和 `Pageable` | `findAll(where, sort)`、`findSet(where, sort)`，以及返回 Spring `Page` 的 `findAll(where, pageable)` | [12.5](#125-spring-sort-and-pageable) |
+| Spring `Sort` 和 `Pageable` | `findAll(where, sort)`、`findSet(where, sort)`、返回 Spring `Page` 的 `findAll(where, pageable)`、返回 `Slice` 的 `findSlice(where, pageable)`、返回 `Window` 的 `findScroll(where, sort, limit, position)`、返回 `Stream` 的 `findStream`、Spring `FluentQuery` 形式的 `findBy(where, q -> ...)` | [12.5](#125-spring-sort-and-pageable) |
 | 更新、删除、插入、Upsert | `deleteAll { ... }`、`updateOne({ ... }) { ... }` 等快捷方法一次调用就执行一条语句。`updateQuery()`、`deleteQuery()`、`insertQuery()`、`upsertQuery()` 针对 repository 的实体开始 [7. 更新、插入、删除](07-dml.md) 中的语句。都需要调用方的事务 | [12.4](#124-executor-methods)、[12.6](#126-transactions-and-exceptions) |
-| `QueryBuilder` bean | Spring Boot 创建供服务使用的 `QueryBuilder` bean | [12.8](#128-the-querybuilder-bean) |
+| `QueryBuilder` bean | Spring Boot 创建供服务使用的 `QueryBuilder` bean。`begin()` 打开 Spring 事务句柄（[14. 事务句柄](14-transactions.md)） | [12.8](#128-the-querybuilder-bean) |
 
 <a id="122-modules"></a>
 ## 12.2 模块
@@ -164,6 +161,10 @@ interface KtMemberRepository : JpaRepository<Member, Long>, LambdaQlExecutor<Mem
 | `findAll(Where<T>, SortSpec<T>)` | `List<T>` | 排序后返回所有匹配的行 |
 | `findAll(Where<T>, Sort)` | `List<T>` | 按 Spring `Sort` 排序（见 [12.5](#125-spring-sort-and-pageable)）。`Sort.unsorted()` 表示不排序 |
 | `findAll(Where<T>, Pageable)` | `Page<T>` | 一页。只在需要时执行 count 查询。`Pageable.unpaged()` 返回所有行 |
+| `findSlice(Where<T>, Pageable)` | `Slice<T>` | 不含总数的一页。没有 count 查询 |
+| `findScroll(Where<T>, Sort, int, ScrollPosition)` | `Window<T>` | offset 或 keyset 滚动。也有省略 `Sort` 和 `int`（窗口大小）的重载（见 [12.5](#slice-and-scroll)） |
+| `findStream(Where<T>)`、`findStream(Where<T>, Sort)` | `Stream<T>` | 在使用期间读取行的流。在事务中使用，使用后关闭（见[下文](#stream-and-findby)） |
+| `findBy(Where<T>, Function)` | 函数的结果 | 以 Spring `FetchableFluentQuery` 执行（与 `JpaSpecificationExecutor.findBy` 形式相同，见[下文](#stream-and-findby)） |
 | `findSet(Where<T>)` | `SequencedSet<T>` | 以 Set 返回所有匹配的行。顺序不固定（与 `findAll(Where<T>)` 相同）。不加 `distinct`。Set 的大小小于行数时抛出 `IllegalStateException`（见 [`toSet()`](02-getting-started.md#toset)） |
 | `findSet(Where<T>, SortSpec<T>)` | `SequencedSet<T>` | 按排序顺序以 Set 返回所有匹配的行 |
 | `findSet(Where<T>, Sort)` | `SequencedSet<T>` | 同上。按 Spring `Sort` 排序（见 [12.5](#125-spring-sort-and-pageable)） |
@@ -357,6 +358,72 @@ assertEquals("PropertyReferenceException", unknown.javaClass.simpleName)
 val page: Page<Member> = repository.findAll({ it.isActive }, PageRequest.of(1, 2, Sort.by("name")))
 ```
 
+<a id="slice-and-scroll"></a>
+### `Slice` 与滚动（`Window`）
+
+<!-- region: ManualKotlinRepositoryTest.kt#slice-scroll -->
+```kotlin
+// a page without the total: no count query, hasNext() tells if more rows follow
+val slice: Slice<Member> = repository.findSlice({ it.isActive }, PageRequest.of(0, 2, byName))
+
+// keyset scrolling: each window continues after the last row of the window before
+val first: Window<Member> = repository.findScroll({ it.isActive }, byName, 2, ScrollPosition.keyset())
+val next: Window<Member> = repository.findScroll({ it.isActive }, byName, 2, first.positionAt(first.size() - 1))
+```
+
+`findSlice(where, pageable)` 返回不含总数的页（`Slice`）。
+
+- 比页大小多读一行来确认是否有下一页（`hasNext()`），因此不执行 count 查询。
+- 排序和同序处理的 id 与 `findAll(where, pageable)` 相同。
+
+`findScroll(where, sort, limit, position)` 返回 Spring 的 `Window`。
+
+- 从 `ScrollPosition.keyset()` 开始时是 keyset 分页（[4.8](04-order-paging.md#keyset-paging)）。`window.positionAt(i)` 的键是排序属性和 id 的值，下一次调用从该行之后开始读取。
+- `ScrollPosition.backward(keys)` 读取该行之前的行。窗口中的行保持排序顺序。
+- 从 `ScrollPosition.offset()` 开始时按 offset 读取。
+- 比 `limit` 多读一行来确认该方向上是否还有行（`window.hasNext()`）。
+- 没有排序时，keyset 滚动按 id 排序。
+- 位置的键中没有排序属性的值时，抛出 `IllegalArgumentException`（`LQL-4053`）。经过 repository 时，Spring 会把它转换为 `InvalidDataAccessApiUsageException`。
+
+`Sort` 和窗口大小可以省略（`findScroll(where, position)`、`findScroll(where, limit, position)`、`findScroll(where, sort, position)`）。没有排序时，keyset 滚动按 id 顺序；没有窗口大小时，从该位置起的所有行放入一个窗口。
+
+示例代码：[`ManualKotlinRepositoryTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/spring-data-jpa/src/test/kotlin/org/lambdaql/spring/ManualKotlinRepositoryTest.kt)（`slice-scroll`）。
+
+<a id="stream-and-findby"></a>
+### 流与 `findBy`
+
+<!-- region: ManualKotlinRepositoryTest.kt#find-stream -->
+```kotlin
+// inside a transaction; use closes the stream
+repository.findStream({ it.isActive }, byName).use { rows -> rows.forEach { names += it.name } }
+```
+
+<!-- region: ManualKotlinRepositoryTest.kt#find-by -->
+```kotlin
+// the same form as JpaSpecificationExecutor.findBy
+val top2: List<Member> = repository.findBy({ it.isActive }) { q -> q.sortBy(byName).limit(2).all() }
+val count: Long = repository.findBy({ it.isActive }) { q -> q.count() }
+// every row: the methods without the condition
+val firstOfAll: Optional<Member> = repository.findBy { q -> q.sortBy(byName).first() }
+```
+
+`findStream` 不会把所有行都放入内存，而是在使用期间从数据库游标读取（见 [`toStream()`](02-getting-started.md#tostream)）。与 Spring Data JPA 的 `Stream` 方法一样，在事务中使用，使用后关闭。
+
+在事务外调用时，会在打开游标之前抛出 `jakarta.persistence.TransactionRequiredException`（`LQL-4056`），经过 repository 时 Spring 会把它转换为 `InvalidDataAccessApiUsageException`，其原因异常是 `TransactionRequiredException`。
+在 `@Transactional` 中、在 Spring 模式的事务句柄（[14.4](14-transactions.md#spring-mode)）中以及在 open-in-view 中可以工作。大量导出的示例和分批读取的条件见 [`toStream()`](02-getting-started.md#tostream)。
+
+`findBy(where, q -> ...)` 与 `JpaSpecificationExecutor.findBy` 形式相同。`q` 是 Spring 的 `FluentQuery.FetchableFluentQuery<T>`。
+
+- 指定 `sortBy(Sort)` 和 `limit(int)` 之后，用 `all()`、`first()`、`firstValue()`、`one()`、`oneValue()`、`page(Pageable)`、`slice(Pageable)`、`scroll(ScrollPosition)`、`stream()`、`count()`、`exists()` 之一执行。
+- `sortBy` 与 Spring Data 一样把排序追加在后面。`page` 和 `slice` 在这个排序之后应用 `Pageable` 的排序。
+- `one()` 和 `oneValue()` 在 2 行或更多时抛出 `IncorrectResultSizeDataAccessException`。
+- 不支持 `as(Class)` 和 `project(...)`（`UnsupportedOperationException`，`LQL-4054`）。选择值请使用 `query().where(...).select(...)`。
+
+**没有条件的形式。** `findSlice(Pageable)`、4 种 `findScroll(...)`、`findStream()`、`findStream(Sort)`、`findBy(q -> ...)` 不带条件，对所有行执行。
+列表、页和计数直接使用 Spring Data 的 `findAll()`、`findAll(Pageable)`、`count()`。不带条件的存在检查、第一行和 Set 写成 `query().exists()`、`query().orderBy(...).first()`、`query().toSet()`。
+
+示例代码：[`ManualKotlinRepositoryTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/spring-data-jpa/src/test/kotlin/org/lambdaql/spring/ManualKotlinRepositoryTest.kt)（`find-stream`、`find-by`）。
+
 **来自请求参数的排序。** Spring MVC 可以根据 `?page=1&size=20&sort=name,desc` 这样的请求参数创建 `Pageable`。
 既没有排序策略也没有 `@Sortable` 字段时，所有持久化属性都会被接受，因此用户可以按任意列排序。此时 lambdaQL 按实体和名称各以 `INFO` 级别记录一次 `LQL-5003`。
 如果只允许部分名称，请使用下面的排序策略。
@@ -421,9 +488,13 @@ open class KtLambdaQlConfig {
             .alias("level") { it.grade })
 
     @Bean
-    open fun queryBuilder(entityManagerFactory: EntityManagerFactory) =
-        // the same as the auto-configuration: a shared, transaction-bound EntityManager
-        QueryBuilder(SharedEntityManagerCreator.createSharedEntityManager(entityManagerFactory))
+    open fun queryBuilder(
+        entityManagerFactory: EntityManagerFactory,
+        transactionManagers: ObjectProvider<PlatformTransactionManager>,
+    ): QueryBuilder =
+        // the same as the auto-configuration: a shared, transaction-bound EntityManager, and begin() opens
+        // Spring transactions (a plain QueryBuilder here would open local transactions in begin())
+        SpringQueryBuilder(SharedEntityManagerCreator.createSharedEntityManager(entityManagerFactory), transactionManagers)
 }
 ```
 
@@ -457,12 +528,14 @@ assertThrows<SortNotAllowedException> { repository.findAll({ it.isActive }, Sort
 更新、删除、插入、Upsert 需要调用方的事务。快捷方法（`deleteAll`、`updateOne` 等）、构建器（`updateQuery()` 等）和 `QueryBuilder` bean 都是如此。
 
 请在服务方法上加 `@Transactional`，或使用 `TransactionTemplate`。没有事务时，调用会在发送 SQL 之前失败。
+`QueryBuilder` bean 的事务句柄（`qb.begin()`、`qb.transaction(...)`）也会打开 Spring 事务（[14. 事务句柄](14-transactions.md)）。
 
 | 情况 | 行为 |
 |---|---|
 | 在 `@Transactional` 中查询 | lambdaQL 在同一个事务中执行，也能查询到尚未 flush 的更改。回滚之后，lambdaQL 也查询不到这些更改 |
 | 在 `@Transactional` 或 `TransactionTemplate` 中更新、删除、插入、Upsert | 在该事务中执行，并随事务一起回滚 |
 | 在事务外更新、删除、插入、Upsert | 在发送 SQL 之前失败。什么都不改变（见下表） |
+| 在事务句柄（`qb.begin()`）中查询、更新、删除、插入、Upsert | 在句柄启动的 `REQUIRES_NEW` 事务中执行。repository 调用也加入同一个事务（[14.4](14-transactions.md#spring-mode)） |
 
 在自己的事务中执行 DML 的构建器只有 `QueryBuilder(entityManagerFactory)`（见 [7.8](07-dml.md#transactions)）。请不要在 Spring 应用中使用这个构建器（见 [12.8](#128-the-querybuilder-bean)）。
 
@@ -519,6 +592,7 @@ class KtMemberRepositoryCustomImpl(private val em: EntityManager) : KtMemberRepo
 在 Spring Boot 中，自动配置 `org.lambdaql.spring.boot.LambdaQlAutoConfiguration` 会创建 `QueryBuilder` bean。不属于某一个 repository 的查询，请把这个 bean 注入到服务中编写。
 
 - 该 bean 使用绑定到事务的 Spring 共享 `EntityManager`。因此，与 repository 方法一样，查询会加入当前事务。
+- 该 bean 的类是继承 `QueryBuilder` 的 `org.lambdaql.spring.SpringQueryBuilder`。唯一的区别是 `begin()` 打开 Spring `REQUIRES_NEW` 事务（[14.4](14-transactions.md#spring-mode)）。注入时使用 `QueryBuilder` 类型。
 - 只有当恰好有一个 `EntityManagerFactory`，且用户没有另行定义 `QueryBuilder` bean 时，才会创建该 bean。
 - repository 方法（`LambdaQlExecutor<T>`）不需要这个 bean。
 - 用这个 bean 创建的更新、删除、插入、Upsert 语句，与 repository 方法一样需要调用方的事务。没有事务时，会在发送 SQL 之前抛出 `TransactionRequiredException`。
@@ -539,13 +613,67 @@ open class KtMemberService(private val qb: QueryBuilder) {
 
 不使用 Spring Boot，或者有两个及以上 `EntityManagerFactory` bean 时，请自己创建 bean。与自动配置一样使用共享的 `EntityManager`。
 [12.5](#sort-policy-with-spring) 的 `KtLambdaQlConfig` 中的 `queryBuilder` bean 就是一个例子。这个 bean 替代自动配置的 bean（`QueryBuilder` bean 只有 `queryBuilder` 一个），并加入调用方的事务。
+这个 bean 是 `SpringQueryBuilder`，因此 `begin()` 会打开 Spring 事务。用 `QueryBuilder(共享 EntityManager)` 创建的 bean，其查询也会加入当前事务，但 `begin()` 打开的是本地事务（[14.4](14-transactions.md#144-local-mode-and-spring-mode)）。
+`begin()` 使用唯一的事务管理器或标有 `@Primary` 的事务管理器，并且该事务管理器必须管理这个 bean 的持久化单元。
+
+**有两个及以上持久化单元时。** 有两个及以上 `EntityManagerFactory` bean 时，请为每个持久化单元创建构建器，并把该单元的事务管理器传给各自的构建器。
+接受 `ObjectProvider` 的构造函数使用 `@Primary` 事务管理器。如果构建器的持久化单元不由该事务管理器管理，`begin()` 会回滚已启动的事务，并以 `LQL-4064` 失败（[14.4](14-transactions.md#spring-mode)）。
+下面的 bean 名称（`secondEntityManagerFactory`、`secondTransactionManager`）是示例。
+
+<!-- region: ManualKotlinBeansTest.kt#second-unit-query-builder -->
+```kotlin
+/** A QueryBuilder for a second persistence unit, with that unit's own transaction manager. */
+@Configuration
+open class KtSecondUnitConfig {
+
+    @Bean
+    open fun secondQueryBuilder(
+        @Qualifier("secondEntityManagerFactory") second: EntityManagerFactory,
+        @Qualifier("secondTransactionManager") secondTransactionManager: PlatformTransactionManager,
+    ): QueryBuilder =
+        // begin() uses the transaction manager of this persistence unit, not the @Primary one
+        SpringQueryBuilder(SharedEntityManagerCreator.createSharedEntityManager(second), secondTransactionManager)
+}
+```
+
+**服务的事务指定。** 用第二个单元的构建器执行更新、删除、插入、Upsert 的服务方法，必须在该单元的事务管理器所打开的事务中执行。
+没有名称的 `@Transactional` 使用 `@Primary` 事务管理器，而第二个单元的共享 `EntityManager` 不会加入该事务。
+与其在每个方法上重复 `@Transactional(transactionManager = "secondTransactionManager")`，不如定义一次包含该设置的组合注解并使用它。
+组合注解是 Spring 的通用功能。lambdaQL 不另行注册事务管理器，因此没有 lambdaQL 专用的注解。
+
+<!-- region: ManualKotlinBeansTest.kt#composed-transactional -->
+```kotlin
+/** `@Transactional` with the transaction manager of the second unit, written once. */
+@Target(AnnotationTarget.CLASS, AnnotationTarget.FUNCTION)
+@Retention(AnnotationRetention.RUNTIME)
+@Transactional(transactionManager = "secondTransactionManager")
+annotation class SecondTx
+
+@Service
+open class KtSecondUnitService(@Qualifier("secondQueryBuilder") private val qb: QueryBuilder) {
+
+    @SecondTx
+    open fun gradeInactive(grade: Int): Int =
+        // runs in a transaction of secondTransactionManager, like @Transactional(transactionManager = "...")
+        qb.update(Member::class.java).set { it.grade = grade }.where { !it.isActive }.execute()
+}
+```
+
+- 加了 `@SecondTx` 的函数在 `secondTransactionManager` 启动的事务中执行。
+- 没有事务就调用同样的更新时，会在发送 SQL 之前抛出 `TransactionRequiredException`（见 [12.6](#126-transactions-and-exceptions)）。
+- 类和函数的 `open` 是 Spring 创建事务代理时所需要的。使用 Kotlin Spring 编译器插件（`kotlin("plugin.spring")`）时可以省略。
+- 测试在一个持久化单元上设置两个事务管理器，确认只有第二个事务管理器启动了事务。
 
 `SharedEntityManagerCreator` 是 Spring 的类（`org.springframework.orm.jpa`）。
 请不要在 Spring 应用中使用 `QueryBuilder(entityManagerFactory)`。这个构建器为每个查询打开自己的 `EntityManager`，而这个 `EntityManager` 不加入 Spring 事务。
 
 **`@DataJpaTest` 测试。** `@DataJpaTest` 切片测试只加载部分自动配置。repository 方法可以使用，但不会创建 `QueryBuilder` bean。
 
-示例代码：[`ManualKotlinRepositories.kt`](https://github.com/lambdaql/lambdaql/blob/main/spring-data-jpa/src/test/kotlin/org/lambdaql/spring/ManualKotlinRepositories.kt)（`service`）。
+**启动时预热。** lambdaQL 自动配置在创建所有单例 bean 之后、Web 服务器接收请求之前，预热 HQL 解析器和 Lambda 表达式分析器（见[获取结果中的预热](02-getting-started.md#read-only-and-hints)）。
+第一个请求会减少约 110ms 和 26ms（实测，以新 JVM 为准），而应用启动时间会相应增加。不会向数据库发送任何内容，即使失败也只记录警告日志并继续启动。
+要关闭预热，请设置 `lambdaql.warm-up.enabled=false`。其他设置汇总在 [12.11](#1211-settings) 中。
+
+示例代码：[`ManualKotlinRepositories.kt`](https://github.com/lambdaql/lambdaql/blob/main/spring-data-jpa/src/test/kotlin/org/lambdaql/spring/ManualKotlinRepositories.kt)（`service`）、[`ManualKotlinBeansTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/spring-data-jpa/src/test/kotlin/org/lambdaql/spring/ManualKotlinBeansTest.kt)（`beans`、`second-unit-query-builder`、`composed-transactional`）。
 
 <a id="129-kotlin-compile-settings"></a>
 ## 12.9 Kotlin 编译设置
@@ -574,6 +702,25 @@ kotlin {
 
 - **Spring Boot 版本。** 未确认 Spring Boot 3.5 和 4.1 以外的版本（见 [13. Spring Boot 3 与 4](../13-spring-boot-versions.md)）。
 - Spring `Sort` 的 **`ignoreCase()`**。
+
+<a id="1211-settings"></a>
+## 12.11 设置列表
+
+lambdaQL 的设置名称都以 `lambdaql.` 开头。各设置的读取位置不同，请查看“设置位置”一列。
+
+| 设置 | 值（默认值） | 设置位置 | 说明 |
+|---|---|---|---|
+| `lambdaql.sort.mode` | `OFF`、`INFO`（默认值）、`WARN`、`STRICT` | Spring 属性 | 外部排序策略的模式（[12.5](#sort-policy-with-spring)） |
+| `lambdaql.sort.allow.<Entity>` | 允许的路径，用逗号分隔（无默认值） | Spring 属性 | 各实体允许的排序路径（[12.5](#sort-policy-with-spring)） |
+| `lambdaql.sort.alias.<Entity>.<外部名称>` | 路径（无默认值） | Spring 属性 | 外部排序名称的别名（[12.5](#sort-policy-with-spring)） |
+| `lambdaql.sargable.mode` | `OFF`、`WARN`（默认值）、`STRICT` | Spring 属性 | 对无法使用索引的条件的处理（[12.5](#sort-policy-with-spring)、[8.9](08-procedures-functions.md#89-warning-functions-on-columns-and-indexes-sargable)） |
+| `lambdaql.warm-up.enabled` | `true`（默认值）、`false` | Spring 属性 | 启动时预热（[12.8](#128-the-querybuilder-bean)） |
+| `lambdaql.functions.classes` | 数据库函数接口的二进制名称，用逗号分隔（无默认值） | Hibernate 属性。在 Spring Boot 中为 `spring.jpa.properties.lambdaql.functions.classes` | 启动时注册的数据库函数（[8.7](08-procedures-functions.md#registration-optional)） |
+| `lambdaql.locale` | 语言标签。例如：`en`、`ja`、`ko`、`zh`（默认值：JVM 默认 locale） | JVM 系统属性。例如：`-Dlambdaql.locale=ja` | 消息语言（[11. 错误与语言](../11-errors-and-languages.md#how-lambdaql-chooses-the-language)） |
+
+- Spring 属性由自动配置读取。自动配置只在恰好有一个 `EntityManagerFactory` 时工作（[12.8](#128-the-querybuilder-bean)）。其他情况请直接调用 `SortPolicy.register(emf, policy)` 和 `SargablePolicy.register(emf, mode)`。
+- `lambdaql.functions.classes` 由 Hibernate 读取。在 Spring Boot 的 `application.properties` 中必须加上 `spring.jpa.properties.` 前缀，才会传给 Hibernate。
+- `lambdaql.locale` 只从 JVM 系统属性读取。写在 `application.properties` 中不会生效。在代码中请调用 `LqlMessages.setLocale(...)`。
 
 ---
 

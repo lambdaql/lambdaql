@@ -116,7 +116,7 @@ javac가 만드는 비교는 양쪽의 **Java 타입**에 따라 달라집니다
 | `Boolean` 컬럼 | `true` | 언박싱 | `e0.active = true` |
 | 값 객체(`@Embedded`) | 같은 타입의 캡처 값 객체 | `equals` / 객체 비교 | `e0.address.city = :p1 and e0.address.zip = :p2`([3.13](03-where.md#313-association-paths) 참고) |
 | 무엇이든 | `null` | null 검사 | `x is null` |
-| 엔티티 | 엔티티(`o.getCustomer() == c`) | 객체 비교 | –(대신 id를 비교) |
+| 엔티티 | 엔티티(`o.getCustomer() == c`) | 객체 비교 | `e0.customer = :p1`(id 비교, [3.13](03-where.md#313-association-paths) 참고) |
 
 캡처 값과 비교할 때:
 

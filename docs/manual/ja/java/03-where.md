@@ -1,9 +1,6 @@
 <a id="3-conditions-where-java"></a>
 # 3. 条件（`where`）（Java）
 
-> [!IMPORTANT]
-> このページは韓国語版のマニュアルより古い内容です。最新のルールは[韓国語のページ](../../ko/java/03-where.md)を参照してください。
-
 [Java トラック](README.md) | [マニュアルのホーム](../README.md) | 前: [2. はじめよう](02-getting-started.md) | 次: [4. ソートとページング](04-order-paging.md) | [このページの Kotlin 版](../kotlin/03-where.md)
 
 共通ページ: [1. 概要](../01-overview.md) · [11. エラーと言語](../11-errors-and-languages.md)
@@ -317,11 +314,6 @@ assertEquals("select e0 from Order e0 where e0.description like '%all' escape '!
 // a String method that has no SQL function of the same meaning
 assertEquals("LQL-3008", assertThrows(LambdaQLException.class,
         () -> qb.from(Order.class).where(o -> o.getDescription().strip().equals("a"))).code());
-// an entity compared with an entity: compare the ids
-assertEquals("LQL-3011", assertThrows(LambdaQLException.class,
-        () -> qb.from(Order.class).where(o -> o.getCustomer() == c)).code());
-assertEquals("select e0 from Order e0 where e0.customer.id = :p1",
-        qb.from(Order.class).where(o -> o.getCustomer().getId() == c.getId()).toHql().hql());
 // operators without short-circuit
 assertEquals("LQL-2013", assertThrows(LambdaQLException.class,
         () -> qb.from(Order.class).where(o -> o.isActive() & o.getStatus() == 1)).code());
@@ -663,7 +655,7 @@ where o1_0.description not in (?,?)
 |---|---|
 | レシーバーがキャプチャした `Collection`、`List`、`Set` | サポート |
 | コレクションに `null` の要素がある | クエリの実行時に例外 |
-| 空のコレクション | `contains` は FALSE、`!contains` は TRUE（Hibernate は `1=0` / `1=1` を書く） |
+| 空のコレクション | `contains` は FALSE、`!contains` は TRUE（Hibernate は `1=0` / `1=1` を書く）。関連を経由するパスの `!contains` は、関連のある行だけを残す（`e0.customer is not null`） |
 | 要素 1,500 個 | H2、MariaDB、Oracle 23ai で 1 つの文として動作（以前の Oracle のバージョンには 1,000 個の制限がある。以前のバージョンでは未確認） |
 | レシーバーがエンティティのコレクション: `c.getOrders().contains(order)` | **拒否**。`exists` サブクエリを使ってください（[5. サブクエリ](05-subquery.md)） |
 | ラムダ式の中で作ったコレクション: `List.of(1, 2).contains(o.getCnt())`、`Arrays.asList(...)` | サポート。キャプチャしたコレクションと同じように、クエリの実行時に Java で作ってバインド |
@@ -866,7 +858,7 @@ where o1_0.description=?
 
 `Long?` の id に対する Kotlin の `it.id == id` も同じバイト opcode にコンパイルされるので、Kotlin の形も単純な `e0.id = :p1` になります。
 
-このルールは、パスに **関連の段階がないときだけ** 適用します。顧客のない注文があるので `o.getCustomer().getId()` は NULL になりえ、このパスの null チェックは残します。
+このルールは、パスに **関連の段階がないときだけ** 適用します。`leftJoin` で結合したエンティティにも適用しません（対がなければ id も NULL なので、`c.getId() == null` は `e1.id is null` です）。顧客のない注文があるので `o.getCustomer().getId()` は NULL になりえ、このパスの null チェックは残します。
 
 <!-- region: SelectQueryTest.java#never-null -->
 ```java
@@ -1024,7 +1016,92 @@ lambdaQL は JPA の Metamodel で各段階を確認します。
 | 埋め込み（`@Embedded`） | 同じテーブル、結合なし。値オブジェクト全体の等価比較はカラムごとに展開（下記を参照） | `o.getAddress().getCity()` -> `e0.address.city` |
 | 対象の `@Id` で終わるパス | 外部キーのカラム、結合なし | `o.getCustomer().getId()` -> `e0.customer.id` |
 | 関連そのものを `null` と比較 | 外部キーのカラム、結合なし | `o.getCustomer() == null` -> `e0.customer is null` |
+| 関連をエンティティと比較 | 外部キーと id の比較、結合なし（下記を参照） | `o.getCustomer() == c` -> `e0.customer = :p1` |
 | コレクション（`@OneToMany`、`@ManyToMany`） | **拒否** | `c.getOrders()...` -> `exists` サブクエリを使う |
+
+**エンティティの比較。** エンティティどうしの比較は id の比較です。
+`==`、`equals`、`Objects.equals` はすべて同じクエリになります。エンティティクラスが `equals` をオーバーライドしていても、SQL では id を比較します。
+
+<!-- region: EntityCompareTest.java#entity-captured -->
+```java
+// an entity compared with a captured entity: compared by the id, with no join
+SelectQuery<Order> q = qb.from(Order.class).where(o -> o.getCustomer() == c);
+assertEquals("select e0 from Order e0 where e0.customer = :p1", q.toHql().hql());
+// equals and Objects.equals give the same query
+assertEquals("select e0 from Order e0 where e0.customer = :p1",
+        qb.from(Order.class).where(o -> o.getCustomer().equals(c)).toHql().hql());
+assertEquals("select e0 from Order e0 where e0.customer = :p1",
+        qb.from(Order.class).where(o -> Objects.equals(o.getCustomer(), c)).toHql().hql());
+```
+
+**データベースごとの SQL**
+
+<!-- sql: entity-captured -->
+```sql
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
+select …
+from orders o1_0
+where o1_0.customer_id=?
+```
+
+`!=` は SQL の意味に従います。
+
+<!-- region: EntityCompareTest.java#entity-not-equal -->
+```java
+// != follows the SQL meaning: an order without a customer is not returned
+SelectQuery<Order> q = qb.from(Order.class).where(o -> o.getCustomer() != c);
+assertEquals("select e0 from Order e0 where e0.customer <> :p1", q.toHql().hql());
+```
+
+**データベースごとの SQL**
+
+<!-- sql: entity-not-equal -->
+```sql
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
+select …
+from orders o1_0
+where o1_0.customer_id<>?
+```
+
+参考: この例では、`customer` カラムの値が NULL の行は返されません。
+
+結合したエンティティ、別の関連、クエリのエンティティ自体も同じ方法で比較します。
+
+<!-- region: EntityCompareTest.java#entity-join -->
+```java
+// the entity of a join compared with an association
+SelectJoinQuery<Order, Customer> q = qb.from(Order.class)
+        .join(Customer.class, (o, c) -> o.getCustomer() == c)
+        .where((o, c) -> c.getName().equals("Kim"));
+assertEquals("select e0 from Order e0 join Customer e1 on e0.customer = e1 where e1.name = 'Kim'",
+        q.toHql().hql());
+```
+
+**データベースごとの SQL**
+
+<!-- sql: entity-join -->
+```sql
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
+select …
+from orders o1_0
+join customers c1_0 on o1_0.customer_id=c1_0.id
+where c1_0.name='Kim'
+```
+
+<!-- region: EntityCompareTest.java#entity-paths -->
+```java
+// two associations compared with each other, and the entity of the query itself
+SelectQuery<Item> q = qb.from(Item.class).where(i -> i.getOrder().getCustomer() == c);
+assertEquals("select e0 from Item e0 join e0.order j1 where j1.customer = :p1", q.toHql().hql());
+
+SelectQuery<Customer> self = qb.from(Customer.class).where(x -> x == c);
+assertEquals("select e0 from Customer e0 where e0 = :p1", self.toHql().hql());
+```
+
+- キャプチャしたエンティティが `null` なら NULL をバインドするので、一致する行はありません（[3.12.4](#3124-captured-null-values)）。顧客のない注文は `o.getCustomer() == null` で探します。
+- 保存していないため id のないエンティティと比較すると、クエリの実行時にエラーになります（`LQL-4048`）。
+
+コード例: [`EntityCompareTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/EntityCompareTest.java)（`entity-captured`、`entity-not-equal`、`entity-join`、`entity-paths`）。
 
 **値オブジェクト全体の比較。** 埋め込みの値オブジェクト（`@Embedded`）全体を等価で比較すると、lambdaQL はカラムごとに 1 つの比較へ展開します。
 `o.getAddress().equals(addr)`、`Objects.equals(o.getAddress(), addr)`、`addr.equals(o.getAddress())` は、すべて `e0.address.city = :p1 and e0.address.zip = :p2` になります。
@@ -1125,7 +1202,7 @@ Hibernate は `e0.customer is null` を `c1_0.id is null` と書きます。
 - NULL のカラムで真になりうる比較（`is null`、`coalesce`）がパスを経由すると、lambdaQL はその比較にだけ `e0.customer is not null` を加えます。そのため、この比較も顧客のある注文でだけ真です。
   `o.getCustomer() == null || o.getCustomer().getName() == null` は `left join ... where e0.customer is null or (e0.customer is not null and j1.name is null)` になります。
 - 値との比較は SQL の意味に従います。`!o.getCustomer().getName().equals(name)` は顧客のない注文を返しません。
-- `optional = false` でマッピングした必須の関連は、常に inner join です。
+- `optional = false` でマッピングした必須の関連は inner join です。前の段階が `left join` なら、必須の関連も `left join` です。
 
 顧客の **ない** 注文を探すには、関連そのものを比較してください。結合せずに外部キーのカラムを検査します。
 <!-- region: SelectQueryTest.java#no-association -->
@@ -1165,7 +1242,6 @@ where o1_0.customer_id=1
 
 - 同じパスにはエイリアスが 1 つ付きます。このエイリアスは `where`、`orderBy`、`select` で共有します。
 - `orderBy` や `select` に **だけ** 使ったパスは `left join` なので、そこで行を失うことはありません。同じパスを `where` でも使うと、`orderBy` と `select` は `where` の結合を使います。
-- 2 つのエンティティの比較（`o.getCustomer() == c`）は拒否されます（`LQL-3011`）。id を比較してください: `o.getCustomer().getId() == c.getId()`（ここで `c` はキャプチャしたオブジェクト。[3.7](#37-strings) の `rejected-forms` の例を参照）。
 
 コード例: [`MappingRulesTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/MappingRulesTest.java)（`embedded-compare`）、[`SelectQueryTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/SelectQueryTest.java)（`inner-join`、`null-guard`、`no-association`、`fk-path`）。
 
@@ -1205,7 +1281,6 @@ lambdaQL は解析に失敗すると、コード `[LQL-xxxx]` とソースの行
 | 同じ意味の SQL 関数がない文字列メソッド（`LQL-3008`） | `o.getDescription().strip()`（サポートするメソッドは [3.7.1](#371-string-functions)） | サポートしない |
 | エンティティのほかのメソッド | `o.calcSomething()` | getter だけを使う |
 | エンティティのコレクションのパス | `c.getOrders().size() > 0`（`Customer.orders`） | `exists` サブクエリ |
-| エンティティとエンティティの比較（`LQL-3011`） | `o.getCustomer() == c` | id を比較 |
 | 値オブジェクトの大小の比較、別の型との比較（`LQL-3012`） | `o.getAddress().compareTo(a) > 0`（`Address` が `Comparable` のとき） | フィールドを比較。等価比較はサポート |
 | メソッドを呼び出す null のキャプチャ値 | `p == null` のときの `o.getDescription().equals(p.trim())`、`o.getStatus() > p.intValue()`（`Double p`） | 前に null ガード（`p == null \|\| ...`）を書くか、クエリの前に `p` を確認 |
 | `NaN` / `Infinity` のキャプチャ値 | `o.getPrice() > Double.NaN` | NaN を送らない |

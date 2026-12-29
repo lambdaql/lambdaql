@@ -334,6 +334,26 @@ group by o1_0.customer_id,o1_0.status
 |---|---|
 | `setOf(a, b)` | 集合は重複をなくし、順序がない |
 
+<a id="association-key"></a>
+### 関連エンティティのキー
+
+関連エンティティをキーに使うと、そのエンティティを `select` で選べます。
+
+<!-- region: KotlinSelectEntityTest.kt#group-by-association -->
+```kotlin
+// a group per customer, and one group for the orders without a customer (customer = null)
+val q = qb.from(Order::class.java)
+    .groupBy { it.customer }
+    .select { CustomerCount(it.customer, Agg.count()) }
+```
+
+`CustomerCount` は `data class CustomerCount(val customer: Customer?, val count: Long)` です。HQL は `select j1, count(*) from Order e0 left join e0.customer j1 group by e0.customer` です。
+
+- 選んだエンティティは `left join` の別名なので、顧客のない注文は、`customer` が `null` の 1 つのグループになります（ルール J1）。そのため `customer` は nullable な型で宣言します。
+- グループの数は、id をキーに使ったクエリ（`groupBy { it.customer?.id }`）と同じです。
+
+コード例: [`KotlinSelectEntityTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinSelectEntityTest.kt)（`group-by-association`）。
+
 <a id="every-non-aggregate-value-must-be-a-key-rule-j3"></a>
 ### 集約でない値はすべてキー（ルール J3）
 
@@ -406,9 +426,11 @@ assertEquals("select e0.customer.id, count(*), sum(e0.price) from Order e0 group
 | `limit(n)`、`offset(n)` | ページング |
 | `toList()` | クエリを実行し、値を順に返す |
 | `toSet()` | `select distinct` でクエリを実行し、順序のある `SequencedSet` を返す |
-| `first()` | 最初の値（Java の `Optional`） |
-| `one()` | ただ 1 つの値（Java の `Optional`）。行が 2 つ以上なら `NonUniqueResultException` |
+| `first()` | 最初の値（Java の `Optional`）。値が `null` なら `Optional.empty()` |
+| `one()` | ただ 1 つの値（Java の `Optional`）。値が `null` なら `Optional.empty()`。行が 2 つ以上なら `NonUniqueResultException` |
 | `toHql()` | クエリを実行せず、HQL とパラメーターを返す |
+
+`Optional` は `null` を入れられないので、`first()` と `one()` は `null` の値を `Optional.empty()` で返します。行がない場合と、値が `null` の行を区別するには、`toList()` を使います。
 
 <!-- region: ManualKotlinSelectTest.kt#distinct -->
 ```kotlin
@@ -518,6 +540,7 @@ assertEquals("select e0 from Order e0 left join Customer e1 on e0.customer is no
     + " where e1.id is null or e1.name = 'Kim'", q.toHql().hql())
 ```
 
+- `on` の条件で、今結合しているエンティティの関連をたどるパス（`{ cu, o -> o.customer!!.name == cu.name }`）は、`LQL-4066` で拒否します。その関連を別のエンティティとして先に結合するか、id で比較します。
 - `c == null` は「相手がない」という意味です。lambdaQL はこれを `e1.id is null`（結合したエンティティの `@Id`）と書きます。
   ラムダ式のパラメーター `c` は non-null 型なので、Kotlin のコンパイラーが `c == null` は常に false だという警告を出すことがあります。lambdaQL はこの式を「相手がない」と読みます。
 - `leftJoin` の後で結合したエンティティのカラムにかける条件は、**SQL の意味** に従います。相手がないとカラムは NULL なので条件は真にならず、その行は結果から外れます。
@@ -579,7 +602,27 @@ val q = qb.from(Order::class.java)
 
 エンティティを入れた行は、派生テーブルや CTE の行として使えません（`LQL-3071`）。エンティティの id やカラムを選んでください。
 
-コード例: [`KotlinSelectEntityTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinSelectEntityTest.kt)（`select-joined`、`select-entities`）。
+<a id="select-association"></a>
+#### 関連のパスのエンティティ
+
+関連のパスでエンティティを選ぶと、その関連は `left join` の別名になります（ルール J1）。関連のない行も結果に残ります。
+
+<!-- region: KotlinSelectEntityTest.kt#select-association -->
+```kotlin
+// a selected association is a left join: an order without a customer gives null (J1)
+val q = qb.from(Order::class.java).select { it.customer }
+val rows = qb.from(Order::class.java).select { PriceAndCustomer(it.price, it.customer) }
+```
+
+HQL はそれぞれ `select j1 from Order e0 left join e0.customer j1`、`select e0.price, j1 from Order e0 left join e0.customer j1` です。顧客のない注文の値は `null` です。`PriceAndCustomer` は `data class PriceAndCustomer(val price: Double, val customer: Customer?)` で、注文ごとに 1 行です。
+
+- エンティティを 1 つ選ぶと、Hibernate は同じエンティティを 1 回だけ返し、`null` も 1 回だけ返します。そのため、`limit(n)` で読んだ要素が `n` 個より少ないことがあります。
+- Java のエンティティの関連は Kotlin ではプラットフォーム型なので、コンパイラーは `null` をチェックしません。結果は `List<Customer?>` で受け取ります。常に値がある関連は、`@ManyToOne(optional = false)` で宣言すると inner join になり、`null` は出てきません（A4）。
+- 同じパスを `where` で使うと、`select` は `where` の結合を使います（R24）。
+- サブクエリの `select` と `insert ... select` に使った関連のパスは、結合なしで外部キーのカラムを使います。
+- 1.1.0 まではこの関連が inner join だったので、関連のない行が結果から外れていました（D90）。
+
+コード例: [`KotlinSelectEntityTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinSelectEntityTest.kt)（`select-joined`、`select-entities`、`select-association`）。
 
 <a id="three-entities-and-repeated-rows"></a>
 ### 複数のエンティティと繰り返される行
@@ -793,12 +836,12 @@ assertEquals("select e0.customerId, e0.cnt, e0.total from (select d0.customer.id
 
 <!-- region: ManualKotlinSelectTest.kt#derived-limit -->
 ```kotlin
-// the three most expensive orders, then the cheapest of them
+// the three most expensive orders, then the cheapest of them (id decides between equal prices)
 val cheapestOfTop = qb.from(qb.from(Order::class.java)
         .orderBy { o -> desc(o.price) }
         .limit(3)
         .select { Priced(it.id, it.price) })
-    .orderBy { r -> asc(r.price) }
+    .orderBy { r -> asc(r.price).asc(r.id) }
     .first()
 ```
 
@@ -808,6 +851,7 @@ Hibernate 7.4 は、派生テーブルのカラムに `c0`、`c1`、`c2` のよ�
 
 - 行の型は **Kotlin の data class**（または Java の record）でなければなりません。
   lambdaQL は、data class のプロパティからプライマリコンストラクターの順でカラム名を取ります。
+- `select` は、クラスのプライマリコンストラクターを、すべてのプロパティと一緒に呼ばなければなりません。別のコンストラクターを呼ぶと `LQL-3078` が発生します。
 - 普通のクラス、`Pair`、`Triple`、1 つの値はここでは使えません。lambdaQL がカラム名を決められないからです。この場合は `TranslationException`（`LQL-3064`）が発生します。
 
 <!-- region: ManualKotlinSelectTest.kt#derived-row-type -->
@@ -867,7 +911,7 @@ MariaDB と Oracle は本物の `with` を実行します。カラムのリス�
 
 | # | ルール | 状態 |
 |---|---|---|
-| J1 | `select` のラムダ式は **1 つの値の式** か **1 つのコンストラクター呼び出し** を返します。コンストラクターの各引数は値の式です（[3. 条件（`where`）](03-where.md) のルール）。エンティティそのものも値になれます（[エンティティの選択](#select-entities)）。値を選ぶ `if` と `when` は `case when` になります（[3.11](03-where.md#311-values-chosen-by-a-condition)）。`select` にだけ使った関連のパスは `left join` の別名になるので、行を失いません。必須の関連（`optional = false`）は inner join です（A4）。同じパスを `where` で使うと、`select` は `where` の結合を使います（R24）。 | 実装済み |
+| J1 | `select` のラムダ式は **1 つの値の式** か **1 つのコンストラクター呼び出し** を返します。コンストラクターの各引数は値の式です（[3. 条件（`where`）](03-where.md) のルール）。エンティティそのものも値になれます（[エンティティの選択](#select-entities)）。値を選ぶ `if` と `when` は `case when` になります（[3.11](03-where.md#311-values-chosen-by-a-condition)）。`select` にだけ使った関連のパスは `left join` の別名になるので、行を失いません。必須の関連（`optional = false`）は inner join です（A4）。同じパスを `where` で使うと、`select` は `where` の結合を使います（R24）。関連エンティティを選ぶパス（`it.customer`）と、そのエンティティをキーに使った `groupBy` の `select` も同じです（[関連のパスのエンティティ](#select-association)、D90）。 | 実装済み |
 | J2 | コンストラクターの場合、lambdaQL はカラムだけを選択し、コンストラクターを直接呼びます。`select new` は書きません。`Pair`/`Triple` も同じ方法で作ります。 | 実装済み |
 | J3 | 集約があると、`select` と `having`（そして `insert ... select` の値）で集約でない値はすべて `groupBy` のキーでなければなりません。そうでなければ解析時にエラーが発生します。 | 実装済み。エラーは `TranslationException`（`LQL-3035`、[11](../11-errors-and-languages.md) を参照） |
 | J4 | `sum`/`avg`/`min`/`max` は、行がないかすべての値が NULL なら NULL を返します。`count` は 0 を返します。コンストラクターのパラメーターは nullable にしてください。non-null のパラメーターに NULL が来ると `IllegalStateException` が発生します。 | 実装済み |

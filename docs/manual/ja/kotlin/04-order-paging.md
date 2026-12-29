@@ -1,9 +1,6 @@
 <a id="4-sorting-and-paging-kotlin"></a>
 # 4. ソートとページング（Kotlin）
 
-> [!IMPORTANT]
-> このページは韓国語版のマニュアルより古い内容です。最新のルールは[韓国語のページ](../../ko/kotlin/04-order-paging.md)を参照してください。
-
 [Kotlin トラック](README.md) | [マニュアルのホーム](../README.md) | 前: [3. 条件（`where`）](03-where.md) | 次: [5. サブクエリ](05-subquery.md) | [このページの Java 版](../java/04-order-paging.md)
 
 共通ページ: [1. 概要](../01-overview.md) · [11. エラーと言語](../11-errors-and-languages.md)
@@ -219,6 +216,7 @@ order by c1_0.name asc nulls first,o1_0.id
 SQL で NULL のポリシーを確認できます。H2 と MariaDB は、自身のデフォルトと同じなら句を省きます。Oracle は自身のデフォルトが逆なので、`asc nulls first` / `desc nulls last` を書きます。MariaDB には `NULLS` 構文がないので、デフォルトでない位置は、まず `case when … is null then … end` でソートします。
 
 **必須の関連は inner join を使います。** `optional = false` でマッピングした関連（例: `@ManyToOne(optional = false)`）は対象が常にあるので、inner join で行を失いません。
+前の段階が任意の関連であるか、`leftJoin` で結合したエンティティから始まるパスなら、必須の関連も `left join` です。前の段階の対象がない行を残すためです。
 そのため、ソートや select にだけ使ったパスでも、このような関連は `join` を使います。それ以外の関連は、上のように `left join` を使います。
 パスのすべての関連の段階が必須で、値が NULL になれないなら、ソートに `nulls first/last` も付きません。
 
@@ -398,6 +396,127 @@ assertEquals("select e0 from OrderLine e0 join e0.order j1 order by j1.price asc
 ```
 
 コード例: [`ManualKotlinSortTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinSortTest.kt)（`page`、`page-only`、`first-and-count`、`unique-key`）。
+
+<a id="keyset-paging"></a>
+### keyset ページング（`after`、`before`）
+
+<!-- region: KotlinKeysetPagingTest.kt#keyset-after -->
+```kotlin
+// the next page: the rows after the last row of the page before
+val next = qb.from(Order::class.java)
+    .orderBy { o -> asc(o.price) }
+    .after(page1.last())
+    .limit(3)
+assertEquals("select e0 from Order e0 where e0.price >= :p1 and (e0.price > :p1 or e0.id > :p2)"
+    + " order by e0.price asc, e0.id asc", next.toHql().hql())
+
+// the page before: the rows just before the first row of a page, still in the query order
+val previous = qb.from(Order::class.java)
+    .orderBy { o -> asc(o.price) }
+    .before(whole[6])
+    .limit(3)
+```
+
+**データベースごとの SQL**
+
+<!-- sql: keyset-after -->
+```sql
+-- H2, PostgreSQL, Oracle
+select …
+from orders o1_0
+where o1_0.price>=? and (o1_0.price>? or o1_0.id>?)
+order by o1_0.price,o1_0.id
+fetch first ? rows only
+
+-- MariaDB, MySQL
+select …
+from orders o1_0
+where o1_0.price>=? and (o1_0.price>? or o1_0.id>?)
+order by o1_0.price,o1_0.id
+limit ?
+```
+
+<!-- sql: keyset-before -->
+```sql
+-- H2, PostgreSQL, Oracle
+select …
+from orders o1_0
+where o1_0.price<=? and (o1_0.price<? or o1_0.id<?)
+order by o1_0.price desc,o1_0.id desc
+fetch first ? rows only
+
+-- MariaDB, MySQL
+select …
+from orders o1_0
+where o1_0.price<=? and (o1_0.price<? or o1_0.id<?)
+order by o1_0.price desc,o1_0.id desc
+limit ?
+```
+
+`after(row)` はその行の次に来る行を、`before(row)` はその行の前に来る行を返します。lambdaQL は行からソートキーの値を読んで条件を作ります。
+
+- `offset` と違って前の行を読み捨てないので、後ろのページも前のページとコストが同じです。
+- 前の方で行が追加されたり削除されたりしても、次のページの行はずれません。
+- タイブレーカーの id（[上の節](#tie-breaker-automatic-id)）が最後のキーに入るので、すべての行の位置が 1 つに決まります。
+- 最初のキーが NULL になれなければ、条件は `e0.price >= :p1 and (...)` で始まります。データベースは、最初のキーのインデックスを範囲で読めます。
+- `limit` と `offset` はその位置から適用されます。`before` は SQL で順序を逆にして読み、結果は元のクエリの順序で返します。
+
+**値による位置の指定。** リクエストパラメーターのように行の代わりに値を受け取る場合と、`select` の結果には、`afterKeys` と `beforeKeys` を使います。
+ソートキーごとに値を 1 つずつ、順に渡します。ソートキーに id がなければ、id を最後に渡します。結合クエリでは、その後に、結合したエンティティの id を結合の順に渡します。
+
+<!-- region: KotlinKeysetPagingTest.kt#keyset-keys -->
+```kotlin
+// the place given by values: one value per sort key, and the id last
+val next = qb.from(Order::class.java)
+    .orderBy { o -> desc(o.price) }
+    .afterKeys(price, id)
+    .limit(3)
+
+// selected values have no row to read, so the place is given by values
+val views = qb.from(Order::class.java)
+    .orderBy { o -> desc(o.price) }
+    .select { OrderView(it.id, it.price) }
+    .afterKeys(price, id)
+    .limit(3)
+assertEquals("select e0.id, e0.price from Order e0 where e0.price <= :p1 and (e0.price < :p1 or e0.id > :p2)"
+    + " order by e0.price desc, e0.id asc", views.toHql().hql())
+```
+
+**NULL のキー。** NULL も順序の中の 1 つの位置です。`asc` では NULL が先に来るので、NULL の次にはすべての値が来ます。
+
+<!-- sql: keyset-nulls -->
+```sql
+-- H2
+select …
+from orders o1_0
+where o1_0.description is not null or (o1_0.description is null and (o1_0.price<? or (o1_0.price=? and o1_0.id>?)))
+order by o1_0.description,o1_0.price desc,o1_0.id
+fetch first ? rows only
+
+-- MariaDB, MySQL
+select …
+from orders o1_0
+where o1_0.description is not null or (o1_0.description is null and (o1_0.price<? or (o1_0.price=? and o1_0.id>?)))
+order by o1_0.description,o1_0.price desc,o1_0.id
+limit ?
+
+-- PostgreSQL, Oracle
+select …
+from orders o1_0
+where o1_0.description is not null or (o1_0.description is null and (o1_0.price<? or (o1_0.price=? and o1_0.id>?)))
+order by o1_0.description asc nulls first,o1_0.price desc,o1_0.id
+fetch first ? rows only
+```
+
+エラーになる場合:
+
+- `orderBy` がなければ `IllegalStateException` です（`LQL-4049`）。
+- 値の個数がソートキーの個数と違うと `IllegalArgumentException` です（`LQL-4050`）。
+- 行から読めるキーは、主エンティティのパスだけです。関数や計算式のキー、結合したエンティティのキーは、`afterKeys`、`beforeKeys` で値を渡します（`LQL-4051`）。
+  遅延ロードの関連をたどるキー（`o.customer?.name`）も、永続コンテキストが閉じた後は読めません（`LQL-4051`）。
+- 派生テーブルや CTE のクエリでは、`before` と `beforeKeys` は使えません（`LQL-4052`）。`after` と `afterKeys` は使えます。
+
+コード例: [`KotlinKeysetPagingTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinKeysetPagingTest.kt)（`keyset-after`、`keyset-keys`）。
 
 <a id="49-strings-and-special-values"></a>
 ## 4.9 文字列と特殊な値
@@ -655,6 +774,270 @@ assertThrows(SortNotAllowedException::class.java) {
 | S11 | Spring の `Sort.Order` は `Direction` に 1 対 1 で対応します（Spring モジュール、[12.5](12-spring-data-jpa.md#125-spring-sort-and-pageable) を参照）。プロパティ名はソートポリシーのチェックを通り、別名はそのまま渡します | 実装済み（`ignoreCase` はサポートしない）。ソートポリシーと一緒に使っても動く |
 | S12 | 結合クエリも同じ形を使います: `{ o, c -> }` からエンティティ 10 個まで | 実装済み（[6.8](06-select-group.md#68-explicit-joins) を参照） |
 | S14 | サブクエリのソート: `limit` があれば残し、なければ警告とともに取り除く（5 章を参照） | 実装済み |
+
+<a id="413-fetching-associations"></a>
+## 4.13 関連を一緒に読む（`fetch`）
+
+`fetch { path }` は、結果のエンティティの関連を同じ実行の中で一緒に読みます。
+遅延ロード（`LAZY`）の関連を行ごとに読むと、行数の分だけ SQL が余分に実行されます（N+1）。`fetch` で指定した関連はクエリの実行時に前もって読むので、この SQL がなくなり、永続コンテキストが閉じた後でも読めます。
+
+<!-- region: KotlinFetchQueryTest.kt#fetch-to-one -->
+```kotlin
+// read the orders and their customers with one query (left join fetch)
+val orders = qb.from(Order::class.java)
+    .fetch { it.customer }
+    .toList()
+val names = orders.map { it.customer?.name }   // no query per order
+```
+
+**データベースごとの SQL**
+
+<!-- sql: fetch-to-one -->
+```sql
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
+select o1_0.id,o1_0.active,o1_0.city,o1_0.zip,o1_0.cnt,o1_0.create_at,o1_0.cust_name,c1_0.id,c1_0.grade,c1_0.name,o1_0.description,o1_0.image,o1_0.kind,o1_0.price,o1_0.product_id,o1_0.status,o1_0.tex,o1_0.total,o1_0.update_at
+from orders o1_0
+left join customers c1_0 on c1_0.id=o1_0.customer_id
+```
+
+HQL は `select e0 from Order e0 left join fetch e0.customer j1` です。select リストに顧客のカラム（`c1_0.id`、`c1_0.grade`、`c1_0.name`）が一緒に入っています。
+
+パスのルールは次のとおりです。
+
+- パスは、エンティティの引数から始まるプロパティのチェーンです（`{ it.customer }`、`{ it.customer?.orders }`）。`?.` を使えます。
+- 途中の段階はすべて to-one の関連でなければなりません。最後の段階は to-one の関連かコレクションです。
+- コレクションの先へ続くパス（`{ it.orders.first().customer }`）は使えません。
+- 複数のパスは、`fetch` を続けて呼んで指定します。同じパスを何度指定しても、読むのは 1 回だけです。
+- コレクションのパス `{ it.customer?.orders }` は、前の部分の `it.customer` も一緒に読みます。
+- `fetch` は、`where`、`orderBy`、`limit` のどの段階で呼んでも実行に適用されます。
+- `fetch` は、呼び出したクエリオブジェクトを変更します。ヒントと同じく前の段階と共有するので、同じ基準のクエリを後で値だけの `select` や `groupBy` に再利用すると、`LQL-3075` または `LQL-3076` が発生します。
+
+<a id="fetch-execution-and-sql-count"></a>
+### 実行の方法と SQL の数
+
+| パスの終わり | 実行 | SQL の数 |
+|---|---|---|
+| to-one の関連 | 本クエリに `left join fetch` を付けます。条件やソートが同じパスを結合していれば、その結合に付けます。 | 1 |
+| コレクション | 本クエリの後に、コレクションの所有者を集めて `select x from Customer x left join fetch x.orders where x in :owners` を実行します。 | 本クエリ 1 + コレクションのパスごとに 1（所有者 500 個単位） |
+
+`fetch` にだけ使った to-one のパスは `left join` なので、関連のない行（顧客のない注文）も結果に残ります。
+
+同じパスを条件で使うと、条件の inner join に `fetch` を付けます。別名は 1 つです。
+
+<!-- region: KotlinFetchQueryTest.kt#fetch-where-join -->
+```kotlin
+// the condition joins the customer with an inner join, and the fetch uses that join (one alias, no left join)
+val query = qb.from(Order::class.java)
+    .where { it.customer?.name == "Kim" }
+    .fetch { it.customer }
+assertEquals("select e0 from Order e0 join fetch e0.customer j1 where j1.name = 'Kim'", query.toHql().hql())
+```
+
+**データベースごとの SQL**
+
+<!-- sql: fetch-where-join -->
+```sql
+-- H2, MariaDB, MySQL, PostgreSQL, Oracle (same)
+select o1_0.id,o1_0.active,o1_0.city,o1_0.zip,o1_0.cnt,o1_0.create_at,o1_0.cust_name,c1_0.id,c1_0.grade,c1_0.name,o1_0.description,o1_0.image,o1_0.kind,o1_0.price,o1_0.product_id,o1_0.status,o1_0.tex,o1_0.total,o1_0.update_at
+from orders o1_0
+join customers c1_0 on c1_0.id=o1_0.customer_id
+where c1_0.name='Kim'
+```
+
+コレクションのパスは、本クエリの後にクエリをもう 1 つ実行します。次の例は、注文の数に関係なく SQL を 2 つ実行します。
+
+<!-- region: KotlinFetchQueryTest.kt#fetch-collection -->
+```kotlin
+// read the orders and their customers, then the orders of those customers with one more query
+val orders = qb.from(Order::class.java)
+    .fetch { it.customer?.orders }
+    .toList()
+```
+
+コレクションのクエリは次のように動きます。
+
+- 所有者は結果の行から求めます。ルートのコレクションなら行のエンティティ、to-one の先のコレクションならパスをたどったエンティティです。上の例の所有者は、注文の顧客です。
+- null の所有者は除き、複数の行に出てくる所有者は、同一性（identity）を基準に 1 回だけ渡します。1 人の顧客が複数の注文の行に出てきても、その顧客の注文は重複しません。
+- 所有者が 500 個を超えると、500 個ごとにクエリを 1 つ実行します。Oracle の IN リストの 1000 個の制限と、SQL Server のパラメーターの 2100 個の制限があるからです。
+- クエリの結果は使いません。Hibernate が、永続コンテキストにある所有者のコレクションを埋めます。
+- エンティティのコレクション（`@OneToMany`）と `@ElementCollection` のリスト、`Map` のコレクションを同じ方法で読みます。
+
+コレクションを本クエリで `join fetch` しない理由は次のとおりです。
+
+- 1 つの所有者が結果の複数の行に出てくると、`List` のコレクションの要素が重複します。注文のリストで `o.customer.orders` を 1 つのクエリで `join fetch` すると、注文が 2 件の顧客は 3 件、3 件の顧客は 5 件として読まれ、`distinct` を付けても同じでした（H2、Hibernate 7.4 と 6.6 で実測）。
+- ページングと一緒に使うと、Hibernate がすべての行を読んでからメモリーでページを切り出します。Hibernate が警告 `HHH90003004` で知らせる動作で、lambdaQL では測定していません。
+
+<a id="fetch-and-paging"></a>
+### ページングと結果関数
+
+- to-one の `fetch` は行数を増やしません。`limit`、`offset`、`first()`、`one()`、keyset（`after`、`before`）、タイブレーカーの id（[4.8](#tie-breaker-automatic-id)）は、`fetch` がないときと同じです。
+- コレクションの `fetch` は、本クエリのページを先に決め、そのページの所有者に対してだけコレクションのクエリを実行します。`limit(2)` は顧客を 2 人返し、2 人の顧客の注文はすべて読みます。
+- `one()` にコレクションの `fetch` があり、行が 2 つ以上なら、2 つの行のコレクションを読んだ後に `NonUniqueResultException` が発生します。エラーになる場合にだけ、クエリがもう 1 つ実行されます。
+- `count()` と `exists()` は `fetch` を無視します。結果が同じだからです。
+
+<a id="fetch-in-select"></a>
+### `select` と一緒に使う
+
+`select` がエンティティを含むなら（エンティティそのもの、関連のパス、エンティティを受け取る data class や `Pair`）、そのエンティティの関連を `fetch` で読めます。`fetch` は `select` の前で呼びます。
+
+<!-- region: KotlinFetchQueryTest.kt#fetch-projection -->
+```kotlin
+// the data class holds the customer entity: its orders are read with one more query, before the rows are made
+val views = qb.from(Order::class.java)
+    .fetch { it.customer?.orders }
+    .select { o -> OrderView(o.id, o.customer) }
+    .toList()
+```
+
+<!-- region: KotlinFetchQueryTest.kt#fetch-pair -->
+```kotlin
+// a Pair can hold the entity too
+val pairs = qb.from(Order::class.java)
+    .fetch { it.customer?.orders }
+    .select { o -> o.id to o.customer }
+    .toList()
+```
+
+- `fetch` のパスは、select したエンティティを通らなければなりません。上の例で select した `o.customer` は、パス `it.customer?.orders` の前の部分です。
+- select したエンティティの先のパスがコレクションなら、data class を作る前にコレクションのクエリを実行します。同じエンティティが複数の行や複数の列に出てきても、1 回だけ渡します。
+- select したエンティティの先のパスが to-one なら、そのエンティティに `join fetch` を付けて同じクエリで読みます。たとえば `fetch { it.customer }` と `select { o -> o.id to o }` の HQL は `select e0.id, e0 from Order e0 left join fetch e0.customer j1` で、SQL は 1 つです。
+- select したエンティティがパス全体と同じなら（`fetch { it.customer }` と `select { it.customer }`）、エンティティをすでに読んでいるので追加の処理はありません。
+
+`fetch` を使っても、結果の行は `fetch` がないときと同じです。
+
+<a id="fetch-in-join-queries"></a>
+### 明示的な結合のクエリ
+
+明示的な結合のクエリ（[6.8](06-select-group.md#68-explicit-joins)）では、`fetch` のラムダ式がその段階のエンティティの引数をすべて受け取ります。パスはどの引数からでも始められます。
+
+<!-- region: KotlinFetchQueryTest.kt#fetch-join -->
+```kotlin
+// the fetch lambda gets all entities of the join; the result is the main entity, so the path starts at o
+val orders = qb.from(Order::class.java)
+    .join(Customer::class.java) { o, c -> o.customer?.id == c.id }
+    .where { _, c -> c.name == "c3" }
+    .fetch { o, _ -> o.customer }
+    .toList()
+```
+
+- `toList()` の結果は主エンティティ（`o`）なので、パスは `o` から始まります。
+- 結合したエンティティ（`c`）から始まるパスは、`select { o, c -> ... }` で `c` を結果に入れるときに使います。結果に `c` がなければエラーです（`LQL-3075`）。
+- `join` の前で呼んだ `fetch` も、結合クエリに適用されます。`join` の後に追加したパスは、`join` の前のクエリに影響しません。
+
+<a id="fetch-entity-manager"></a>
+### 永続コンテキストとトランザクション
+
+コレクションの `fetch` は、本クエリとコレクションのクエリを同じ永続コンテキストで実行しなければなりません。lambdaQL は、ビルダーの `EntityManager` によって次のように実行します。to-one だけを指定した場合はクエリが 1 つなので、`fetch` がないときと同じように実行します。
+
+| ビルダーの `EntityManager` | 実行 |
+|---|---|
+| `QueryBuilder(emf)` | 新しい `EntityManager` 1 つで 2 つのクエリを実行し、閉じます。返したエンティティは detached の状態で、コレクションは埋まっています。 |
+| 通常の `EntityManager` | その `EntityManager` で 2 つのクエリを実行します。トランザクションは要りません。 |
+| Spring の共有 `EntityManager`、トランザクションの中、または `EntityManager` が結び付いている場合（open-in-view、`SUPPORTS`） | 結び付いた `EntityManager` で 2 つのクエリを実行します。返したエンティティはその永続コンテキストにあるので、トランザクションの中ならエンティティの変更が保存されます。 |
+| Spring の共有 `EntityManager`、結び付いた `EntityManager` なし（トランザクションの外） | 新しい `EntityManager` 1 つで 2 つのクエリを実行し、閉じます。返したエンティティは detached の状態で、コレクションは埋まっています。 |
+| その他、呼び出しごとに永続コンテキストが変わる `EntityManager` | 本クエリの最初のエンティティが `EntityManager.contains` で確認できなければ、新しい `EntityManager` で本クエリをもう一度実行してから、コレクションのクエリを実行します。このとき本クエリは 2 回実行されます。 |
+
+ヒントと flush は次のとおりです。
+
+- `readOnly()`、`fetchSize(n)`、`hint(...)` は、コレクションのクエリにも適用します。読み取り専用のクエリのコレクションの要素も、読み取り専用です。
+- entity graph（`jakarta.persistence.fetchgraph`、`loadgraph`）、クエリキャッシュ（`org.hibernate.cacheable` など）、ロック（`org.hibernate.lockMode` など）のヒントは、コレクションのクエリに渡しません。
+  entity graph は本クエリのエンティティのためのもので、キャッシュから答えたクエリはコレクションを埋めないことがあり、ロックは本クエリがすでにかけているからです。この理由は実装の判断基準で、測定はしていません。
+- 本クエリに `jakarta.persistence.fetchgraph` があれば、コレクションのクエリには親エンティティの空の fetch graph を渡します。
+  コレクションのクエリは親をもう一度読むので、グラフがないと親の他の EAGER の関連が再び読み込まれます（実測: EAGER の `@ManyToOne` がある親 3 件で、select が 3 個追加）。
+- flush モードは変えません。デフォルトの `AUTO` では、flush していない新しい要素がコレクションのクエリの前に書き込まれ、コレクションに含まれます。
+
+**同時の変更。** 本クエリとコレクションのクエリの間に別のトランザクションがコレクションを変えると、コレクションは、コレクションのクエリの時点の内容になります。結果の行（ページ）は、本クエリの時点の内容です。
+
+<a id="fetch-and-tostream"></a>
+### `toStream()` と一緒に使う
+
+- to-one の `fetch` は本クエリの結合なので、ストリームも 1 つのカーソルで読みます。ストリームを読んでいる間に関連を使うには、to-one の `fetch` を指定します（[`toStream()`](02-getting-started.md#tostream) を参照）。
+- コレクションの `fetch` があると、`toStream()` は `toList()` と同じく、行とコレクションをすべて読んでからストリームで渡します。クエリはストリームを消費するときではなく `toStream()` を呼んだときに実行され、カーソルを開かないのでトランザクションは要りません。
+- カーソルを開いたまま同じ `EntityManager` で別のクエリを実行すると、トランザクションの外ではストリームが閉じ（デフォルトの fetch size の MariaDB を除く）、MySQL のストリーミングモードではトランザクションの中でも失敗しました（5 つのデータベース、Hibernate 6 と 7 で実測）。そのため、コレクションのクエリは、カーソルを使わずに行をすべて読んだ後に実行します。
+
+<a id="fetch-errors"></a>
+### エラー
+
+すべてのエラーは `TranslationException` です。
+
+| 場合 | コード | 時点 |
+|---|---|---|
+| 最後の段階が関連ではない（`{ it.price }`、埋め込みの値） | `LQL-3072` | `fetch` の呼び出し |
+| パスではない式（エンティティそのもの `{ it }`、計算、条件） | `LQL-3073` | `fetch` の呼び出し |
+| コレクションの先へ続くパス | `LQL-3074` | `fetch` の呼び出し |
+| 結果に、パスが通るエンティティがない: 値だけの `select`、パスの外のエンティティだけの `select`、結合クエリの `toList()` で結合したエンティティから始まるパス | `LQL-3075` | 実行、`toHql()` |
+| `groupBy` の結果 | `LQL-3076` | 実行、`toHql()` |
+
+`LQL-3075` と `LQL-3076` は、`fetch` や `select` を呼んだときではなく、クエリを実行するか `toHql()` を呼んだときに発生します。`fetch` のリストは段階の間で共有されるので、`select` の後でも前の段階にパスが追加されることがあるからです。
+`toStream()` も実行なので、このエラーが発生します。
+
+コード例: [`KotlinFetchQueryTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinFetchQueryTest.kt)（`fetch-to-one`、`fetch-where-join`、`fetch-collection`、`fetch-projection`、`fetch-pair`、`fetch-join`）。
+
+<a id="414-lazy-others"></a>
+## 4.14 残りの EAGER の遅延（`lazyOthers()`）
+
+`lazyOthers()` は、`fetch` で指定した関連だけを読み、エンティティに EAGER でマッピングされた残りの関連を、このクエリでは遅延ロードのままにします。
+EAGER の関連が多いエンティティモデルで、マッピングを変えずに特定の照会だけを軽くするときに使います。
+
+例の `Crate` は、顧客（`@ManyToOne`、fetch の種類を書いていないので EAGER）とタグのリスト（`@ElementCollection`）を持ちます。
+
+<!-- region: KotlinLazyOthersTest.kt#lazy-others -->
+```kotlin
+// the crates only: the customer, mapped EAGER, stays lazy for this query
+val crates = qb.from(Crate::class.java)
+    .lazyOthers()
+    .orderBy { asc(it.id) }
+    .toList()
+```
+
+<!-- region: KotlinLazyOthersTest.kt#lazy-others-fetch -->
+```kotlin
+// the customer is named by fetch, so it is read with a join; other EAGER associations stay lazy
+val crates = qb.from(Crate::class.java)
+    .fetch { it.customer }
+    .lazyOthers()
+    .toList()
+```
+
+### 読む関連と SQL の数
+
+`Crate` 3 件の場合です（H2、Hibernate 7.4 と 6.6 で実測）。
+
+| クエリ | 読む関連 | SQL の数 |
+|---|---|---|
+| `from(Crate::class.java).toList()` | 顧客（EAGER） | 顧客ごとに select が加わる |
+| `.lazyOthers()` | なし | 1 |
+| `.fetch(顧客).lazyOthers()` | 顧客（結合） | 1 |
+| `.fetch(タグ).lazyOthers()` | タグ | 2（本クエリとコレクションのクエリ） |
+
+- クエリの実行時に、本クエリに JPA のヒント `jakarta.persistence.fetchgraph` を渡します。グラフは `from` に渡したエンティティのグラフで、属性には逆方向の一対一 だけが入ります。グラフは選択されたエンティティすべてに適用され（実測）、HQL は変わりません。
+- `fetch` で指定した to-one の関連は本クエリの結合で、コレクションはコレクションのクエリで読みます。コレクションのクエリも、親の他の EAGER の関連を遅延のままにします（[4.13](#fetch-entity-manager) を参照）。
+- エンティティを含む `select` の結果と、結合クエリの結果のエンティティにも適用されます。値だけを選んだ `select` には効果がありません。
+- `toStream()` にも適用されます。
+- `where`、`orderBy`、`join` の前後と `select` の前のどこで呼んでも、クエリ全体に適用されます（`select` や `groupBy` の後のクエリにはありません）。ヒントと同じく、前の段階と同じクエリオブジェクトを変更します。
+
+### 逆方向の一対一
+
+逆方向の `@OneToOne(mappedBy)` は、バイトコード拡張（bytecode enhancement）なしでは遅延ロードに変えられません。
+そのままにすると行ごとに select が実行されるので（N+1）、`lazyOthers()` はこの関連をグラフに入れて 1 つの結合で読みます（実測: 3 件で SQL が 4 個から 1 個に減少）。
+`@OneToOne(mappedBy)` アノテーションで判別するので、`orm.xml` だけでマッピングした逆方向の一対一、サブクラスや埋め込みの中の逆方向の一対一、`fetch` で読んだエンティティの逆方向の一対一 は結合されず、行ごとに select が実行されます。バイトコード拡張を使うビルドでは、実際に遅延できる逆方向の一対一 も結合されます。
+
+### 注意事項
+
+- 遅延した関連を、トランザクションや `EntityManager` が閉じた後に読むと、Hibernate の `LazyInitializationException` が発生します。EAGER のマッピングはこの例外を避けるために使うことが多いので、関連を使わない照会や、トランザクションの中で読む照会に使います。
+- カラムは減りません。バイトコード拡張がなければ、エンティティのすべてのカラムを読みます（実測）。カラムを減らすには、`select(...)` で必要な値だけを選びます。
+- すでに永続コンテキストにあるエンティティは、読み込まれた状態のままです。
+- 仕様上、JPA のプロバイダーはグラフより多く読むことができます。上の動作は、Hibernate 7.4 と 6.6 で測定した結果です。
+
+### エラー
+
+| 場合 | コード | 時点 |
+|---|---|---|
+| `lazyOthers()` と entity graph のヒント（`jakarta.persistence.fetchgraph`、`loadgraph`、`javax` の名前を含む）を一緒に使う | `LQL-4065`（`IllegalStateException`） | 実行。SQL を送る前 |
+
+2 つの方法は、どちらのグラフに従うかがあいまいなので一緒に使えません。残す関連は `fetch` で指定します。
+
+コード例: [`KotlinLazyOthersTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinLazyOthersTest.kt)（`lazy-others`、`lazy-others-fetch`）。
 
 ---
 

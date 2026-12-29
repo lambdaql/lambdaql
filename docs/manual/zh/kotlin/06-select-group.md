@@ -334,6 +334,26 @@ group by o1_0.customer_id,o1_0.status
 |---|---|
 | `setOf(a, b)` | Set 会去除重复且没有顺序 |
 
+<a id="association-key"></a>
+### 关联实体作为键
+
+把关联实体用作键时，可以在 `select` 中选择该实体。
+
+<!-- region: KotlinSelectEntityTest.kt#group-by-association -->
+```kotlin
+// a group per customer, and one group for the orders without a customer (customer = null)
+val q = qb.from(Order::class.java)
+    .groupBy { it.customer }
+    .select { CustomerCount(it.customer, Agg.count()) }
+```
+
+`CustomerCount` 是 `data class CustomerCount(val customer: Customer?, val count: Long)`。HQL 是 `select j1, count(*) from Order e0 left join e0.customer j1 group by e0.customer`。
+
+- 所选的实体是 `left join` 别名，因此没有客户的订单会成为 `customer` 为 `null` 的一个分组（规则 J1）。所以 `customer` 要声明为可空类型。
+- 分组数与用 id 作为键的查询（`groupBy { it.customer?.id }`）相同。
+
+示例代码：[`KotlinSelectEntityTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinSelectEntityTest.kt)（`group-by-association`）。
+
 <a id="every-non-aggregate-value-must-be-a-key-rule-j3"></a>
 ### 每个非聚合值都必须是键（规则 J3）
 
@@ -406,9 +426,11 @@ assertEquals("select e0.customer.id, count(*), sum(e0.price) from Order e0 group
 | `limit(n)`、`offset(n)` | 分页 |
 | `toList()` | 执行查询，按顺序返回值 |
 | `toSet()` | 用 `select distinct` 执行查询，返回有顺序的 `SequencedSet` |
-| `first()` | 第一个值（Java `Optional`） |
-| `one()` | 唯一的值（Java `Optional`）。有两行或更多行时为 `NonUniqueResultException` |
+| `first()` | 第一个值（Java `Optional`）。值为 `null` 时为 `Optional.empty()` |
+| `one()` | 唯一的值（Java `Optional`）。值为 `null` 时为 `Optional.empty()`。有两行或更多行时为 `NonUniqueResultException` |
 | `toHql()` | 不执行查询，返回 HQL 和参数 |
+
+`Optional` 不能存放 `null`，因此 `first()` 和 `one()` 对 `null` 值返回 `Optional.empty()`。要区分没有行的情况和值为 `null` 的行，请使用 `toList()`。
 
 <!-- region: ManualKotlinSelectTest.kt#distinct -->
 ```kotlin
@@ -518,6 +540,7 @@ assertEquals("select e0 from Order e0 left join Customer e1 on e0.customer is no
     + " where e1.id is null or e1.name = 'Kim'", q.toHql().hql())
 ```
 
+- 在 `on` 条件中，经过当前正在 join 的实体的关联的路径（`{ cu, o -> o.customer!!.name == cu.name }`）会以 `LQL-4066` 拒绝。请先把该关联作为单独的实体 join，或用 id 比较。
 - `c == null` 表示“没有匹配”。lambdaQL 把它写成 `e1.id is null`（被 join 实体的 `@Id`）。
   Lambda 表达式参数 `c` 是非空类型，所以 Kotlin 编译器可能会警告 `c == null` 总是 false。lambdaQL 把这个表达式读作“没有匹配”。
 - `leftJoin` 之后，对被 join 实体的列的条件遵循 **SQL 含义**。没有匹配时，该列是 NULL，条件不为真，这一行会被排除。
@@ -579,7 +602,27 @@ val q = qb.from(Order::class.java)
 
 包含实体的行不能用作派生表或 CTE 的行（`LQL-3071`）。请选择实体的 id 或列。
 
-示例代码：[`KotlinSelectEntityTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinSelectEntityTest.kt)（`select-joined`、`select-entities`）。
+<a id="select-association"></a>
+#### 关联路径上的实体
+
+通过关联路径选择实体时，该关联会成为 `left join` 别名（规则 J1）。没有关联的行也会保留在结果中。
+
+<!-- region: KotlinSelectEntityTest.kt#select-association -->
+```kotlin
+// a selected association is a left join: an order without a customer gives null (J1)
+val q = qb.from(Order::class.java).select { it.customer }
+val rows = qb.from(Order::class.java).select { PriceAndCustomer(it.price, it.customer) }
+```
+
+HQL 分别是 `select j1 from Order e0 left join e0.customer j1` 和 `select e0.price, j1 from Order e0 left join e0.customer j1`。没有客户的订单，值为 `null`。`PriceAndCustomer` 是 `data class PriceAndCustomer(val price: Double, val customer: Customer?)`，每个订单一行。
+
+- 只选择一个实体时，Hibernate 对同一个实体只返回一次，`null` 也只返回一次。因此用 `limit(n)` 读取的元素可能少于 `n` 个。
+- Java 实体的关联在 Kotlin 中是平台类型，因此编译器不检查 `null`。请用 `List<Customer?>` 接收结果。总是有值的关联声明为 `@ManyToOne(optional = false)` 后会成为内连接，不会出现 `null`（A4）。
+- 如果 `where` 使用同一条路径，`select` 会使用 `where` 的 join（R24）。
+- 子查询的 `select` 和 `insert ... select` 中使用的关联路径不需要 join，直接使用外键列。
+- 到 1.1.0 为止，这个关联是内连接，因此没有关联的行会从结果中消失（D90）。
+
+示例代码：[`KotlinSelectEntityTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinSelectEntityTest.kt)（`select-joined`、`select-entities`、`select-association`）。
 
 <a id="three-entities-and-repeated-rows"></a>
 ### 多个实体与重复的行
@@ -793,12 +836,12 @@ assertEquals("select e0.customerId, e0.cnt, e0.total from (select d0.customer.id
 
 <!-- region: ManualKotlinSelectTest.kt#derived-limit -->
 ```kotlin
-// the three most expensive orders, then the cheapest of them
+// the three most expensive orders, then the cheapest of them (id decides between equal prices)
 val cheapestOfTop = qb.from(qb.from(Order::class.java)
         .orderBy { o -> desc(o.price) }
         .limit(3)
         .select { Priced(it.id, it.price) })
-    .orderBy { r -> asc(r.price) }
+    .orderBy { r -> asc(r.price).asc(r.id) }
     .first()
 ```
 
@@ -808,6 +851,7 @@ Hibernate 7.4 给派生表的列起 `c0`、`c1`、`c2` 这样的名字。H2 把�
 
 - 行类型必须是 **Kotlin data class**（或 Java record）。
   lambdaQL 按主构造函数的顺序从 data class 属性中取得列名。
+- `select` 必须用所有属性调用该类的主构造函数。调用其他构造函数会发生 `LQL-3078`。
 - 这里不能使用普通类、`Pair`、`Triple` 或单个值，因为 lambdaQL 无法确定列名。这时会抛出 `TranslationException`（`LQL-3064`）。
 
 <!-- region: ManualKotlinSelectTest.kt#derived-row-type -->
@@ -867,7 +911,7 @@ MariaDB 和 Oracle 执行真正的 `with`。列清单由 Hibernate 自己写出�
 
 | # | 规则 | 状态 |
 |---|---|---|
-| J1 | `select` 的 Lambda 表达式返回**一个值表达式**或**一次构造函数调用**。每个构造函数参数都是一个值表达式（[3. 条件（`where`）](03-where.md) 的规则）。实体本身也可以作为值（[实体选择](#select-entities)）。选择值的 `if` 和 `when` 会成为 `case when`（[3.11](03-where.md#311-values-chosen-by-a-condition)）。只在 `select` 中使用的关联路径会变成 `left join` 别名，因此不会丢失行。必需关联（`optional = false`）是内连接（A4）。如果 `where` 使用同一条路径，`select` 会使用 `where` 的 join（R24）。 | 已实现 |
+| J1 | `select` 的 Lambda 表达式返回**一个值表达式**或**一次构造函数调用**。每个构造函数参数都是一个值表达式（[3. 条件（`where`）](03-where.md) 的规则）。实体本身也可以作为值（[实体选择](#select-entities)）。选择值的 `if` 和 `when` 会成为 `case when`（[3.11](03-where.md#311-values-chosen-by-a-condition)）。只在 `select` 中使用的关联路径会变成 `left join` 别名，因此不会丢失行。必需关联（`optional = false`）是内连接（A4）。如果 `where` 使用同一条路径，`select` 会使用 `where` 的 join（R24）。选择关联实体的路径（`it.customer`）以及以该实体为键的 `groupBy` 的 `select` 也一样（[关联路径上的实体](#select-association)，D90）。 | 已实现 |
 | J2 | 对于构造函数，lambdaQL 只查询列，并自己调用构造函数。它不会写 `select new`。`Pair`/`Triple` 也以同样方式构建。 | 已实现 |
 | J3 | 有聚合时，`select` 和 `having`（以及 `insert ... select` 的值）中每个非聚合值都必须是 `groupBy` 的键。否则会在分析时报错。 | 已实现。错误是 `TranslationException`（`LQL-3035`，见 [11](../11-errors-and-languages.md)） |
 | J4 | 没有行或所有值都是 NULL 时，`sum`/`avg`/`min`/`max` 返回 NULL，`count` 返回 0。构造函数参数请写成可空类型。NULL 进入非空参数时会抛出 `IllegalStateException`。 | 已实现 |

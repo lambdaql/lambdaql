@@ -1,9 +1,6 @@
 <a id="10-rules-and-limits-java"></a>
 # 10. 规则与限制（Java）
 
-> [!IMPORTANT]
-> 本页比韩文手册旧。最新规则请参见[韩文页面](../../ko/java/10-rules-and-limits.md)。
-
 [Java 路线](README.md) | [手册首页](../README.md) | 上一章：[9. Java 说明](09-java-notes.md) | 下一章：[11. 错误与语言](../11-errors-and-languages.md) | [本页的 Kotlin 版本](../kotlin/10-rules-and-limits.md)
 
 公共页面：[1. 概述](../01-overview.md) · [11. 错误与语言](../11-errors-and-languages.md)
@@ -168,6 +165,8 @@ lambdaQL 记录 **WARN**（`LQL-5001`）。例外：在 Oracle 上存在相同�
 | `o.getCustomer() == null \|\| o.getCustomer().getName().equals(p)` | `e0.customer is null or j1.name = :p1` + `left join e0.customer j1` | 没有客户时选中（与 Java 相同） |
 | `o.getCustomer() == null \|\| o.getCustomer().getName() == null` | `e0.customer is null or (e0.customer is not null and j1.name is null)` + `left join e0.customer j1` | 经过路径的 `is null` 比较会加上 `e0.customer is not null` |
 | 只用于 `orderBy` 或 `select` 的 `o.getCustomer().getName()` | `j1.name` + `left join e0.customer j1`。必需关联（`optional = false`）为 `join` | 没有客户时该列为 NULL |
+| `(int) o.getPrice()`、`o.getTotal().intValue()`（把小数转换为整数的强制转换） | 错误（`LQL-3077`）。整数之间的转换和拓宽转换不写入 HQL | Java 舍去小数部分，而各数据库的舍入方式各不相同。请使用范围条件或 `@SqlFunction` |
+| `(double) o.getCnt() / o.getStatus()` | `(cast(e0.cnt as Double) / e0.status)` | 与 Java 一样按小数相除 |
 | `o.getCustomer() == null`、`o.getCustomer() != null` | `e0.customer is null`、`e0.customer is not null`（FK 列，无连接） | 没有客户的订单 / 有客户的订单 |
 | `o.getCustomer().getId()` | `e0.customer.id`（FK 列，无连接） | 没有客户时为 NULL |
 | `ids.contains(o.getId())` | `e0.id in (:p1)` | id 为 NULL：不选中 |
@@ -202,7 +201,7 @@ lambdaQL 记录 **WARN**（`LQL-5001`）。例外：在 Oracle 上存在相同�
 | R5 | `Objects.equals(a, b)`、`"x".equals(a)`、`Boolean.TRUE.equals(a)` | 与 R2 相同 |
 | R6 | `!`、`&&`、`\|\|` | `NOT`、`AND`、`OR`。SQL 三值逻辑 |
 | R7 | 字符串值比较 | 遵循**数据库排序规则**（大小写、尾部空格）。Oracle 把 `''` 视为 NULL |
-| R8 | 实体 `==` 实体 | 拒绝（`LQL-3011`）。请比较 id |
+| R8 | 实体 `==` 实体、`equals`、`Objects.equals` | 比较 id（`o.getCustomer() == c` -> `e0.customer = :p1`），无连接。SQL 含义 |
 | R9 | 捕获值 | 带有执行时值的绑定参数 |
 | R10 | 属性访问 | getter 调用，映射到 JPA 属性 |
 | R11 ~ R23 | Kotlin 规则 | 见[本页的 Kotlin 版本](../kotlin/10-rules-and-limits.md) |
@@ -254,6 +253,7 @@ lambdaQL 记录 **WARN**（`LQL-5001`）。例外：在 Oracle 上存在相同�
 | `BigDecimal` 除法与函数结果 | Java 标度规则 | 由数据库决定标度（例如对函数结果，H2 为 1，MariaDB 和 Oracle 为 0） | 已写入文档 |
 | Unicode 忽略大小写（`ſ`、`İ`） | Java 规则 | 数据库排序规则 | 遵循数据库 |
 | 字符串长度 | UTF-16 单元 | H2 为 UTF-16 单元，MariaDB 为码点 | 已写入文档 |
+| 字符串与数字拼接后的值的比较（`(o.getDescription() + "-" + o.getCnt()).equals("a-5")`） | 按原样比较 | MariaDB 在列与连接的 collation 不同时报 `Illegal mix of collations` 错误 | 请让 JDBC URL 的 `connectionCollation` 与列的 collation 一致（例如 `connectionCollation=utf8mb4_unicode_ci`） |
 | NULL 与字符串连接 | 文本 `"null"` | NULL（Oracle：`NULL \|\| 'x'` 为 `'x'`） | 遵循数据库。只拼接捕获值时在 Java 中计算 |
 | 字符串位置 | 从 0 开始计数。`indexOf` 找不到时为 -1 | 从 1 开始计数。`locate` 找不到时为 0 | 把位置平移 1（`substring(x, a + 1)`、`locate(s, x) - 1`） |
 | Lambda 中的 `LocalDateTime.now()` | 应用时间 | – | 以**应用时间**绑定。不支持数据库时间（`current_timestamp`） |
@@ -357,7 +357,6 @@ H2 没有 OUT 参数，因此请在 MariaDB 或 Oracle 上确认存储过程功�
 | 布尔三元运算符 `c ? x : y` | `&&` / `\|\|`。支持选择值的三元运算符：只用捕获值和常量时为绑定参数，使用实体值时为 `case when`（[3.11](03-where.md#311-values-chosen-by-a-condition)） |
 | （支持：`c ? x : false`、`c ? true : x`、`c ? false : true`） | 分别表示 `AND`、`OR`、`NOT` |
 | 不短路求值的 `&`、`\|`、`^` | `&&`、`\|\|` |
-| 实体 `==` 实体（`o.getCustomer() == c`） | `o.getCustomer().getId() == c.getId()`（`LQL-3011`） |
 | 值对象（`@Embedded`）的大小比较、与其他类型的比较（`LQL-3012`） | 比较字段。支持与同类型的相等比较（`equals`、`==`、`!=`、`null`） |
 | 集合路径（`c.getOrders()...`、`@OneToMany`、`@ManyToMany`，`LQL-3010`） | `exists()` 子查询或连接 |
 | `c.getOrders().contains(x)` | `exists()` 子查询 |
@@ -391,7 +390,7 @@ H2 没有 OUT 参数，因此请在 MariaDB 或 Oracle 上确认存储过程功�
 | 与排序函数一起使用的 `Direction` 参数（`orderBy(o -> desc(o.getPrice()), dir)`，`LQL-3069`） | `orderBy(o -> sort(o.getPrice(), dir))` 或单个键：`orderBy(o -> o.getPrice(), dir)` |
 | 同时包含排序名称和方向的单个字符串（`"price,desc_nulls_last"`） | 方向用 `Direction.parse(text)`，名称用 `SortSpec.ofPath`。名称由排序策略检查（[4.10](04-order-paging.md#sort-policy)） |
 | 在连接结果的 `distinct()` 中按被连接实体的列或关联路径排序（`LQL-3046`） | 按主实体自身的列排序，或使用 `exists` 子查询 |
-| 与 `limit` / `offset` 一起使用的集合 fetch join | 先分页，再加载集合 |
+| 用主查询的一个 `join fetch` 读取集合（用一条 SQL 读取集合和页） | `fetch(c -> c.getOrders())`。集合按所有者用单独的查询读取，因此可以与 `limit` / `offset` 一起使用（[4.13](04-order-paging.md#413-fetching-associations)） |
 | Spring `Sort` 的 `ignoreCase()`（[12.5](12-spring-data-jpa.md#125-spring-sort-and-pageable)） | 不带 `ignoreCase()` 的排序 |
 | 函数键（`lower(name)`） | – |
 | 按聚合别名排序（`desc(s.total())`） | – |

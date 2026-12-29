@@ -349,12 +349,13 @@ Oracle 有 65,535 个绑定值的硬性上限（ORA-01745）。远在达到这�
 <a id="transactions"></a>
 ### 事务
 
-批量语句需要事务。只有使用 `EntityManagerFactory` 构造函数的构建器，lambdaQL 才会自己打开事务。
+批量语句需要事务。lambdaQL 自己打开事务的情况只有两种：使用 `EntityManagerFactory` 构造函数的构建器执行语句，以及事务句柄（`qb.begin()`）。
 
 | 构建器 | 事务 |
 |---|---|
 | `QueryBuilder(entityManagerFactory)` | `execute()` 和 `executeOne()` 打开自己的事务并提交。出错时回滚 |
 | 使用 `EntityManager` 的构建器：`QueryBuilder(entityManager)`、Spring 的 `QueryBuilder` bean、仓库执行器 | 调用方的事务（`@Transactional`，或该 `EntityManager` 中处于活动状态的事务）。没有事务时，在发送 SQL 之前以 `TransactionRequiredException` 失败（Java）。在 Spring 仓库调用中会变为 `InvalidDataAccessApiUsageException`（见 [12.6](12-spring-data-jpa.md#126-transactions-and-exceptions)） |
+| 事务句柄：`qb.begin().use { tx -> ... }` | 句柄的事务。把多条语句放在一个事务中，不调用 `commit()` 时全部回滚（[14. 事务句柄](14-transactions.md)） |
 
 <a id="the-persistence-context-is-not-updated"></a>
 ### 持久化上下文不会更新

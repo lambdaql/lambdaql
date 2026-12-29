@@ -74,6 +74,7 @@ order by e0.price desc, e0.id asc
 | 11 | エラーと言語（共通） | [11-errors-and-languages.md](11-errors-and-languages.md) | [11-errors-and-languages.md](11-errors-and-languages.md) |
 | 12 | Spring Data JPA: `LambdaQlExecutor<T>`、DML の短縮メソッド、Spring の `Sort` と `Pageable`、モジュール、トランザクション、`QueryBuilder` の Bean | [Java](java/12-spring-data-jpa.md) | [Kotlin](kotlin/12-spring-data-jpa.md) |
 | 13 | Spring Boot 3 と 4（共通）: バージョン、アーティファクト、Hibernate 6.6 と 7.4 の SQL の違い | [13-spring-boot-versions.md](13-spring-boot-versions.md) | [13-spring-boot-versions.md](13-spring-boot-versions.md) |
+| 14 | トランザクションハンドル: `begin`、`transaction`、`TxOptions`、ローカルモードと Spring モード、JTA、仮想スレッド | [Java](java/14-transactions.md) | [Kotlin](kotlin/14-transactions.md) |
 
 <a id="about-the-examples"></a>
 ## 例について
