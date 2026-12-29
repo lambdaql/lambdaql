@@ -287,6 +287,26 @@ group by o1_0.customer_id,o1_0.status
 |---|---|
 | `Set.of(a, b)` | 집합은 중복을 제거하고 순서가 없음 |
 
+<a id="association-key"></a>
+### 연관 엔티티 키
+
+연관 엔티티를 키로 쓰면 그 엔티티를 `select`에서 고를 수 있습니다.
+
+<!-- region: SelectEntityTest.java#group-by-association -->
+```java
+// a group per customer, and one group for the orders without a customer (customer = null)
+ValueQuery<CustomerCount> q = qb.from(Order.class)
+        .groupBy(o -> o.getCustomer())
+        .select(o -> new CustomerCount(o.getCustomer(), Agg.count()));
+```
+
+`CustomerCount`는 `record CustomerCount(Customer customer, long count)`입니다. HQL은 `select j1, count(*) from Order e0 left join e0.customer j1 group by e0.customer`입니다.
+
+- 고른 엔티티는 `left join` 별칭이므로, 고객이 없는 주문은 `customer`가 `null`인 그룹 하나가 됩니다(규칙 J1).
+- 그룹 수는 id를 키로 쓴 쿼리(`groupBy(o -> o.getCustomer().getId())`)와 같습니다.
+
+예제 코드: [`SelectEntityTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/SelectEntityTest.java)(`group-by-association`).
+
 <a id="every-non-aggregate-value-must-be-a-key-rule-j3"></a>
 ### 집계가 아닌 값은 모두 키여야 함(규칙 J3)
 
@@ -553,7 +573,34 @@ ValueQuery<Customer> big = qb.from(Customer.class)
         .select((c, t) -> c);
 ```
 
-예제 코드: [`SelectEntityTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/SelectEntityTest.java)(`select-joined`, `select-entities`, `select-self`, `select-entity-cte`).
+<a id="select-association"></a>
+#### 연관 경로의 엔티티
+
+연관 경로로 엔티티를 고르면 그 연관은 `left join` 별칭이 됩니다(규칙 J1). 연관이 없는 행도 결과에 남습니다.
+
+<!-- region: SelectEntityTest.java#select-association -->
+```java
+// a selected association is a left join: an order without a customer gives null (J1)
+ValueQuery<Customer> q = qb.from(Order.class).select(o -> o.getCustomer());
+```
+
+HQL은 `select j1 from Order e0 left join e0.customer j1`입니다. 고객이 없는 주문의 값은 `null`입니다.
+
+엔티티 하나를 고르면 Hibernate가 같은 엔티티를 한 번만 돌려주며, `null`도 한 번만 돌려줍니다. 이 때문에 `limit(n)`으로 읽은 원소가 `n`개보다 적을 수 있습니다. 행마다 값이 필요하면 record에 담습니다.
+
+<!-- region: SelectEntityTest.java#select-association-record -->
+```java
+// every order is a row; the order without a customer has customer = null
+ValueQuery<PriceAndCustomer> q = qb.from(Order.class).select(o -> new PriceAndCustomer(o.getPrice(), o.getCustomer()));
+```
+
+`PriceAndCustomer`는 `record PriceAndCustomer(double price, Customer customer)`입니다. HQL은 `select e0.price, j1 from Order e0 left join e0.customer j1`이고, 주문마다 한 행입니다.
+
+- 필수 연관(`optional = false`)은 inner join입니다(A4). 같은 경로를 `where`에서 쓰면 `select`는 `where`의 조인을 사용합니다(R24).
+- 서브쿼리의 `select`와 `insert ... select`에 쓴 연관 경로는 조인 없이 외래 키 컬럼을 사용합니다.
+- 1.1.0까지는 이 연관이 inner join이어서 연관이 없는 행이 결과에서 빠졌습니다(D90).
+
+예제 코드: [`SelectEntityTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/SelectEntityTest.java)(`select-joined`, `select-entities`, `select-self`, `select-entity-cte`, `select-association`, `select-association-record`).
 
 <a id="three-entities-and-repeated-rows"></a>
 ### 엔티티 여러 개와 반복되는 행
@@ -856,7 +903,7 @@ MariaDB와 Oracle은 진짜 `with`를 실행합니다. 컬럼 목록은 Hibernat
 
 | # | 규칙 | 상태 |
 |---|---|---|
-| J1 | `select` 람다 표현식은 **값 식 하나**나 **생성자 호출 하나**를 반환합니다. 생성자의 각 인자는 값 식입니다([3. 조건(`where`)](03-where.md)의 규칙). 엔티티 자체도 값이 될 수 있습니다([엔티티 선택](#select-entities)). 값을 고르는 삼항 연산자는 `case when`이 됩니다([3.11](03-where.md#311-values-chosen-by-a-condition)). `select`에만 쓰인 연관 경로는 `left join` 별칭이 되므로 행을 잃지 않습니다. 필수 연관(`optional = false`)은 inner join입니다(A4). 같은 경로를 `where`에서 쓰면 `select`는 `where`의 조인을 사용합니다(R24). | 구현됨 |
+| J1 | `select` 람다 표현식은 **값 식 하나**나 **생성자 호출 하나**를 반환합니다. 생성자의 각 인자는 값 식입니다([3. 조건(`where`)](03-where.md)의 규칙). 엔티티 자체도 값이 될 수 있습니다([엔티티 선택](#select-entities)). 값을 고르는 삼항 연산자는 `case when`이 됩니다([3.11](03-where.md#311-values-chosen-by-a-condition)). `select`에만 쓰인 연관 경로는 `left join` 별칭이 되므로 행을 잃지 않습니다. 필수 연관(`optional = false`)은 inner join입니다(A4). 같은 경로를 `where`에서 쓰면 `select`는 `where`의 조인을 사용합니다(R24). 연관 엔티티를 고르는 경로(`o.getCustomer()`)와 그 엔티티를 키로 쓴 `groupBy`의 `select`도 같습니다([연관 경로의 엔티티](#select-association), D90). | 구현됨 |
 | J2 | 생성자의 경우 lambdaQL은 컬럼만 조회하고 생성자는 Java에서 호출합니다. `select new`는 쓰지 않습니다. | 구현됨 |
 | J3 | 집계가 있으면 `select`와 `having`(그리고 `insert ... select`의 값)에서 집계가 아닌 값은 모두 `groupBy` 키여야 합니다. 그렇지 않으면 분석 시점에 오류가 발생합니다. | 구현됨. 오류는 `TranslationException`(`LQL-3035`, [11](../11-errors-and-languages.md) 참고) |
 | J4 | `sum`/`avg`/`min`/`max`는 행이 없거나 모든 값이 NULL이면 NULL을 줍니다. `count`는 0을 줍니다. NULL이 될 수 있는 값에는 박싱 타입을 사용하십시오. 기본형 생성자 인자에 NULL이 오면 해당 인자를 알려 주는 `IllegalStateException`이 발생합니다. | 구현됨 |

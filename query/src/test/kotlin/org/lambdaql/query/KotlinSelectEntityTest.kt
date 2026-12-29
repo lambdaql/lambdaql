@@ -1,6 +1,7 @@
 package org.lambdaql.query
 
 import jakarta.persistence.EntityManagerFactory
+import org.lambdaql.Agg
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -66,6 +67,39 @@ class KotlinSelectEntityTest {
         // @end
         assertEquals("select e1 from Order e0 join Customer e1 on e0.customer is not null and e0.customer.id = e1.id", q.toHql().hql())
         assertEquals(all().mapNotNull { it.customer?.name }.distinct().sorted(), q.toList().map { it.name }.sorted())
+    }
+
+    /** The price of an order and its customer; the customer can be missing. */
+    data class PriceAndCustomer(val price: Double, val customer: Customer?)
+
+    @Test
+    fun associationPathIsALeftJoin() {
+        // @start region="select-association"
+        // a selected association is a left join: an order without a customer gives null (J1)
+        val q = qb.from(Order::class.java).select { it.customer }
+        val rows = qb.from(Order::class.java).select { PriceAndCustomer(it.price, it.customer) }
+        // @end
+        assertEquals("select j1 from Order e0 left join e0.customer j1", q.toHql().hql())
+        // Hibernate returns each selected entity once (D70), null too
+        val customers: List<Customer?> = q.toList()
+        assertEquals(listOf(null, "Kim", "Lee"), customers.map { it?.name }.sortedWith(nullsFirst()))
+        assertEquals("select e0.price, j1 from Order e0 left join e0.customer j1", rows.toHql().hql())
+        assertEquals(all().map { it.price to it.customer?.name }, rows.toList().sortedBy { it.price }.map { it.price to it.customer?.name })
+    }
+
+    /** A customer and the number of its orders; the customer is null for the orders without one. */
+    data class CustomerCount(val customer: Customer?, val count: Long)
+
+    @Test
+    fun groupedByAssociation() {
+        // @start region="group-by-association"
+        // a group per customer, and one group for the orders without a customer (customer = null)
+        val q = qb.from(Order::class.java)
+            .groupBy { it.customer }
+            .select { CustomerCount(it.customer, Agg.count()) }
+        // @end
+        assertEquals("select j1, count(*) from Order e0 left join e0.customer j1 group by e0.customer", q.toHql().hql())
+        assertEquals(listOf("Kim=2", "Lee=1", "null=1"), q.toList().map { "${it.customer?.name}=${it.count}" }.sorted())
     }
 
     @Test

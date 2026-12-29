@@ -281,9 +281,17 @@ public final class HqlRenderer {
     }
 
     /**
+     * Checks if a selected path ends at an association, so its value is an entity: {@code o.getCustomer()}, not
+     * {@code o.getCustomer().getId()} (that one is the foreign key column).
+     */
+    private static boolean selectsEntity(Expr.Column c) {
+        return !c.idPath() && c.association().get(c.path().size() - 1);
+    }
+
+    /**
      * Joins every step of a selected association path and gives the alias of the last one. A step that already has a
-     * join keeps it; a missing step before the last is joined like a path in select (a left join, rule J1), and a
-     * missing last step gets an inner join, as Hibernate joins a selected path.
+     * join keeps it (a join of {@code where} too, R24); a missing step is a left join, so rows without the association
+     * stay (rule J1, D90), and an inner join if the association is required ({@code optional = false}, A4).
      *
      * @param c the selected path, for example {@code i.getOrder()}
      * @return the alias of the selected entity, for example {@code j1}
@@ -298,8 +306,7 @@ public final class HqlRenderer {
                 continue;
             }
             String key = expr + "." + names.get(i);
-            boolean left = !last && (!requiredStep(c, i)
-                    || whereLeftJoins.contains(JoinPlanner.key(c.root(), names.subList(0, i + 1))));
+            boolean left = !requiredStep(c, i) || whereLeftJoins.contains(JoinPlanner.key(c.root(), names.subList(0, i + 1)));
             int owner = c.root();
             expr = joins.computeIfAbsent(key, k -> new Join(joinPrefix + (joins.size() + 1), left, owner, false)).alias();
         }
@@ -1223,7 +1230,8 @@ public final class HqlRenderer {
             int column = i;
             // a selected path with a fetch past it is written as an alias after the other joins (D87 6.4)
             boolean later = e instanceof Expr.Column && selectFetches.stream().anyMatch(f -> f.column() == column);
-            cols.add(later ? null : value(e, null));
+            // a selected association (an entity) is a left join alias, so rows without it stay (J1, D90)
+            cols.add(later ? null : e instanceof Expr.Column c && selectsEntity(c) ? selectedAlias(c) : value(e, null));
         }
         List<String> keys = groupKeys(groupBy);
         List<String> having = havingParts(havings);

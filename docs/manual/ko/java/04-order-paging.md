@@ -1195,8 +1195,8 @@ List<ItemView> views = qb.from(Item.class)
         .toList();
 ```
 
-이 쿼리의 HQL은 `select e0.id, j1 from Item e0 join e0.order j1 left join fetch j1.customer j2`이고, SQL은 하나입니다.
-`fetch`를 써도 결과 행은 `fetch`가 없을 때와 같습니다.
+이 쿼리의 HQL은 `select e0.id, j1 from Item e0 left join e0.order j1 left join fetch j1.customer j2`이고, SQL은 하나입니다.
+고른 주문은 `left join` 별칭이므로 주문이 없는 항목도 남습니다([6.8 연관 경로의 엔티티](06-select-group.md#select-association)). `fetch`를 써도 결과 행은 `fetch`가 없을 때와 같습니다.
 
 <a id="fetch-in-join-queries"></a>
 ### 명시적 조인 쿼리

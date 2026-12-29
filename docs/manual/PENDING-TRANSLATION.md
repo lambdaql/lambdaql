@@ -160,3 +160,11 @@ Kotlin 09장의 "네 가지 결정"은 표에 D54가 더해져 네 언어 모두
 
 1. Java·Kotlin 04장 새 절 4.14 "나머지 EAGER 지연(`lazyOthers()`)"(예제 `lazy-others`, `lazy-others-fetch`, 표, 역방향 일대일, 주의 사항, 오류)
 2. 11장: `LQL-4xxx` 범위(`LQL-4065`까지), `LQL-4065` 행, 예외 표의 `IllegalStateException` 행
+
+## D90 연관 엔티티 선택의 left join과 `first()`/`one()`의 NULL(2026-12-29, 번역 대기)
+
+1. Java·Kotlin 06장 6.7 결과 메서드 표: `first()`, `one()` 행에 "값이 `null`이면 `Optional.empty()`"와 표 아래 문단(행 없음과 NULL 값의 구분은 `toList()`)
+2. Java·Kotlin 06장 6.5 새 절 "연관 엔티티 키"(`association-key`, 예제 `group-by-association`)
+3. Java·Kotlin 06장 6.8 "엔티티 선택"의 새 하위 절 "연관 경로의 엔티티"(`select-association`, 예제 `select-association`, Java는 `select-association-record`도), 예제 코드 줄의 구간 이름
+4. Java·Kotlin 06장 6.11 J1 행: 연관 엔티티 경로와 엔티티 키 `groupBy`의 `select` 문장
+5. Java 04장 4.13 `fetch-projection-to-one` 아래 HQL(`left join e0.order j1`)과 6.8 링크 문장

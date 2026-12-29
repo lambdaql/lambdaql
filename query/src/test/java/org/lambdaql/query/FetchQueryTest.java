@@ -913,13 +913,14 @@ class FetchQueryTest {
                 .fetch(o -> o.getCustomer().getOrders())
                 .select(o -> new OrderView(o.getId(), o.getCustomer()))
                 .toList();
-        // the rows are the same as without fetch (Hibernate joins the selected path o.customer with an inner join)
+        // the rows are the same as without fetch: the selected path o.customer is a left join (J1, D90)
         java.util.function.Function<List<OrderView>, List<String>> keys = list -> list.stream()
                 .map(v -> v.id() + ":" + (v.customer() == null ? null : v.customer().getId())).sorted().toList();
         assertEquals(keys.apply(qb.from(Order.class).select(o -> new OrderView(o.getId(), o.getCustomer())).toList()),
                 keys.apply(views));
-        assertEquals(5, views.size());
+        assertEquals(6, views.size(), "5 orders with a customer and the order without one");
         for (OrderView v : views) {
+            if (v.customer() == null) continue;
             List<Order> own = v.customer().getOrders();
             int expected = v.customer().getId() == 1 ? 2 : 3;
             assertEquals(expected, own.size(), "orders of " + v.customer().getName());
@@ -943,13 +944,13 @@ class FetchQueryTest {
                 .toList();
         // @end
         assertEquals(1, SqlCapture.stop().size(), "one SQL statement");
-        // the selected order gets an alias join, and its customer a left join fetch on that alias. Hibernate joins a
-        // selected path with an inner join, so the alias join is inner too: the rows are the same as without fetch
-        assertEquals("select e0.id, j1 from Item e0 join e0.order j1 left join fetch j1.customer j2",
+        // the selected order gets an alias join, and its customer a left join fetch on that alias. A selected path is a
+        // left join (J1, D90), so the item without an order stays: the rows are the same as without fetch
+        assertEquals("select e0.id, j1 from Item e0 left join e0.order j1 left join fetch j1.customer j2",
                 qb.from(Item.class).fetch(i -> i.getOrder().getCustomer())
                         .select(i -> new ItemView(i.getId(), i.getOrder())).toHql().hql());
         assertEquals(qb.from(Item.class).select(i -> new ItemView(i.getId(), i.getOrder())).toList().size(), views.size());
-        assertEquals(5, views.size());
+        assertEquals(6, views.size());
         for (ItemView v : views) {
             if (v.order() == null) continue;
             assertTrue(Hibernate.isInitialized(v.order().getCustomer()));
@@ -975,7 +976,7 @@ class FetchQueryTest {
         seedCollections(false);
         // the selected customer is loaded by the query itself: nothing more to fetch
         ValueQuery<Customer> query = qb.from(Order.class).fetch(o -> o.getCustomer()).select(o -> o.getCustomer());
-        assertEquals("select e0.customer from Order e0", query.toHql().hql());
+        assertEquals("select j1 from Order e0 left join e0.customer j1", query.toHql().hql());
         SqlCapture.start();
         List<Customer> customers;
         try {
@@ -1166,8 +1167,9 @@ class FetchQueryTest {
                     .select(i -> new ItemView(i.getId(), i.getOrder()))
                     .toStream()) {
                 List<ItemView> views = rows.toList();
-                assertEquals(5, views.size());
+                assertEquals(6, views.size(), "5 items with an order and the item without one");
                 for (ItemView v : views) {
+                    if (v.order() == null) continue;
                     assertTrue(Hibernate.isInitialized(v.order().getCustomer()));
                     assertTrue(shared.contains(v.order()));
                 }

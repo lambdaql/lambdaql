@@ -120,6 +120,87 @@ class SelectEntityTest {
         assertSame(kims.get(0).customer(), kims.get(1).customer());
     }
 
+    /** The price of an order and its customer. */
+    record PriceAndCustomer(double price, Customer customer) {
+    }
+
+    /** A customer and the number of its orders. */
+    record CustomerCount(Customer customer, long count) {
+    }
+
+    /** The customer names of entities, sorted, with null first. */
+    private static List<String> names(List<Customer> customers) {
+        return customers.stream().map(c -> c == null ? null : c.getName())
+                .sorted(Comparator.nullsFirst(Comparator.naturalOrder())).toList();
+    }
+
+    @Test
+    void associationPathIsALeftJoin() {
+        // @start region="select-association"
+        // a selected association is a left join: an order without a customer gives null (J1)
+        ValueQuery<Customer> q = qb.from(Order.class).select(o -> o.getCustomer());
+        // @end
+        assertEquals("select j1 from Order e0 left join e0.customer j1", q.toHql().hql());
+        // Hibernate returns each selected entity once (D70), null too: Kim, Lee and one null for the order without one
+        assertEquals(java.util.Arrays.asList(null, "Kim", "Lee"), names(q.toList()));
+        assertEquals(java.util.Arrays.asList(null, "Kim", "Lee"), names(q.distinct().toList()));
+        // the subquery below reads the foreign key column, so a NULL never comes into the IN list
+        assertEquals("select e0 from Order e0 where e0.customer in (select s1.customer from Order s1 where s1.price > 150.0)",
+                qb.from(Order.class).where((o, sub) -> sub.from(Order.class).where(x -> x.getPrice() > 150)
+                        .select(x -> x.getCustomer()).contains(o.getCustomer())).toHql().hql());
+    }
+
+    @Test
+    void associationInARecord() {
+        // @start region="select-association-record"
+        // every order is a row; the order without a customer has customer = null
+        ValueQuery<PriceAndCustomer> q = qb.from(Order.class).select(o -> new PriceAndCustomer(o.getPrice(), o.getCustomer()));
+        // @end
+        assertEquals("select e0.price, j1 from Order e0 left join e0.customer j1", q.toHql().hql());
+        List<PriceAndCustomer> rows = new ArrayList<>(q.toList());
+        rows.sort(Comparator.comparingDouble(PriceAndCustomer::price));
+        assertEquals(all.size(), rows.size());
+        for (int i = 0; i < all.size(); i++) {
+            Customer c = all.get(i).getCustomer();
+            if (c == null) assertNull(rows.get(i).customer());
+            else assertEquals(c.getId(), rows.get(i).customer().getId());
+        }
+    }
+
+    @Test
+    void associationAfterAWhereJoin() {
+        // the where condition joins the customer already: select uses that join (R24), no second join
+        ValueQuery<Customer> q = qb.from(Order.class).where(o -> o.getCustomer().getName().equals("Kim")).select(o -> o.getCustomer());
+        assertEquals("select j1 from Order e0 join e0.customer j1 where j1.name = 'Kim'", q.toHql().hql());
+        assertEquals(List.of("Kim"), names(q.toList()));
+        // a required association (optional = false) stays an inner join (A4)
+        assertEquals("select j1 from OrderLine e0 join e0.order j1", qb.from(OrderLine.class).select(l -> l.getOrder()).toHql().hql());
+    }
+
+    @Test
+    void groupedByAssociation() {
+        // @start region="group-by-association"
+        // a group per customer, and one group for the orders without a customer (customer = null)
+        ValueQuery<CustomerCount> q = qb.from(Order.class)
+                .groupBy(o -> o.getCustomer())
+                .select(o -> new CustomerCount(o.getCustomer(), Agg.count()));
+        // @end
+        assertEquals("select j1, count(*) from Order e0 left join e0.customer j1 group by e0.customer", q.toHql().hql());
+        List<String> groups = q.toList().stream()
+                .map(r -> (r.customer() == null ? null : r.customer().getName()) + "=" + r.count()).sorted().toList();
+        assertEquals(List.of("Kim=2", "Lee=1", "null=1"), groups);
+        // the same groups as counting alone, which groups by the foreign key column
+        assertEquals(3, qb.from(Order.class).groupBy(o -> o.getCustomer()).select(o -> Agg.count()).toList().size());
+    }
+
+    @Test
+    void insertSelectCopiesTheForeignKey() {
+        // insert ... select copies the foreign key column: no join, the order without a customer is copied too
+        ExecutableInsert<Order> i = qb.insert(Order.class).from(Order.class)
+                .select((n, o) -> { n.setPrice(o.getPrice()); n.setCustomer(o.getCustomer()); });
+        assertEquals("insert into Order (price, customer) select e0.price, e0.customer from Order e0", i.toHql().get(0).hql());
+    }
+
     @Test
     void notInADerivedTable() {
         // a derived table or CTE has value columns: a row that holds entities is rejected
