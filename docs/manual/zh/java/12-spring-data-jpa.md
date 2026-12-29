@@ -31,7 +31,7 @@ repository 继承这个接口，自己编写的查询方法写成使用 lambdaQL
 | `lambdaql-spring-data-jpa` | `LambdaQlExecutor<T>`、Spring Data 注册、Spring Boot 自动配置（`QueryBuilder` bean）。Spring Data JPA 3.5 与 4.1 共用。使用项目中的 Spring Data JPA | 不使用 Spring Boot 而使用 Spring Data JPA 时 |
 | `lambdaql-spring-boot-starter-boot4`、`lambdaql-spring-boot-starter-boot3` | 没有代码。带入 `lambdaql-spring-data-jpa` 和对应 Boot 版本的 `spring-boot-starter-data-jpa` | 使用 Spring Boot 时（与项目的 Boot 版本对应） |
 
-构件发布在 Maven Central（groupId `io.github.lambdaql`，版本 `1.1.1`）。
+构件发布在 Maven Central（groupId `io.github.lambdaql`，版本 `1.1.2`）。
 
 在 Spring Boot 4 中使用时的 Gradle（Groovy DSL）。如果是 Spring Boot 3，请把名称结尾改为 `-boot3`：
 
@@ -41,7 +41,7 @@ repositories {
 }
 
 dependencies {
-    implementation 'io.github.lambdaql:lambdaql-spring-boot-starter-boot4:1.1.1'
+    implementation 'io.github.lambdaql:lambdaql-spring-boot-starter-boot4:1.1.2'
 }
 ```
 
@@ -51,7 +51,7 @@ Maven：
 <dependency>
   <groupId>io.github.lambdaql</groupId>
   <artifactId>lambdaql-spring-boot-starter-boot4</artifactId>
-  <version>1.1.1</version>
+  <version>1.1.2</version>
 </dependency>
 ```
 
@@ -59,7 +59,7 @@ Maven：
 
 ```groovy
 dependencies {
-    implementation 'io.github.lambdaql:lambdaql-spring-data-jpa:1.1.1'
+    implementation 'io.github.lambdaql:lambdaql-spring-data-jpa:1.1.2'
 }
 ```
 
@@ -67,7 +67,7 @@ dependencies {
 <dependency>
   <groupId>io.github.lambdaql</groupId>
   <artifactId>lambdaql-spring-data-jpa</artifactId>
-  <version>1.1.1</version>
+  <version>1.1.2</version>
 </dependency>
 ```
 

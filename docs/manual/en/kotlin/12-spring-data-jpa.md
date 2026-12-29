@@ -31,7 +31,7 @@ The core does not depend on Spring, so you can also use it with plain JPA. `lamb
 | `lambdaql-spring-data-jpa` | `LambdaQlExecutor<T>`, Spring Data registration, Spring Boot auto-configuration (the `QueryBuilder` bean). Common to Spring Data JPA 3.5 and 4.1. It uses the Spring Data JPA of your project | When you use Spring Data JPA without Spring Boot |
 | `lambdaql-spring-boot-starter-boot4`, `lambdaql-spring-boot-starter-boot3` | No code. It brings `lambdaql-spring-data-jpa` and the `spring-boot-starter-data-jpa` of that Boot version | When you use Spring Boot (match the Boot version of your project) |
 
-The artifacts are on Maven Central (groupId `io.github.lambdaql`, version `1.1.1`).
+The artifacts are on Maven Central (groupId `io.github.lambdaql`, version `1.1.2`).
 
 Gradle (Kotlin DSL) for Spring Boot 4. For Spring Boot 3, change the name ending to `-boot3`:
 
@@ -41,7 +41,7 @@ repositories {
 }
 
 dependencies {
-    implementation("io.github.lambdaql:lambdaql-spring-boot-starter-boot4:1.1.1")
+    implementation("io.github.lambdaql:lambdaql-spring-boot-starter-boot4:1.1.2")
     implementation("org.jetbrains.kotlin:kotlin-reflect")           // Spring Data needs it for Kotlin
 }
 ```
@@ -52,7 +52,7 @@ Maven:
 <dependency>
   <groupId>io.github.lambdaql</groupId>
   <artifactId>lambdaql-spring-boot-starter-boot4</artifactId>
-  <version>1.1.1</version>
+  <version>1.1.2</version>
 </dependency>
 ```
 
@@ -62,7 +62,7 @@ Without Spring Boot, add `lambdaql-spring-data-jpa` to your existing Spring Data
 
 ```gradle-kts
 dependencies {
-    implementation("io.github.lambdaql:lambdaql-spring-data-jpa:1.1.1")
+    implementation("io.github.lambdaql:lambdaql-spring-data-jpa:1.1.2")
     implementation("org.jetbrains.kotlin:kotlin-reflect")
 }
 ```
@@ -71,7 +71,7 @@ dependencies {
 <dependency>
   <groupId>io.github.lambdaql</groupId>
   <artifactId>lambdaql-spring-data-jpa</artifactId>
-  <version>1.1.1</version>
+  <version>1.1.2</version>
 </dependency>
 ```
 

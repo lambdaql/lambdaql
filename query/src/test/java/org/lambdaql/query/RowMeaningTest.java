@@ -358,4 +358,21 @@ class RowMeaningTest {
         assertEquals(6, v.getStatus());
         assertEquals(1L, v.getVersion());
     }
+
+    @Test
+    void wholeCalculationWithCapturedFraction() {   // cnt: a 5, b 1, c 2; status: a 1, b 1, c 5
+        double limit = 3.5, whole = 4.0; float half = 2.5f;
+        assertEquals(List.of(a, c), ids(qb.from(Order.class).where(o -> o.getCnt() * 2 > limit).toList()));
+        assertEquals(List.of(a), ids(qb.from(Order.class).where(o -> o.getCnt() * 2 > whole).toList()));
+        assertEquals(List.of(a, c), ids(qb.from(Order.class).where(o -> o.getCnt() + o.getStatus() > limit).toList()));
+        assertEquals(List.of(a), ids(qb.from(Order.class).where(o -> -o.getCnt() < -limit).toList()));
+        assertEquals(List.of(a, b, c), ids(qb.from(Order.class).where(o -> half > o.getDescription().length() || o.getCnt() == 1).toList()));
+        assertEquals(List.of((short) 1), qb.from(Order.class).groupBy(o -> o.getStatus()).having(o -> Agg.sum(o.getCnt()) > limit)
+                .select(o -> o.getStatus()).toList());
+        double some = 0.5;
+        assertEquals(2, qb.from(Customer.class).where((x, sub) -> sub.from(Order.class).where(o -> o.getCustomer() == x).count() > some)
+                .toList().size());
+        assertEquals("select e0 from Order e0 where cast((e0.cnt * 2) as Double) > :p1",
+                qb.from(Order.class).where(o -> o.getCnt() * 2 > limit).toHql().hql());
+    }
 }

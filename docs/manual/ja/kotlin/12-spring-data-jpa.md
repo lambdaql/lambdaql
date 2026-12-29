@@ -31,7 +31,7 @@ Spring Data JPA では、リポジトリーのインターフェースを書き�
 | `lambdaql-spring-data-jpa` | `LambdaQlExecutor<T>`、Spring Data への登録、Spring Boot の自動構成（`QueryBuilder` の Bean）。Spring Data JPA 3.5・4.1 共通。Spring Data JPA はプロジェクトのものを使う | Spring Boot なしで Spring Data JPA を使うとき |
 | `lambdaql-spring-boot-starter-boot4`、`lambdaql-spring-boot-starter-boot3` | コードなし。`lambdaql-spring-data-jpa` と、その Boot のバージョンの `spring-boot-starter-data-jpa` を持ち込む | Spring Boot を使うとき（プロジェクトの Boot のバージョンに合わせる） |
 
-アーティファクトは Maven Central にあります（groupId `io.github.lambdaql`、バージョン `1.1.1`）。
+アーティファクトは Maven Central にあります（groupId `io.github.lambdaql`、バージョン `1.1.2`）。
 
 Spring Boot 4 で使うときの Gradle（Kotlin DSL）。Spring Boot 3 なら名前の末尾を `-boot3` に変えてください:
 
@@ -41,7 +41,7 @@ repositories {
 }
 
 dependencies {
-    implementation("io.github.lambdaql:lambdaql-spring-boot-starter-boot4:1.1.1")
+    implementation("io.github.lambdaql:lambdaql-spring-boot-starter-boot4:1.1.2")
     implementation("org.jetbrains.kotlin:kotlin-reflect")           // Spring Data needs it for Kotlin
 }
 ```
@@ -52,7 +52,7 @@ Maven:
 <dependency>
   <groupId>io.github.lambdaql</groupId>
   <artifactId>lambdaql-spring-boot-starter-boot4</artifactId>
-  <version>1.1.1</version>
+  <version>1.1.2</version>
 </dependency>
 ```
 
@@ -62,7 +62,7 @@ Spring Boot なしで使うときは、既存の Spring Data JPA の構成（Spr
 
 ```gradle-kts
 dependencies {
-    implementation("io.github.lambdaql:lambdaql-spring-data-jpa:1.1.1")
+    implementation("io.github.lambdaql:lambdaql-spring-data-jpa:1.1.2")
     implementation("org.jetbrains.kotlin:kotlin-reflect")
 }
 ```
@@ -71,7 +71,7 @@ dependencies {
 <dependency>
   <groupId>io.github.lambdaql</groupId>
   <artifactId>lambdaql-spring-data-jpa</artifactId>
-  <version>1.1.1</version>
+  <version>1.1.2</version>
 </dependency>
 ```
 

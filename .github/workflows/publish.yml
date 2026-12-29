@@ -69,8 +69,8 @@ jobs:
 
       - name: Test
         if: steps.version.outputs.published == 'false' && !inputs.skipTests
-        # testBoot3 (Spring Boot 3) is checked before a release on a developer machine
-        run: ./gradlew test -x testBoot3
+        # test, testBoot3 (Spring Boot 3) and testClassFile (JDK 25)
+        run: ./gradlew test
 
       - name: Build, sign and upload
         if: steps.version.outputs.published == 'false'

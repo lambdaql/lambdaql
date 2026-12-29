@@ -877,8 +877,16 @@ public final class Normalizer {
         return new Expr.Arith(op, left, right, type);
     }
 
-    /** Checks if SQL sees a whole number, so a division by another whole number would cut the fraction. */
-    private static boolean wholeInSql(Expr e) {
+    /**
+     * Checks if SQL sees a whole number, so a division by another whole number would cut the fraction, and a captured
+     * {@code double} next to it would be bound as a whole number.
+     *
+     * <p>Example: {@code (double) o.getCnt() - 1} is a {@code double} in Java and a whole number in SQL.
+     *
+     * @param e the normalized expression
+     * @return {@code true} if every part is a whole number
+     */
+    public static boolean wholeInSql(Expr e) {
         return switch (e) {
             case Expr.Const c -> c.value() instanceof Integer || c.value() instanceof Long || c.value() instanceof Short || c.value() instanceof Byte;
             case Expr.Arith a -> wholeInSql(a.left()) && wholeInSql(a.right());

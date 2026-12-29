@@ -1,0 +1,43 @@
+# Runs the tests on H2 for every push to main and every pull request: Spring Boot 4 on JDK 21 (test), Spring Boot 3
+# (testBoot3), and JDK 25 with java.lang.classfile (testClassFile). The other databases are tested on a developer machine.
+name: Test
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['docs/**', '**.md']
+  pull_request:
+    paths-ignore: ['docs/**', '**.md']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      # JDK 21 compiles and runs the tests; JDK 25 runs Gradle, compiles src/main/java24 and runs testClassFile
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: |
+            21
+            25
+
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-provider: basic
+
+      - name: Test
+        run: ./gradlew test --continue
+
+      # tests do not run javadoc, and a javadoc error would stop a release
+      - name: Javadoc
+        run: ./gradlew javadoc

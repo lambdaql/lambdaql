@@ -226,6 +226,7 @@ assertEquals(mapOf("p1" to 3), captured.toHql().parameters())          // cnt >=
 
 - A constant written in the lambda stays a literal (`e0.cnt >= 2.5`).
 - A captured value is sent as a bind parameter, rounded to a whole number in the direction that keeps the result: up for `>=` and `<`, down for `>` and `<=`. `cnt >= 2.5` becomes `cnt >= :p1` (value 3).
+- When an integer calculation or aggregate (`it.cnt * 2`, `Agg.count()`) is compared with a captured decimal value, the calculation is converted to `Double` (`cast((e0.cnt * 2) as Double) > :p1`). The HQL is the same for every value.
 - `=` matches no row (`1=0`), and `<>` matches every row with a value (`cnt is not null`). A value out of the range of the column type (`1e20`) also becomes a decided condition.
 - In an IN list, an element that is not a whole number can never match, so it is left out.
 - The rows are the same as the database gives when it compares with the value itself. The SQL text stays the same when the value changes, so the query plan caches are reused.

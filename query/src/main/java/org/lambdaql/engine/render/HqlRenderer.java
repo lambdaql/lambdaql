@@ -1898,6 +1898,8 @@ public final class HqlRenderer {
         }
         String whole = wholeNumberCompare(op, a, b);
         if (whole != null) return whole;
+        a = wideFor(a, b);
+        b = wideFor(b, a);
         if (nullSafe) {
             if (isHostLike(b)) return nullSafeWithValue(op, a, b);
             if (isHostLike(a)) return nullSafeWithValue(op, b, a);
@@ -1974,6 +1976,25 @@ public final class HqlRenderer {
         if (always) return x + " is not null";
         Object param = type == java.math.BigInteger.class ? bound.toBigIntegerExact() : HostEvaluator.convert(bound, type);
         return x + " " + op.symbol() + " " + bindRaw(param);
+    }
+
+    /**
+     * Writes a whole-number calculation or aggregate as {@code cast(... as Double)} when it is compared with a captured
+     * {@code double} or {@code float}. Hibernate gives a parameter the type of the other side, so 2.5 would be refused as a
+     * whole number. The type of the captured value decides, not the value, so the HQL is the same for every value. A plain
+     * column is not changed ({@link #wholeNumberCompare} rounds the value, and an index still works).
+     *
+     * <p>Example: {@code o.getCnt() * 2 > half} gives {@code cast((e0.cnt * 2) as Double) > :p1}.
+     *
+     * @param e     one side
+     * @param other the other side
+     * @return the side to write
+     */
+    private static Expr wideFor(Expr e, Expr other) {
+        if (e instanceof Expr.Column || isHostLike(e) || !(other instanceof Expr.Host h)) return e;
+        Class<?> t = h.javaType();
+        boolean fraction = t == double.class || t == Double.class || t == float.class || t == Float.class;
+        return fraction && org.lambdaql.engine.sem.Normalizer.wholeInSql(e) ? Expr.Func.cast(e, org.objectweb.asm.Type.DOUBLE_TYPE) : e;
     }
 
     private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(HqlRenderer.class);

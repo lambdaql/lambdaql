@@ -87,6 +87,13 @@ class KotlinRowMeaningTest {
     }
 
     @Test
+    fun wholeCalculationWithCapturedFraction() {
+        val limit = 3.5
+        assertEquals(listOf(a, c), ids(qb.from(Order::class.java).where { it.cnt!! * 2 > limit }))
+        assertEquals(listOf(a, c), ids(qb.from(Order::class.java).where { it.cnt!! + it.status > limit }))
+    }
+
+    @Test
     fun leftJoinedRowWithoutMatch() {
         val q = qb.from(Customer::class.java).leftJoin(Order::class.java) { cu, o -> o.customer == cu }.where { _, o -> o.id == null }
         assertEquals(listOf("Park"), q.toList().map { it.name })
