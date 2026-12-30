@@ -113,6 +113,9 @@ public final class QueryContext {
          */
         final Map<ProjectorKey, Projector> projectors = new ConcurrentHashMap<>();
 
+        /** The plans of {@code lazy(path)} by main entity class and paths (ROADMAP D89 stage 2). */
+        final Map<List<Object>, LazyPlan> lazyPlans = new ConcurrentHashMap<>();
+
         Shared(jakarta.persistence.metamodel.Metamodel metamodel) {
             this.model = new org.lambdaql.engine.sem.RowModel(new JpaEntityModel(metamodel));
         }
@@ -226,6 +229,19 @@ public final class QueryContext {
      */
     EntityManagerFactory factory() {
         return emf != null ? emf : sharedEntityManager.getEntityManagerFactory();
+    }
+
+    /**
+     * The plan of {@code lazy(path)} for a main entity and its lazy paths (ROADMAP D89 stage 2), made once per
+     * persistence unit and shared by all queries.
+     *
+     * @param entityClass the main entity class
+     * @param paths       the lazy paths, each from the main entity
+     * @return the plan
+     */
+    LazyPlan lazyPlan(Class<?> entityClass, List<FetchPath> paths) {
+        return shared.lazyPlans.computeIfAbsent(List.of(entityClass, List.copyOf(paths)),
+                k -> LazyPlan.of(factory(), entityClass, paths));
     }
 
     /** Runs the check of a transaction handle, if this context belongs to one (see {@link #guard}). */
@@ -653,11 +669,23 @@ public final class QueryContext {
     <T> List<T> resultListWithFetch(Class<T> type, RenderedQuery query, int offset, Integer limit, QueryHints hints,
                                     FetchPlan fetch) {
         guard();
-        if (fetch == null || fetch.collections().isEmpty()) return resultList(type, query, offset, limit, hints);
+        List<FetchPath> collections = fetch == null ? List.of() : fetch.collections();
+        LazyPlan lazy = hints == null ? null : hints.lazyPlan();
+        if (lazy != null) {
+            // lazy(path): the EAGER collections that are not lazy are read like fetched ones (ROADMAP D89 stage 2)
+            if (fetch != null) lazy.checkFetch(fetch, List.of(type));
+            if (!lazy.collections().isEmpty()) {
+                java.util.LinkedHashSet<FetchPath> all = new java.util.LinkedHashSet<>(collections);
+                all.addAll(lazy.collections());
+                collections = List.copyOf(all);
+            }
+        }
+        if (collections.isEmpty()) return resultList(type, query, offset, limit, hints);
         if (limit != null && limit == 0) return List.of();
+        List<FetchPath> read = collections;
         return withCollections(em -> select(em, type, query, offset, limit, hints), rows -> rows.get(0),
                 (em, rows) -> {
-                    for (FetchPath path : fetch.collections()) FetchLoader.load(em, rows, type, path, model, hints);
+                    for (FetchPath path : read) FetchLoader.load(em, rows, type, path, model, hints);
                 });
     }
 

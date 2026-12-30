@@ -517,10 +517,15 @@ public class ValueQuery<R> {
      * Matches the fetch paths with the selected entities (see {@link #withFetch}).
      *
      * @return the fetch joins and the collections
-     * @throws org.lambdaql.exception.TranslationException if a path has no selected entity on it ({@code LQL-3075}), or the
-     *                                           query has {@code groupBy} ({@code LQL-3076})
+     * @throws org.lambdaql.exception.TranslationException if a path has no selected entity on it ({@code LQL-3075}), the
+     *                                           query has {@code groupBy} ({@code LQL-3076}), or {@code lazy(path)} is
+     *                                           used with a select that holds an entity ({@code LQL-3085})
      */
     private FetchUse fetchUse() {
+        // lazy(path) reads the EAGER associations of the main entity; a select that holds entities is not covered (D89)
+        if (hints.lazyPlan() != null && groupBy == null && select.exprs().stream().anyMatch(this::isEntity)) {
+            throw LqlMessage.LAZY_WITH_ENTITY_SELECT.exception();
+        }
         if (fetchPlan.isEmpty()) return FetchUse.NONE;
         List<Class<?>> roots = roots();
         List<FetchPath> paths = fetchPlan.paths();

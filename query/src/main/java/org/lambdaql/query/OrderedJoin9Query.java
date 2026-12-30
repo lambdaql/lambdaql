@@ -170,4 +170,42 @@ public class OrderedJoin9Query<T, U, V, W, X, Y, Z, A, B> extends OrderedSelectQ
         super.lazyOthers();
         return this;
     }
+
+    /**
+     * Keeps the given association lazy for this query and reads every other association mapped EAGER as the query would
+     * without it (ROADMAP D89 stage 2). Use it when one read does not need one EAGER association, without changing the
+     * mapping. The path is a getter chain from the main entity, as in {@code fetch}: {@code o -> o.getCustomer()}, or a
+     * longer one such as {@code o -> o.getCustomer().getAddress()}, which keeps only the last association lazy. Call it
+     * again for more paths.
+     * When the query runs, it gets the JPA hint {@code jakarta.persistence.fetchgraph} with a graph that names the other
+     * EAGER to-one associations, also those of their entities and so on, so they are read by joins in the same query.
+     * The EAGER collections are read by their own queries after the rows, like a collection of {@code fetch}, so
+     * {@code limit} still counts rows of this entity. Some associations stay lazy too: one to an entity type that is
+     * already on its path (a cycle, such as a parent of the same type), an EAGER collection of the elements of a
+     * collection, one inside an embeddable, and one that only a subclass has. An inverse one-to-one
+     * ({@code @OneToOne(mappedBy)}) cannot be lazy without bytecode enhancement, so it is still read, and only its own
+     * associations stay lazy. Hibernate's mapping model tells which associations are EAGER, so {@code orm.xml} mappings
+     * count too. Using a lazy association after the transaction or the entity manager is closed fails with Hibernate's
+     * {@code LazyInitializationException}. Like hints, it applies to the whole query, also when it is given before
+     * {@code join}, {@code orderBy} or {@code select}; a select of values only ignores it.
+     *
+     * <p>Example (from the test <a href="https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/LazyPathTest.java">LazyPathTest</a>):
+     * {@snippet class="org.lambdaql.query.LazyPathTest" region="lazy-path"}
+     *
+     * @param path the path lambda, for example {@code o -> o.getCustomer()}; the lambda gets all entities, and the path must start at the first one
+     * @return this query
+     * @throws org.lambdaql.exception.TranslationException if the path does not end at an association ({@code LQL-3072}),
+     *                                           is not a getter chain ({@code LQL-3073}), or goes past a collection
+     *                                           ({@code LQL-3074}), starts at a joined entity
+     *                                           ({@code LQL-3084}); when the query runs, if a {@code fetch} path
+     *                                           is a lazy path or goes through one ({@code LQL-3083}), or a
+     *                                           {@code select} holds an entity ({@code LQL-3085})
+     * @throws IllegalStateException if {@code lazyOthers()} is given too ({@code LQL-4067}); when the query runs, if an
+     *                               entity graph hint is given too ({@code LQL-4068})
+     */
+    public OrderedJoin9Query<T, U, V, W, X, Y, Z, A, B> lazy(SelectJoin9Query.Select<T, U, V, W, X, Y, Z, A, B, ?> path) {
+        var ref = QueryContext.read(path);
+        hints().lazy(ctx, roots, ctx.analyzeFetch(ref, roots));
+        return this;
+    }
 }

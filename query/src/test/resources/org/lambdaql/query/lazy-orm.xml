@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Entities mapped only here (no annotations), for LazyOrmXmlTest: lazyOthers() and lazy(path) read the fetch types
+     and the inverse one-to-one from Hibernate's mapping model, so this mapping counts too (ROADMAP D89). -->
+<entity-mappings xmlns="https://jakarta.ee/xml/ns/persistence/orm" version="3.1">
+    <entity class="org.lambdaql.query.XmlDesk" access="FIELD">
+        <table name="xml_desks"/>
+        <attributes>
+            <id name="id"/>
+            <basic name="name"/>
+            <many-to-one name="owner" fetch="EAGER">
+                <join-column name="owner_id"/>
+            </many-to-one>
+            <one-to-one name="lamp" mapped-by="desk" fetch="EAGER"/>
+        </attributes>
+    </entity>
+    <entity class="org.lambdaql.query.XmlLamp" access="FIELD">
+        <table name="xml_lamps"/>
+        <attributes>
+            <id name="id"/>
+            <one-to-one name="desk" fetch="LAZY">
+                <join-column name="desk_id"/>
+            </one-to-one>
+        </attributes>
+    </entity>
+    <entity class="org.lambdaql.query.XmlOwner" access="FIELD">
+        <table name="xml_owners"/>
+        <attributes>
+            <id name="id"/>
+            <basic name="name"/>
+        </attributes>
+    </entity>
+</entity-mappings>

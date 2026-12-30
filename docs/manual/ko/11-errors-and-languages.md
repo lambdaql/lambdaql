@@ -25,8 +25,8 @@ assertEquals("[LQL-4014] limit은 0 이상이어야 합니다: -1", LqlMessage.L
 |---|---|---|---|
 | `LQL-1xxx` | 입력과 람다 표현식 로딩 | `LQL-1001`~`LQL-1013` | `LambdaAnalysisException` |
 | `LQL-2xxx` | 바이트 opcode 디코딩 | `LQL-2001`~`LQL-2025` | `UnsupportedLambdaShapeException` |
-| `LQL-3xxx` | 의미 해석과 Java에서 계산하는 값 | `LQL-3001`~`LQL-3082` | `TranslationException`(`LQL-3066`은 하위 클래스 `NonSargableException`) |
-| `LQL-4xxx` | 렌더링, 바인딩, 실행 | `LQL-4001`~`LQL-4066`, `LQL-4999`(내부 오류) | `LambdaQLException` 자체, 또는 JDK/JPA 표준 예외([예외](#exceptions) 참고). `LQL-4045`는 `WARN` 로그(자기 기본형 언박싱만 있는 비교는 `DEBUG`) |
+| `LQL-3xxx` | 의미 해석과 Java에서 계산하는 값 | `LQL-3001`~`LQL-3085` | `TranslationException`(`LQL-3066`은 하위 클래스 `NonSargableException`) |
+| `LQL-4xxx` | 렌더링, 바인딩, 실행 | `LQL-4001`~`LQL-4068`, `LQL-4999`(내부 오류) | `LambdaQLException` 자체, 또는 JDK/JPA 표준 예외([예외](#exceptions) 참고). `LQL-4045`는 `WARN` 로그(자기 기본형 언박싱만 있는 비교는 `DEBUG`) |
 | `LQL-5xxx` | 경고(로그에 기록) | `LQL-5001`~`LQL-5013` | –(로그 한 줄. 레벨은 `WARN`이며, `LQL-5004`~`LQL-5006`, `LQL-5008`과 기본 정렬 모드의 `LQL-5003`은 `INFO`, `LQL-5009`~`LQL-5011`, `LQL-5013`은 `DEBUG`) |
 
 실제 코드의 예:
@@ -55,6 +55,9 @@ assertEquals("[LQL-4014] limit은 0 이상이어야 합니다: -1", LqlMessage.L
 | `LQL-3080` | `TranslationException` | 윈도 함수는 select 값으로만 쓸 수 있습니다. 조건, 정렬 키, 그룹 키, 다른 윈도 함수의 안에는 쓸 수 없습니다: Win.{0}. record로 select한 뒤 그 행을 조회하세요: qb.from(rows).where(r -> r.rank() <= 3). |
 | `LQL-3081` | `TranslationException` | 윈도 함수(Win)는 groupBy나 Agg와 같은 select에 쓸 수 없습니다. 먼저 그룹으로 묶은 뒤 그 행에 Win을 쓰세요: qb.from(grouped).select(r -> ...). |
 | `LQL-3082` | `TranslationException` | union의 쿼리는 모두 같은 생성자로 같은 행 타입을 만들어야 합니다: {0}, {1} |
+| `LQL-3083` | `TranslationException` | lazy({0})가 이 연관을 지연하는데 fetch({1})는 이 연관이 필요합니다. 둘 중 하나를 지우세요. |
+| `LQL-3084` | `TranslationException` | lazy 경로는 기준 엔티티(람다의 첫 인자)에서 시작해야 합니다. 쿼리가 EAGER 연관을 읽는 대상은 기준 엔티티뿐입니다: {0} |
+| `LQL-3085` | `TranslationException` | lazy(...)는 기준 엔티티를 돌려주는 조회에만 적용합니다. 엔티티를 담은 select에는 쓸 수 없습니다. lazyOthers()와 fetch(...)를 쓰거나 lazy(...)를 지우세요. |
 | `LQL-4009` | `LambdaQLException` | null 값은 <, <=, >, >=로 비교할 수 없습니다(Java에서는 NullPointerException): {0} |
 | `LQL-4014` | `IllegalArgumentException` | limit은 0 이상이어야 합니다: {0} |
 | `LQL-4025` | `NonUniqueResultException` | one()의 조건에 맞는 행이 2개 이상입니다. 조건을 좁히거나 first()를 쓰세요: {0} |
@@ -85,6 +88,8 @@ assertEquals("[LQL-4014] limit은 0 이상이어야 합니다: -1", LqlMessage.L
 | `LQL-4064` | `IllegalStateException` | 이 빌더가 사용하는 트랜잭션 매니저는 빌더의 영속성 단위를 관리하지 않습니다. 그 영속성 단위의 트랜잭션 매니저를 빌더에 전달하세요. |
 | `LQL-4065` | `IllegalStateException` | lazyOthers()는 entity graph 힌트 {0}와 함께 사용할 수 없습니다. lazyOthers()와 fetch(...)를 쓰거나, lazyOthers() 없이 그래프 힌트를 주세요. |
 | `LQL-4066` | `LambdaQLException` | 조인 조건이 지금 조인하는 엔티티의 연관을 거쳐 {0}을(를) 읽습니다. 그 연관을 별도 엔티티로 먼저 조인하거나 id로 비교하세요. |
+| `LQL-4067` | `IllegalStateException` | lazy(...)와 lazyOthers()는 함께 사용할 수 없습니다. lazyOthers()는 fetch한 연관만 읽고, lazy(...)는 지정한 연관만 빼고 읽습니다. |
+| `LQL-4068` | `IllegalStateException` | lazy(...)는 entity graph 힌트 {0}와 함께 사용할 수 없습니다. 힌트를 지우거나 힌트 없이 lazy(...)를 쓰세요. |
 | `LQL-5001` | –(`WARN` 로그) | 함수 {0}가 열 {1}에 씌워져 있어 열의 일반 인덱스를 쓸 수 없고 전체 스캔이 될 수 있습니다. 열을 값과 비교하도록 바꾸거나 (Oracle, PostgreSQL) 같은 식의 함수 기반 인덱스를 만드세요: {2} |
 | `LQL-5002` | –(`WARN` 로그) | limit 없는 서브쿼리 정렬은 결과에 영향이 없어 제거했습니다: {0} |
 | `LQL-5003` | –(`INFO` 또는 `WARN` 로그) | 외부 정렬이 {0}의 정렬 규칙에 없습니다: {1}. 지금은 실행하지만 SortMode.STRICT에서는 거부됩니다. |
@@ -132,7 +137,7 @@ assertEquals("[LQL-4014] limit은 0 이상이어야 합니다: -1", LqlMessage.L
 | 예외 | 예 | 코드 |
 |---|---|---|
 | `IllegalArgumentException` | `limit(-1)`. keyset 값의 개수가 정렬 키와 다름. 행에서 읽을 수 없는 정렬 키. 정렬 속성 값이 없는 스크롤 위치. `fetchSize(0)` | `LQL-4014`, `LQL-4050`, `LQL-4051`, `LQL-4053`, `LQL-4055` |
-| `IllegalStateException` | primitive 생성자 인자에 들어가는 NULL 값. 람다 표현식 밖에서 호출한 `Agg.sum(...)`. 정렬 람다 표현식 밖에서 호출한 `By`의 정렬 함수(`desc(...)` 등). 행 수보다 요소 수가 적은 `toSet()`. `orderBy` 없는 keyset 페이징. 파생 테이블과 CTE 쿼리의 `before`. 종료되거나 닫힌 트랜잭션 핸들의 사용. 읽기 전용 트랜잭션의 update, insert, delete. 트랜잭션 핸들을 열 수 없는 설정(JTA 영속성 단위의 로컬 모드, 하나로 정할 수 없는 Spring 트랜잭션 매니저, 빌더의 영속성 단위를 관리하지 않는 트랜잭션 매니저). Spring 모드 핸들의 다른 스레드 사용, 현재 트랜잭션이 아닌 핸들의 사용, 역순이 아닌 닫기. entity graph 힌트와 함께 쓴 `lazyOthers()` | `LQL-4021`, `LQL-4032`, `LQL-4046`, `LQL-4019`, `LQL-4049`, `LQL-4052`, `LQL-4057`~`LQL-4065` |
+| `IllegalStateException` | primitive 생성자 인자에 들어가는 NULL 값. 람다 표현식 밖에서 호출한 `Agg.sum(...)`. 정렬 람다 표현식 밖에서 호출한 `By`의 정렬 함수(`desc(...)` 등). 행 수보다 요소 수가 적은 `toSet()`. `orderBy` 없는 keyset 페이징. 파생 테이블과 CTE 쿼리의 `before`. 종료되거나 닫힌 트랜잭션 핸들의 사용. 읽기 전용 트랜잭션의 update, insert, delete. 트랜잭션 핸들을 열 수 없는 설정(JTA 영속성 단위의 로컬 모드, 하나로 정할 수 없는 Spring 트랜잭션 매니저, 빌더의 영속성 단위를 관리하지 않는 트랜잭션 매니저). Spring 모드 핸들의 다른 스레드 사용, 현재 트랜잭션이 아닌 핸들의 사용, 역순이 아닌 닫기. entity graph 힌트와 함께 쓴 `lazyOthers()`. 함께 쓴 `lazy(path)`와 `lazyOthers()`. entity graph 힌트와 함께 쓴 `lazy(path)` | `LQL-4021`, `LQL-4032`, `LQL-4046`, `LQL-4019`, `LQL-4049`, `LQL-4052`, `LQL-4057`~`LQL-4065`, `LQL-4067`, `LQL-4068` |
 | `UnsupportedOperationException` | Spring `Sort`의 `ignoreCase()`. `findBy`의 `as`, `project` | `LQL-4033`, `LQL-4054` |
 | `jakarta.persistence.NonUniqueResultException` | `one()`의 결과가 2행 이상. `executeOne()`의 조건에 맞는 행이 2행 이상 | `LQL-4025`, `LQL-4023` |
 | `jakarta.persistence.TransactionRequiredException` | 트랜잭션 없는 update, insert, delete. Spring 공유 `EntityManager`로 트랜잭션 밖에서 호출한 `toStream()` | `LQL-4024`, `LQL-4056` |

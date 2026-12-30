@@ -1020,7 +1020,7 @@ val crates = qb.from(Crate::class.java)
 
 역방향 `@OneToOne(mappedBy)`는 바이트코드 향상(bytecode enhancement) 없이 지연 로딩으로 바꿀 수 없습니다.
 그대로 두면 행마다 select가 실행되므로(N+1), `lazyOthers()`는 이 연관을 그래프에 넣어 조인 하나로 읽습니다(실측: 3건에서 SQL 4개가 1개로 감소).
-`@OneToOne(mappedBy)` 어노테이션으로 판별하므로 `orm.xml`로만 매핑한 역방향 일대일, 하위 클래스나 임베디드 안의 역방향 일대일, `fetch`로 읽은 엔티티의 역방향 일대일은 조인되지 않아 행마다 select가 실행됩니다. 바이트코드 향상을 쓰는 빌드에서는 실제로 지연 가능한 역방향 일대일도 조인됩니다.
+역방향 일대일은 Hibernate 매핑 모델에서 판별하므로 `orm.xml`로 매핑한 역방향 일대일도 조인됩니다. 하위 클래스나 임베디드 안의 역방향 일대일, `fetch`로 읽은 엔티티의 역방향 일대일은 조인되지 않아 행마다 select가 실행됩니다. 바이트코드 향상을 쓰는 빌드에서는 실제로 지연 가능한 역방향 일대일도 조인됩니다.
 
 ### 주의 사항
 
@@ -1038,6 +1038,85 @@ val crates = qb.from(Crate::class.java)
 두 방법은 어느 쪽 그래프를 따를지 모호하므로 함께 쓸 수 없습니다. 남길 연관은 `fetch`로 지정합니다.
 
 예제 코드: [`KotlinLazyOthersTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinLazyOthersTest.kt)(`lazy-others`, `lazy-others-fetch`).
+
+<a id="415-lazy-path"></a>
+## 4.15 지정한 EAGER만 지연(`lazy(path)`)
+
+`lazy(path)`는 지정한 연관만 이 쿼리에서 지연 로딩으로 두고, EAGER로 매핑된 나머지 연관은 `lazy`가 없을 때와 같이 읽습니다.
+[4.14](#414-lazy-others)의 `lazyOthers()`가 지정한 연관만 읽는다면, `lazy(path)`는 지정한 연관만 읽지 않습니다.
+
+예제의 `Pallet`은 구역(`zone`), 운송 거점(`carrier`), 라벨(`label`)을 EAGER로 가집니다.
+구역은 다시 거점(`site`)과 칸 목록(`bins`, `@OneToMany(fetch = EAGER)`)을 EAGER로 가집니다.
+
+<!-- region: KotlinLazyPathTest.kt#lazy-path -->
+```kotlin
+// the carrier stays lazy; the zone with its site and bins, and the label are read as mapped
+val pallets = qb.from(Pallet::class.java)
+    .lazy { it.carrier }
+    .orderBy { asc(it.id) }
+    .toList()
+```
+
+### 읽는 연관과 SQL 수
+
+`Pallet` 3건 기준입니다(H2, Hibernate 7.4와 6.6 실측).
+
+| 쿼리 | 지연되는 연관 | SQL 수 |
+|---|---|---|
+| `from(Pallet::class.java).toList()` | 없음 | 7 |
+| `.lazy({ it.carrier })` | 운송 거점 | 2(본 쿼리와 칸 목록 쿼리) |
+| `.lazy({ it.zone.site })` | 구역의 거점 | 2 |
+| `.lazy({ it.zone.bins })` | 칸 목록 | 1 |
+
+- 경로 규칙은 `fetch`와 같습니다. 중간은 to-one 연관이고, 끝은 to-one 연관이나 컬렉션입니다.
+- 긴 경로(`{ it.zone.site }`)는 경로 끝의 연관만 지연합니다. 경로 중간의 구역은 읽습니다.
+- 경로가 여러 개이면 `lazy`를 다시 호출합니다.
+
+### 읽는 방식
+
+- 쿼리를 실행할 때 본 쿼리에 JPA 힌트 `jakarta.persistence.fetchgraph`를 줍니다.
+- 그래프에는 지정하지 않은 EAGER to-one 연관을 넣고, 그 엔티티의 EAGER to-one 연관도 하위 그래프로 이어서 넣습니다. 이 연관은 본 쿼리의 조인으로 읽습니다.
+- 지정하지 않은 EAGER 컬렉션은 그래프에 넣지 않고, `fetch`의 컬렉션처럼 컬렉션 쿼리로 읽습니다([4.13](#fetch-entity-manager) 참고).
+  - 그래서 `limit`과 `offset`은 이 엔티티의 행 수를 셉니다.
+  - 컬렉션을 그래프에 넣으면, Hibernate 6.6은 SQL에 행 제한을 걸지 않고 메모리에서 페이징합니다(실측).
+- 연관이 EAGER인지는 Hibernate 매핑 모델에서 읽습니다. `orm.xml` 매핑도 반영됩니다.
+- 엔티티 결과(`toList()`, `first()`, `one()`, 페이지, `toStream()`)와 조인 쿼리의 결과 엔티티에 적용됩니다.
+- `toStream()`은 EAGER 컬렉션이 있으면 컬렉션 `fetch`와 같이 행을 먼저 읽은 뒤 스트림으로 돌려줍니다.
+- 값만 고른 `select`에는 효과가 없습니다. 엔티티를 담은 `select`에는 사용할 수 없습니다(`LQL-3085`).
+- 조인 쿼리에서는 기준 엔티티(람다의 첫 인자)에서 시작하는 경로만 받습니다.
+- `where`, `orderBy`, `join` 앞뒤와 `select` 앞 어디에서 호출해도 쿼리 전체에 적용됩니다. 힌트처럼 앞 단계와 같은 쿼리 객체를 바꿉니다.
+
+### `lazy`가 없을 때와 다른 연관
+
+다음 연관은 `lazy`로 지정하지 않아도 지연됩니다.
+
+| 연관 | 예 |
+|---|---|
+| 경로에서 이미 지나온 엔티티 타입을 다시 만나는 연관(순환) | 같은 타입의 상위 지역(`Region.parent`) |
+| 컬렉션 원소의 EAGER 컬렉션 | 칸(`Bin`)이 EAGER 컬렉션을 가질 때 그 컬렉션 |
+| 임베디드 값 안의 EAGER 연관, 하위 클래스에만 있는 EAGER 연관 | - |
+
+- 순환에서 멈추지 않으면 그래프가 끝없이 깊어집니다. `lazy`가 없을 때 Hibernate는 이런 연관을 SQL을 더 보내 사슬 끝까지 읽습니다(실측).
+- 역방향 `@OneToOne(mappedBy)`는 바이트코드 향상 없이 지연할 수 없습니다. 그래서 `lazy`로 지정해도 조인으로 읽고, 그 엔티티의 연관만 지연합니다. 순환 지점의 역방향 일대일도 조인으로 읽습니다.
+
+### 주의 사항
+
+- 지연된 연관을 트랜잭션이나 `EntityManager`가 닫힌 뒤에 읽으면 Hibernate의 `LazyInitializationException`이 발생합니다.
+- 컬럼은 줄지 않습니다. 바이트코드 향상이 없으면 엔티티의 모든 컬럼을 읽습니다.
+- 이미 영속성 컨텍스트에 있는 엔티티는 적재된 상태 그대로입니다.
+
+### 오류
+
+| 경우 | 코드 | 시점 |
+|---|---|---|
+| 경로 규칙 위반(연관이 아닌 끝, getter 사슬이 아닌 식, 컬렉션 뒤의 경로) | `LQL-3072`~`LQL-3074`(`TranslationException`) | `lazy` 호출 |
+| 조인 쿼리에서 조인한 엔티티에서 시작하는 경로 | `LQL-3084`(`TranslationException`) | `lazy` 호출 |
+| `lazyOthers()`와 함께 사용 | `LQL-4067`(`IllegalStateException`) | 둘째 호출 |
+| `fetch` 경로가 `lazy` 경로와 같거나 `lazy` 경로를 지남 | `LQL-3083`(`TranslationException`) | 실행. SQL을 보내기 전 |
+| 엔티티를 담은 `select` | `LQL-3085`(`TranslationException`) | 실행. SQL을 보내기 전 |
+| entity graph 힌트(`jakarta.persistence.fetchgraph`, `loadgraph`, `javax` 이름 포함)와 함께 사용 | `LQL-4068`(`IllegalStateException`) | 실행. SQL을 보내기 전 |
+
+예제 코드: [`KotlinLazyPathTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinLazyPathTest.kt)(`lazy-path`).
 
 ---
 

@@ -2,13 +2,9 @@ package org.lambdaql.query;
 
 import jakarta.persistence.EntityGraph;
 import jakarta.persistence.EntityManager;
-import jakarta.persistence.OneToOne;
 import jakarta.persistence.Query;
-import jakarta.persistence.metamodel.Attribute;
-import jakarta.persistence.metamodel.EntityType;
 import org.lambdaql.i18n.LqlMessage;
 
-import java.lang.reflect.AnnotatedElement;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
@@ -78,6 +74,9 @@ final class QueryHints {
     /** The entity class of {@code lazyOthers()}, or null when the query loads the EAGER associations as mapped. */
     private Class<?> lazyOthers;
 
+    /** The plan of {@code lazy(path)} (ROADMAP D89 stage 2), or null. */
+    private LazyPlan lazyPlan;
+
     /**
      * Keeps every association that is not fetched lazy (ROADMAP D89): when the query runs, it gets a fetch graph of
      * this entity class (see {@link #apply(EntityManager, Query)}).
@@ -85,7 +84,49 @@ final class QueryHints {
      * @param entityClass the main entity class of the query, for example {@code Order.class}
      */
     void lazyOthers(Class<?> entityClass) {
+        if (lazyPlan != null) throw new IllegalStateException(LqlMessage.LAZY_WITH_LAZY_OTHERS.format());
         lazyOthers = Objects.requireNonNull(entityClass, "entityClass");
+    }
+
+    /**
+     * Adds a path to {@code lazy(path)} (ROADMAP D89 stage 2): the given associations stay lazy and every other EAGER
+     * association is read as mapped. When the query runs, it gets the fetch graph of the plan, and the EAGER collections
+     * are read by their own queries.
+     *
+     * @param context the query context, for the shared plans
+     * @param roots   the entity class of each entity parameter (the main entity first)
+     * @param path    the analyzed path
+     * @throws org.lambdaql.exception.TranslationException if the path starts at a joined entity ({@code LQL-3084})
+     * @throws IllegalStateException if {@code lazyOthers()} was given ({@code LQL-4067})
+     */
+    void lazy(QueryContext context, java.util.List<Class<?>> roots, org.lambdaql.engine.ir.FetchPath path) {
+        if (path.root() != 0) {
+            throw LqlMessage.LAZY_JOINED_ROOT.exception(roots.get(path.root()).getSimpleName() + "." + String.join(".", path.names()));
+        }
+        if (lazyOthers != null) throw new IllegalStateException(LqlMessage.LAZY_WITH_LAZY_OTHERS.format());
+        java.util.LinkedHashSet<org.lambdaql.engine.ir.FetchPath> paths = new java.util.LinkedHashSet<>();
+        if (lazyPlan != null) paths.addAll(lazyPlan.lazy());
+        paths.add(path);
+        lazyPlan = context.lazyPlan(roots.getFirst(), java.util.List.copyOf(paths));
+    }
+
+    /**
+     * Checks if a query with {@code lazy(path)} reads EAGER collections with their own queries, so {@code toStream()}
+     * goes through the list like a collection fetch (ROADMAP D87).
+     *
+     * @return true when the plan has an EAGER collection to read
+     */
+    boolean lazyCollections() {
+        return lazyPlan != null && !lazyPlan.collections().isEmpty();
+    }
+
+    /**
+     * The plan of {@code lazy(path)}.
+     *
+     * @return the plan, or null when {@code lazy} was not given
+     */
+    LazyPlan lazyPlan() {
+        return lazyPlan;
     }
 
     /**
@@ -95,12 +136,14 @@ final class QueryHints {
      * @return true for {@code lazyOthers()} or a {@code jakarta.persistence.fetchgraph} (or {@code javax}) hint
      */
     boolean lazyAssociations() {
-        return lazyOthers != null || hints.get(FETCH_GRAPH) != null || hints.get("javax.persistence.fetchgraph") != null;
+        return lazyOthers != null || lazyPlan != null || hints.get(FETCH_GRAPH) != null
+                || hints.get("javax.persistence.fetchgraph") != null;
     }
 
     /**
      * Gives the hints to a JPA query, and for {@code lazyOthers()} a fetch graph made with the query's entity manager:
-     * the entity class with no attributes, except the inverse one-to-one associations ({@code @OneToOne(mappedBy)}).
+     * the entity class with no attributes, except the inverse one-to-one associations ({@code @OneToOne(mappedBy)}, also
+     * mapped in {@code orm.xml}).
      * Hibernate cannot make those lazy without bytecode enhancement and would read each one with its own select, so
      * the graph names them and they are read with a join.
      *
@@ -109,20 +152,25 @@ final class QueryHints {
      *
      * @param em    the entity manager that made the query
      * @param query the query to run
-     * @throws IllegalStateException if {@code lazyOthers()} is used with an entity graph hint ({@code LQL-4065})
+     * @throws IllegalStateException if {@code lazyOthers()} ({@code LQL-4065}) or {@code lazy(path)} ({@code LQL-4068}) is
+     *                               used with an entity graph hint
      */
     void apply(EntityManager em, Query query) {
-        if (lazyOthers != null) {
+        if (lazyOthers != null || lazyPlan != null) {
             for (String name : GRAPH_HINTS) {
-                if (hints.containsKey(name)) throw new IllegalStateException(LqlMessage.LAZY_OTHERS_WITH_GRAPH.format(name));
+                if (!hints.containsKey(name)) continue;
+                throw new IllegalStateException(lazyOthers != null ? LqlMessage.LAZY_OTHERS_WITH_GRAPH.format(name)
+                        : LqlMessage.LAZY_WITH_GRAPH.format(name));
             }
         }
         apply(query);
         if (lazyOthers != null) query.setHint(FETCH_GRAPH, graph(em, lazyOthers));
+        if (lazyPlan != null) query.setHint(FETCH_GRAPH, lazyPlan.graph(em));
     }
 
     /**
-     * Makes the graph of {@code lazyOthers()}: no attributes, except the inverse one-to-one associations.
+     * Makes the graph of {@code lazyOthers()}: no attributes, except the inverse one-to-one associations, read from
+     * Hibernate's mapping model.
      *
      * @param em          the entity manager of the query
      * @param entityClass the main entity class
@@ -130,15 +178,7 @@ final class QueryHints {
      */
     private static <X> EntityGraph<X> graph(EntityManager em, Class<X> entityClass) {
         EntityGraph<X> graph = em.createEntityGraph(entityClass);
-        EntityType<X> type = em.getMetamodel().entity(entityClass);
-        for (Attribute<? super X, ?> attribute : type.getAttributes()) {
-            if (attribute.getPersistentAttributeType() == Attribute.PersistentAttributeType.ONE_TO_ONE
-                    && attribute.getJavaMember() instanceof AnnotatedElement member
-                    && member.getAnnotation(OneToOne.class) != null
-                    && !member.getAnnotation(OneToOne.class).mappedBy().isEmpty()) {
-                graph.addAttributeNodes(attribute.getName());
-            }
-        }
+        for (String name : LazyPlan.inverseOneToOnes(em.getEntityManagerFactory(), entityClass)) graph.addAttributeNodes(name);
         return graph;
     }
 

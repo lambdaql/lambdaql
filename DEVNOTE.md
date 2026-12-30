@@ -358,6 +358,7 @@ unset LQL_DB_PASSWORD
 | `select`에 쓴 연관 엔티티 경로(`o.getCustomer()`)를 `left join` 별칭으로(J1, 엔티티 키 `groupBy` 포함, 서브쿼리와 insert-select는 FK 유지), `ValueQuery.first()`/`one()`의 NULL 값은 `Optional.empty()` | 2026-12-29 구현, H2 세 태스크 각 745개와 spring-data-jpa 79개 실패 0 | 예(`KotlinSelectEntityTest`) | D90 |
 | 1.1.1 결함 수정(행의 의미, DML 괄호, `BigDecimal` 바인딩, 캐스트, 캐시 잠금, 커넥션 누수)과 패키지 이전(`org.lambdaql.exception`, `org.lambdaql.query.RenderedQuery`), `LQL-3077`, `LQL-3078`, `LQL-4066` | 2026-12-29 구현, 다섯 DB 테스트(2장 기록) | 예(`KotlinRowMeaningTest`) | D91 |
 | 정수 계산식과 소수 캡처 값의 비교(`cast(... as Double)`), 무작위 조건 360개의 Java 비교(`GeneratedConditionsTest`, 생성기는 로컬 `.claude/tools/codegen/gen_conditions.py`, 문자열 조건은 H2만) | 2026-12-29 구현, 다섯 DB × 세 태스크 각 889개 통과, `testJta` 12개 통과(Oracle은 접속 시간 초과로 실패한 클래스 4개를 재실행해 통과) | 예(`KotlinRowMeaningTest`) | D92 |
+| `lazy(path)`: 지정한 연관만 지연, 나머지 EAGER는 매핑대로(to-one은 하위 그래프 재귀, EAGER 컬렉션은 컬렉션 쿼리, 순환 지점부터 지연), `lazyOthers()`의 역방향 일대일을 매핑 모델로 판별(`orm.xml` 포함), `LQL-3083`~`LQL-3085`, `LQL-4067`, `LQL-4068` | 2026-12-30 구현, H2 query 세 태스크 각 827개와 spring-data-jpa 79개 x3 실패 0 | 예(`KotlinLazyPathTest`) | D89 |
 | `lazyOthers()`: `fetch`로 지정한 연관만 적재, 나머지 EAGER는 지연(빈 fetchgraph, 역방향 일대일은 조인), 컬렉션 쿼리의 부모 fetchgraph, `LQL-4065` | 2026-12-10 구현, H2 세 태스크 각 813개 실패 0 | 예(`KotlinLazyOthersTest`) | D89 |
 | 분석 캐시(EntityManagerFactory별 공유) | 구현됨 | – | D47 |
 | Spring Data JPA 모듈(`LambdaQlExecutor<T>`, `Sort`, `Pageable`, DML 단축 메서드, 자동 구성) | 구현됨, 다섯 DB·Spring Boot 3.5.16·4.1.2 테스트. DML에는 호출자 트랜잭션 필요 | 예(`spring-data-jpa/src/test/kotlin`, 2026-11-23) | D34, D39, M12 |

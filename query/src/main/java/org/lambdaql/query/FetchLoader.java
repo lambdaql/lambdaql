@@ -46,7 +46,8 @@ import java.util.Set;
  *       When the main query has a fetch graph or {@code lazyOthers()} (ROADMAP D89), the owner query gets an empty
  *       fetch graph of the owner entity instead:
  *       the owner query reads the owners again, and without a graph their other EAGER associations would be loaded
- *       after all (measured: 3 extra selects for 3 owners with an EAGER {@code @ManyToOne}).</li>
+ *       after all (measured: 3 extra selects for 3 owners with an EAGER {@code @ManyToOne}). With {@code lazy(path)}
+ *       the graph names the collection and the EAGER to-one associations of its elements ({@link LazyPlan}).</li>
  *   <li>The query cache ({@code org.hibernate.cacheable}, {@code org.hibernate.cacheRegion},
  *       {@code jakarta.persistence.cache.retrieveMode}, {@code storeMode}): an owner query answered from the cache may
  *       not fill the fetched collection, and its result is not used anyway.</li>
@@ -194,12 +195,15 @@ final class FetchLoader {
         String hql = "select x from " + model.entityName(ownerType) + " x left join fetch x." + collection
                 + " where x in :owners";
         boolean fetchGraph = hints != null && hints.lazyAssociations();
+        LazyPlan lazy = hints == null ? null : hints.lazyPlan();
         int size = chunk;
         for (int from = 0; from < owners.size(); from += size) {
             Query q = em.createQuery(hql);
             if (hints != null) hints.apply(q, FetchLoader::passOn);
             // the owner query reads the owners again; an empty graph keeps their other EAGER associations unloaded
-            if (fetchGraph) q.setHint(QueryHints.FETCH_GRAPH, em.createEntityGraph(ownerType));
+            // with lazy(path), the elements get their EAGER to-one associations as mapped (ROADMAP D89 stage 2)
+            if (lazy != null) q.setHint(QueryHints.FETCH_GRAPH, lazy.ownerGraph(em, ownerType, collection));
+            else if (fetchGraph) q.setHint(QueryHints.FETCH_GRAPH, em.createEntityGraph(ownerType));
             q.setParameter("owners", owners.subList(from, Math.min(owners.size(), from + size)));
             q.getResultList();
         }

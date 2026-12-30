@@ -365,6 +365,15 @@ public enum LqlMessage {
     /** LQL-3082: The queries of a union must build the same row type with the same constructor: &#123;0&#125; and &#123;1&#125; */
     UNION_DIFFERENT_ROWS("LQL-3082", 2),
 
+    /** LQL-3083: lazy(&#123;0&#125;) keeps this association lazy, but fetch(&#123;1&#125;) needs it. Remove one of them. */
+    LAZY_AND_FETCH("LQL-3083", 2),
+
+    /** LQL-3084: A lazy path must start at the main entity (the first lambda parameter), because only its EAGER associations are read by the query: &#123;0&#125; */
+    LAZY_JOINED_ROOT("LQL-3084", 1),
+
+    /** LQL-3085: lazy(...) applies to a query that returns the main entity, not to a select that holds entities. Use lazyOthers() with fetch(...), or remove lazy(...). */
+    LAZY_WITH_ENTITY_SELECT("LQL-3085", 0),
+
     /** LQL-4001: limit and the one-row protection are not supported yet for an entity with a composite key: &#123;0&#125; */
     COMPOSITE_KEY_LIMIT("LQL-4001", 1),
 
@@ -562,6 +571,12 @@ public enum LqlMessage {
 
     /** LQL-4066: The join condition reads &#123;0&#125; through an association of the entity that is being joined. Join that association as its own entity first, or compare its id. */
     JOIN_ON_OWN_PATH("LQL-4066", 1),
+
+    /** LQL-4067: lazy(...) and lazyOthers() cannot be used together. lazyOthers() reads only the fetched associations; lazy(...) reads all but the given ones. */
+    LAZY_WITH_LAZY_OTHERS("LQL-4067", 0),
+
+    /** LQL-4068: lazy(...) cannot be used with the entity graph hint &#123;0&#125;. Remove the hint, or use lazy(...) without it. */
+    LAZY_WITH_GRAPH("LQL-4068", 1),
 
     /** LQL-4999: Internal error in lambdaQL. Please report it: &#123;0&#125; */
     INTERNAL_ERROR("LQL-4999", 1),
