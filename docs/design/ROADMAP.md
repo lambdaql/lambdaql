@@ -8,7 +8,7 @@
 | 기준 커밋 | `70c5c01` (메서드 체이닝 구조 추가, 2025-04-25) |
 | 인계 노트 | 작업을 이어받을 때는 저장소 루트의 [`DEVNOTE.md`](../../DEVNOTE.md)부터 읽습니다(현재 상태, 환경, 확정 설계 요약, 다음 작업, 검증 재현 방법) |
 | 대상 모듈 | `query` (Java 21, ASM 9.11.1 — 2026-11-09 9.7에서 상향(2.6절), Spring Boot 3.4 / Hibernate 테스트 환경) |
-| 검증 DB | H2 2.3.230(인메모리), MariaDB 10.11.18(docker `mariadb`, 전용 스키마 `lql_verify`), Oracle AI Database 26ai Free 23.26.3(docker `lql-oracle`, 스키마 `LQL`), Hibernate ORM 6.6.5(`H2Dialect`/`MariaDBDialect`/`OracleDialect`) |
+| 검증 DB | H2 2.3.230(인메모리), MariaDB 10.11.18(docker `mariadb`, 전용 스키마 `lql_verify`), Oracle AI Database 26ai Free 23.26.3(docker `oracle`, 스키마 `LQL`), Hibernate ORM 6.6.5(`H2Dialect`/`MariaDBDialect`/`OracleDialect`) |
 | 근거 자료 | lambdaql 소스 직접 확인, 전체 및 개별 테스트 실행 로그, ExTree/FluentJPA/Jinq 소스 정적 분석, ExTree 2.8.4 실측 probe(`/tmp/lql-probe`), 이전 로드맵 초안과 critic 보고서 |
 | 상태 | 2.5절 결정 사항 확정(2026-11-09, D8 법무 확인 제외). 정렬 문법(D15)은 설계 중 |
 

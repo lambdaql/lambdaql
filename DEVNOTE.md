@@ -115,14 +115,14 @@ Javadoc 빌드는 `--snippet-path src/test/java`를 쓴다. Javadoc의 `{@snippe
 | DB | 접속 | 사용 범위 |
 |---|---|---|
 | MariaDB 10.11.18 | 컨테이너 `mariadb`, `127.0.0.1:3306`, user `root` | **스키마 `lql_verify`만**. 다른 스키마, 전역 변수, `sql_mode`는 건드리지 않는다. 테스트 커넥션 풀은 2(최대 연결 수 초과 방지) |
-| Oracle Free 23.26.3 | 컨테이너 `lql-oracle`, `jdbc:oracle:thin:@127.0.0.1:1521/FREEPDB1`, user `lql` | **스키마 `LQL`만**. 끝나면 `purge recyclebin` |
+| Oracle Free 23.26.3 | 컨테이너 `oracle`, `jdbc:oracle:thin:@127.0.0.1:1521/FREEPDB1`, user `lql` | **스키마 `LQL`만**. 끝나면 `purge recyclebin` |
 | H2 2.3.230 | 인메모리 | – |
 
 **비밀번호 취급**: 컨테이너 환경 변수에서 실행할 때만 읽어 `LQL_DB_PASSWORD`에 넣고, 출력·로그·파일에 남기지 않으며 끝나면 `unset`한다.
 
 ```bash
 export LQL_DB_PASSWORD="$(docker inspect mariadb --format '{{range .Config.Env}}{{println .}}{{end}}' | sed -n 's/^MARIADB_ROOT_PASSWORD=//p')"
-export LQL_DB_PASSWORD="$(docker inspect lql-oracle --format '{{range .Config.Env}}{{println .}}{{end}}' | sed -n 's/^APP_USER_PASSWORD=//p')"
+export LQL_DB_PASSWORD="$(docker inspect oracle --format '{{range .Config.Env}}{{println .}}{{end}}' | sed -n 's/^APP_USER_PASSWORD=//p')"
 ```
 
 실측용으로 만드는 객체는 `SQ_` 접두를 붙이고 끝나면 지운다. 정리 확인: MariaDB `information_schema`의 `SQ\_%` 테이블·루틴 수, Oracle `user_objects`의 `SQ_%` 수가 0.
