@@ -25,7 +25,7 @@ assertEquals("[LQL-4014] limit은 0 이상이어야 합니다: -1", LqlMessage.L
 |---|---|---|---|
 | `LQL-1xxx` | 입력과 람다 표현식 로딩 | `LQL-1001`~`LQL-1013` | `LambdaAnalysisException` |
 | `LQL-2xxx` | 바이트 opcode 디코딩 | `LQL-2001`~`LQL-2025` | `UnsupportedLambdaShapeException` |
-| `LQL-3xxx` | 의미 해석과 Java에서 계산하는 값 | `LQL-3001`~`LQL-3078` | `TranslationException`(`LQL-3066`은 하위 클래스 `NonSargableException`) |
+| `LQL-3xxx` | 의미 해석과 Java에서 계산하는 값 | `LQL-3001`~`LQL-3082` | `TranslationException`(`LQL-3066`은 하위 클래스 `NonSargableException`) |
 | `LQL-4xxx` | 렌더링, 바인딩, 실행 | `LQL-4001`~`LQL-4066`, `LQL-4999`(내부 오류) | `LambdaQLException` 자체, 또는 JDK/JPA 표준 예외([예외](#exceptions) 참고). `LQL-4045`는 `WARN` 로그(자기 기본형 언박싱만 있는 비교는 `DEBUG`) |
 | `LQL-5xxx` | 경고(로그에 기록) | `LQL-5001`~`LQL-5013` | –(로그 한 줄. 레벨은 `WARN`이며, `LQL-5004`~`LQL-5006`, `LQL-5008`과 기본 정렬 모드의 `LQL-5003`은 `INFO`, `LQL-5009`~`LQL-5011`, `LQL-5013`은 `DEBUG`) |
 
@@ -51,6 +51,10 @@ assertEquals("[LQL-4014] limit은 0 이상이어야 합니다: -1", LqlMessage.L
 | `LQL-3076` | `TranslationException` | 그룹 결과에는 엔티티가 없어 fetch가 효과를 내지 못합니다. 이 쿼리에서 fetch를 지우세요: {0} |
 | `LQL-3077` | `TranslationException` | Java에서 {1}(으)로의 캐스트는 소수부를 버리지만 DB마다 반올림 방식이 다릅니다: {0}. 범위로 비교하거나(o.getPrice() >= 5 && o.getPrice() < 6), DB 함수를 선언하거나(@SqlFunction), 값을 읽은 뒤 Java에서 변환하세요. |
 | `LQL-3078` | `TranslationException` | 파생 테이블이나 CTE의 select는 {0}의 기본 생성자(모든 record 컴포넌트를 순서대로 받는 생성자)를 호출해야 합니다. 다른 생성자는 값을 다른 열에 넣을 수 있습니다. |
+| `LQL-3079` | `TranslationException` | groupBy 앞의 distinct()는 조인으로 늘어난 행을 줄이지 못합니다. 행을 먼저 그룹으로 묶기 때문입니다. distinct()를 지우거나, Agg.countDistinct(o.getId())로 엔티티를 한 번씩만 세세요. |
+| `LQL-3080` | `TranslationException` | 윈도 함수는 select 값으로만 쓸 수 있습니다. 조건, 정렬 키, 그룹 키, 다른 윈도 함수의 안에는 쓸 수 없습니다: Win.{0}. record로 select한 뒤 그 행을 조회하세요: qb.from(rows).where(r -> r.rank() <= 3). |
+| `LQL-3081` | `TranslationException` | 윈도 함수(Win)는 groupBy나 Agg와 같은 select에 쓸 수 없습니다. 먼저 그룹으로 묶은 뒤 그 행에 Win을 쓰세요: qb.from(grouped).select(r -> ...). |
+| `LQL-3082` | `TranslationException` | union의 쿼리는 모두 같은 생성자로 같은 행 타입을 만들어야 합니다: {0}, {1} |
 | `LQL-4009` | `LambdaQLException` | null 값은 <, <=, >, >=로 비교할 수 없습니다(Java에서는 NullPointerException): {0} |
 | `LQL-4014` | `IllegalArgumentException` | limit은 0 이상이어야 합니다: {0} |
 | `LQL-4025` | `NonUniqueResultException` | one()의 조건에 맞는 행이 2개 이상입니다. 조건을 좁히거나 first()를 쓰세요: {0} |

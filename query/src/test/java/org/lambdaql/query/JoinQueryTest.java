@@ -17,6 +17,7 @@ import org.springframework.test.context.ActiveProfiles;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Set;
 import java.util.SequencedSet;
 import java.util.Objects;
 
@@ -364,6 +365,74 @@ class JoinQueryTest {
         }
         assertEquals(expected, all);
     }
+
+    /** The totals of one customer. */
+    record CustomerSum(String name, long orders, Double total) {
+    }
+
+    @Test
+    void groupAfterJoin() {
+        // @start region="join-group"
+        ValueQuery<CustomerSum> q = qb.from(Order.class)
+                .join(Customer.class, (o, c) -> o.getCustomer() == c)
+                .where((o, c) -> o.isActive())
+                .groupBy((o, c) -> c.getName())
+                .having((o, c) -> Agg.sum(o.getPrice()) > 100)
+                .select((o, c) -> new CustomerSum(c.getName(), Agg.count(), Agg.sum(o.getPrice())));
+        assertEquals("select e1.name, count(*), sum(e0.price) from Order e0 join Customer e1 on e0.customer = e1"
+                + " where e0.active = true group by e1.name having sum(e0.price) > 100.0", q.toHql().hql());
+        // @end
+        assertEquals(Set.of(new CustomerSum("Kim", 2, 200.0), new CustomerSum("Lee", 1, 250.0)), Set.copyOf(q.toList()));
+    }
+
+    @Test
+    void groupAfterLeftJoin() {
+        // the order without a customer stays: its group key is null
+        List<CustomerSum> rows = qb.from(Order.class)
+                .leftJoin(Customer.class, (o, c) -> o.getCustomer() == c)
+                .groupBy((o, c) -> List.of(c.getId(), c.getName()))
+                .select((o, c) -> new CustomerSum(c.getName(), Agg.count(), Agg.sum(o.getPrice())))
+                .toList();
+        assertEquals(3, rows.size());
+        assertTrue(rows.contains(new CustomerSum(null, 1, 120.0)));
+    }
+
+    @Test
+    void groupAfterThreeWayJoin() {
+        double least = 1;
+        ValueQuery<CustomerSum> q = qb.from(Order.class)
+                .join(Customer.class, (o, c) -> o.getCustomer() == c)
+                .join(Item.class, (o, c, i) -> i.getOrder() == o)
+                .groupBy((o, c, i) -> c.getName())
+                .having((o, c, i) -> Agg.count() > 1 && Agg.sum(i.getPrice()) > least)
+                .select((o, c, i) -> new CustomerSum(c.getName(), Agg.countDistinct(o.getId()), Agg.sum(i.getPrice())));
+        assertEquals("select e1.name, count(distinct e0.id), sum(e2.price) from Order e0 join Customer e1 on e0.customer = e1"
+                + " join Item e2 on e2.order = e0 group by e1.name having count(*) > 1L and sum(e2.price) > :p1", q.toHql().hql());
+        assertEquals(List.of(new CustomerSum("Kim", 2, 3.0)), q.toList());
+    }
+
+    @Test
+    void groupedJoinAsCte() {
+        ValueQuery<NameTotal> totals = qb.from(Order.class)
+                .join(Customer.class, (o, c) -> o.getCustomer() == c)
+                .groupBy((o, c) -> c.getName())
+                .select((o, c) -> new NameTotal(c.getName(), Agg.sum(o.getPrice())));
+        List<NameTotal> rows = qb.from(qb.with(totals)).where(r -> r.total() > 200).toList();
+        assertEquals(List.of(new NameTotal("Lee", 250.0)), rows);
+    }
+
+    @Test
+    void groupAfterJoinRules() {
+        var join = qb.from(Order.class).join(Customer.class, (o, c) -> o.getCustomer() == c);
+        // a value that is not a key (J3)
+        assertThrows(LambdaQLException.class, () -> join.groupBy((o, c) -> c.getName()).select((o, c) -> c.getGrade()));
+        assertThrows(LambdaQLException.class, () -> join.groupBy((o, c) -> c.getName()).having((o, c) -> c.getGrade() > 1)
+                .select((o, c) -> c.getName()));
+        // distinct() before groupBy cannot remove the rows that the join repeats
+        LambdaQLException e = assertThrows(LambdaQLException.class, () -> join.distinct().groupBy((o, c) -> c.getName()));
+        assertTrue(e.getMessage().contains("LQL-3079"), e.getMessage());
+    }
+
 
     /** Minimal Spring context: the datasource chosen by application-test.yaml and the test entities. */
     @EnableAutoConfiguration

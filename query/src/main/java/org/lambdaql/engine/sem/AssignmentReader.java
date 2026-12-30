@@ -148,6 +148,7 @@ public final class AssignmentReader {
             case Expr.Coalesce c -> new Expr.Coalesce(reroot(c.first(), from, to), reroot(c.second(), from, to), c.type());
             case Expr.Case c -> c.map(x -> reroot(x, from, to));
             case Expr.Aggregate a -> a.arg() == null ? a : new Expr.Aggregate(a.fn(), reroot(a.arg(), from, to), a.type());
+            case Expr.Window w -> w.map(x -> reroot(x, from, to));
             case Expr.Func f -> new Expr.Func(f.key(), f.sql(), f.asType(), f.args().stream().map(x -> reroot(x, from, to)).toList(), f.type());
             case Expr.Subquery q -> new Expr.Subquery(q.kind(), q.root(), q.entity(),
                     q.wheres().stream().map(p -> reroot(p, from, to)).toList(),
@@ -346,6 +347,7 @@ public final class AssignmentReader {
             case Expr.Aggregate a -> {
                 if (a.arg() != null) collect(a.arg(), out);
             }
+            case Expr.Window w -> w.exprs().forEach(x -> collect(x, out));
             case Expr.Func f -> f.args().forEach(x -> collect(x, out));
             case Expr.Subquery q -> {
                 // the outer row's columns read inside a subquery (its own roots start at q.root())

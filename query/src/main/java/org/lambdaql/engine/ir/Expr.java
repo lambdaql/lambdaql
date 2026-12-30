@@ -24,7 +24,7 @@ import java.util.List;
 public sealed interface Expr permits
         Expr.Param, Expr.Captured, Expr.Const, Expr.Invoke, Expr.GetField, Expr.Arith, Expr.Neg,
         Expr.Convert, Expr.CmpResult, Expr.NewObject, Expr.ArrayLength, Expr.Coalesce, Expr.Column, Expr.Host,
-        Expr.Lambda, Expr.Root, Expr.Subquery, Expr.Aggregate, Expr.ArrayOf, Expr.Func, Expr.SafeNav, Expr.Choose, Expr.Case {
+        Expr.Lambda, Expr.Root, Expr.Subquery, Expr.Aggregate, Expr.Window, Expr.ArrayOf, Expr.Func, Expr.SafeNav, Expr.Choose, Expr.Case {
 
     /**
      * Returns the JVM type of this value.
@@ -586,6 +586,59 @@ public sealed interface Expr permits
     }
 
     /**
+     * Meaning node: a window function from {@code org.lambdaql.Win} (ROADMAP D96).
+     *
+     * <p>Example: {@code Win.partitionBy(o.getStatus()).orderBy(desc(o.getPrice())).rank()} is written as
+     * {@code rank() over (partition by e0.status order by e0.price desc nulls last)}.
+     *
+     * @param fn        the HQL function name: {@code row_number}, {@code rank}, {@code dense_rank}, {@code count},
+     *                  {@code sum}, {@code avg}, {@code min} or {@code max}
+     * @param arg       the normalized argument, or null for a rank function and {@code count(*)}
+     * @param partition the normalized partition keys; empty without {@code partition by}
+     * @param order     the normalized order keys; empty without {@code order by}
+     * @param type      the JVM type of the result
+     */
+    record Window(String fn, Expr arg, List<Expr> partition, List<SortItem> order, Type type) implements Expr {
+        /** Makes unmodifiable copies of the lists. */
+        public Window {
+            partition = List.copyOf(partition);
+            order = List.copyOf(order);
+        }
+
+        /**
+         * Lists all values that the window reads: the argument, the partition keys and the order keys.
+         *
+         * <p>Example: for {@code sum(e0.price) over (partition by e0.status)} it is {@code [e0.price, e0.status]}.
+         *
+         * @return the values
+         */
+        public List<Expr> exprs() {
+            List<Expr> out = new java.util.ArrayList<>();
+            if (arg != null) out.add(arg);
+            out.addAll(partition);
+            order.forEach(i -> out.add(i.key()));
+            return out;
+        }
+
+        /**
+         * Makes the same window with changed values.
+         *
+         * <p>Example: {@code w.map(x -> reroot(x, 1, 0))} moves its columns to root 0.
+         *
+         * @param f the change of one value
+         * @return the new window
+         */
+        public Window map(java.util.function.UnaryOperator<Expr> f) {
+            return new Window(fn, arg == null ? null : f.apply(arg), partition.stream().map(f).toList(),
+                    order.stream().map(i -> new SortItem(f.apply(i.key()), i.kind(), i.arg())).toList(), type);
+        }
+
+        @Override public String toString() {
+            return fn + "(" + (arg == null ? "" : arg) + ") over (" + partition + " " + order + ")";
+        }
+    }
+
+    /**
      * Raw node: an array made in the lambda ({@code anewarray} and {@code aastore}), for example the argument of
      * Kotlin {@code listOf(a, b)}. Elements that were not stored yet are null.
      *
@@ -645,16 +698,24 @@ public sealed interface Expr permits
         }
 
         /**
-         * Makes a cast of a number to a floating-point type, written as {@code cast(value as Double)} in HQL.
+         * Makes a cast, written as {@code cast(value as Double)} in HQL. The HQL type is the simple name of the Java type:
+         * {@code Double}, {@code Float}, {@code Integer}, {@code BigDecimal}, {@code BigInteger} or
+         * {@code LocalDate}.
          *
          * <p>Example: {@code o.getStatus() / 2.0} becomes {@code cast(e0.status as Double) / 2.0}.
          *
-         * @param value the number to change
-         * @param type  the wanted type, {@code float} or {@code double}
+         * @param value the value to change
+         * @param type  the wanted type
          * @return the cast expression
          */
         public static Func cast(Expr value, Type type) {
-            return new Func("cast", type.getSort() == Type.FLOAT ? "Float" : "Double", null, List.of(value), type);
+            String name = switch (type.getSort()) {
+                case Type.FLOAT -> "Float";
+                case Type.DOUBLE -> "Double";
+                case Type.INT -> "Integer";
+                default -> type.getClassName().substring(type.getClassName().lastIndexOf('.') + 1);
+            };
+            return new Func("cast", name, null, List.of(value), type);
         }
 
         /**

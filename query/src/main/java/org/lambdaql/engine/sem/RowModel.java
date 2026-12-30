@@ -30,6 +30,32 @@ public final class RowModel implements EntityModel {
         this.jpa = jpa;
     }
 
+    /** Names that at least one supported database refuses as a plain column name. */
+    private static final Set<String> RESERVED = Set.of("""
+            access add all alter and any array as asc audit between by case char check cluster column comment
+            condition constraint create cross cume_dist current date day decimal default delete dense_rank desc
+            distinct drop else end except exists fetch file float for foreign from full function grant group groups
+            having hour if in increment index initial inner insert integer intersect interval is join key keys kill
+            lag lateral lead leave left level like limit lock long loop match minus minute mode month natural not
+            ntile null number of offset on option or order over percent_rank primary public range rank raw read
+            recursive references release repeat replace resource revoke right row row_number rowid rownum rows schema
+            second select session set share show signal size some sql ssl start synonym sysdate system table then
+            time timestamp to trigger uid union unique update usage user using value values varchar view when where
+            window with write year """.trim().split("\\s+"));
+
+    /**
+     * Gives the column name of a component in a derived table or CTE. It is the component name, with {@code _} at the end
+     * when a database reserves the word: Hibernate writes the name without quotes, and {@code rank} fails on MySQL.
+     *
+     * <p>Example: {@code customerId} stays {@code customerId}; {@code rank} becomes {@code rank_}.
+     *
+     * @param component the name of a record component or property
+     * @return the column name in the HQL and the SQL
+     */
+    public static String columnName(String component) {
+        return RESERVED.contains(component.toLowerCase(java.util.Locale.ROOT)) ? component + "_" : component;
+    }
+
     /**
      * Registers a row type of a derived table or CTE.
      *

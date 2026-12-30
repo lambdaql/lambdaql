@@ -401,6 +401,7 @@ final class JoinPlanner {
             case Expr.Aggregate a -> {
                 if (a.arg() != null) collect(a.arg(), out, always);
             }
+            case Expr.Window w -> w.exprs().forEach(x -> collect(x, out, always));
             case Expr.Convert c -> collect(c.operand(), out, always);
             case Expr.SafeNav n -> collect(n.value(), out, always);
             // a subquery has its own joins (an outer association path is refused in it); the rest has no column

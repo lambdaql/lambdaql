@@ -16,4 +16,8 @@ public final class Cte<R> {
     Cte(ValueQuery<R> inner, String name) {
         this.source = new DerivedSource(inner, name);
     }
+
+    Cte(UnionQuery<R> inner, String name) {
+        this.source = new DerivedSource(inner, name);
+    }
 }

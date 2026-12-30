@@ -178,6 +178,20 @@ final class TxQueryBuilderImpl implements TxQueryBuilder {
 
     /** {@inheritDoc} */
     @Override
+    public <R> DerivedQuery<R> from(UnionQuery<R> rows) {
+        enter();
+        return queries.from(rows);
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public <R> Cte<R> with(UnionQuery<R> rows) {
+        enter();
+        return queries.with(rows);
+    }
+
+    /** {@inheritDoc} */
+    @Override
     public <R> Cte<R> with(ValueQuery<R> rows) {
         enter();
         return queries.with(rows);

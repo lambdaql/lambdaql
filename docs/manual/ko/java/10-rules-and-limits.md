@@ -250,7 +250,7 @@ persistence unit마다 `SargablePolicy.register(emf, SargableMode.STRICT)`로 �
 |---|---|---|---|
 | `BigDecimal` 동등성 | `equals`는 스케일을 비교(`1.0`과 `1.00`은 false) | `=`는 값을 비교 | 값 동등성 |
 | 정수 나눗셈 | `5 / 2`는 `2` | MariaDB는 `2.5` | DB에 따라 다름. 컬럼이 들어간 정수 `/`는 피하십시오 |
-| `BigDecimal` 나눗셈과 함수 결과 | Java 스케일 규칙 | DB가 스케일을 정함(예: 함수 결과에 대해 H2는 1, MariaDB와 Oracle은 0) | 문서화함 |
+| `BigDecimal` 계산과 함수 결과 | Java 스케일 규칙 | DB가 스케일을 정함(예: 함수 결과에 대해 H2는 1, MariaDB와 Oracle은 0) | 문서화함 |
 | 유니코드 대소문자 무시(`ſ`, `İ`) | Java 규칙 | DB 콜레이션 | DB를 따름 |
 | 문자열 길이 | UTF-16 단위 | H2는 UTF-16 단위, MariaDB는 코드 포인트 | 문서화함 |
 | 문자열과 숫자를 이은 값의 비교(`(o.getDescription() + "-" + o.getCnt()).equals("a-5")`) | 그대로 비교 | MariaDB는 컬럼과 접속의 collation이 다르면 `Illegal mix of collations` 오류 | JDBC URL의 `connectionCollation`을 컬럼의 collation에 맞추십시오(예: `connectionCollation=utf8mb4_unicode_ci`) |
@@ -372,12 +372,13 @@ lambdaQL은 이 목록의 형태에 대해 대부분 명확한 오류를 던집�
 | 지원하지 않음 | 대신 작성할 것 |
 |---|---|
 | 같은 의미의 SQL 함수가 없는 Java `String` 메서드(`strip`, `matches`, `charAt` 등, `LQL-3008`). 지원하는 메서드는 [3.7.1](03-where.md#371-string-functions) | – |
-| 날짜 함수(`YEAR(col) == 2024`) | 범위: `o.getUpdateAt() >= from && o.getUpdateAt() < to` |
+| `getDayOfWeek()`, `getDayOfYear()`, `getNano()`, `toLocalTime()`, `LocalDateTime`의 월/연 더하기, 시간대가 있는 타입의 날짜 함수(`LQL-3008`). 지원하는 함수는 [3.5.1](03-where.md#351-date-functions) | DB 함수(`@SqlFunction`) |
+| `BigDecimal`의 `divide`, `setScale`, `intValue()`(`LQL-3008`). 지원하는 계산은 [3.6.1](03-where.md#361-bigdecimal) | 값을 조회한 뒤 Java에서 계산하거나 DB 함수(`@SqlFunction`) 사용 |
 | 제네릭 반환 타입(`<X> X nvl(X, X)`), 엔티티, 컬렉션, `void`를 반환하는 `@SqlFunction` | 다음 중 하나: `Double`, `Integer`, `Long`, `BigDecimal`, `String`, `LocalDate`, `LocalDateTime`, `Boolean` |
 | Hibernate 내장 함수(`COALESCE`, `ROUND`, `SYSDATE`, ...)와 이름이 같은 `@SqlFunction` | 접두사나 스키마 이름(`PUBLIC.SQ_FN`) 사용 |
 | DB 함수로 쓰는 함수형 인터페이스 상수, 믹스인 | 인터페이스 `static` 메서드 |
 | `@SqlFunction` 없이 엔티티 값에 쓰는 직접 만든 static 메서드 | `@SqlFunction`을 붙인 DB 함수나 컬럼으로 만든 조건 |
-| 사용자 집계 함수나 윈도 함수 | – |
+| 사용자 집계 함수 | – |
 | 쿼리 람다 표현식 밖이나 `where`에서 `Agg.*` 호출 | `select` / `having`에서 사용 |
 | 정렬 람다 표현식 밖에서 `By`의 정렬 함수 호출(`IllegalStateException`, `LQL-4046`) | `orderBy`, `SortSpec.of`, `then`의 람다 표현식 안에서 사용 |
 

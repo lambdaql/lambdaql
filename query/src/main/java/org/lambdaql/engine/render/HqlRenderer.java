@@ -376,6 +376,7 @@ public final class HqlRenderer {
     }
 
     private List<JoinBound> entityJoins = List.of();
+    private HqlRenderer statementOwner;   // of an inner query: the renderer that writes the "with" part
     private String source;          // a derived table "(select ...)" or a CTE name, instead of the entity name
     private final Map<String, String> ctes = new LinkedHashMap<>();   // "with t as (...), t2 as (...)" before the select
     private final Map<Object, String> cteNames = new java.util.IdentityHashMap<>();   // CTE source -> name (reuse)
@@ -389,7 +390,24 @@ public final class HqlRenderer {
      * @return the inner renderer
      */
     public HqlRenderer nested() {
-        return new HqlRenderer(model, evaluator, params, "d", "dj", evaluated);
+        return makeNested();
+    }
+
+    /**
+     * Tells whether this renderer writes an inner query made with {@link #nested}.
+     *
+     * <p>Example: {@code outer.nested().inner()} is {@code true}.
+     *
+     * @return {@code true} for the query of a derived table, a CTE or a union
+     */
+    public boolean inner() {
+        return statementOwner != null;
+    }
+
+    private HqlRenderer makeNested() {
+        HqlRenderer inner = new HqlRenderer(model, evaluator, params, "d", "dj", evaluated);
+        inner.statementOwner = this;
+        return inner;
     }
 
     /**
@@ -426,7 +444,7 @@ public final class HqlRenderer {
      */
     public String addCte(Object key, String name, java.util.function.Supplier<String> body) {
         HqlRenderer top = this;
-        while (top.parent != null) top = top.parent;
+        while (top.parent != null || top.statementOwner != null) top = top.parent != null ? top.parent : top.statementOwner;
         if (key != null && top.cteNames.containsKey(key)) return top.cteNames.get(key);
         String text = body.get();
         String unique = name;
@@ -455,8 +473,20 @@ public final class HqlRenderer {
      * @return this renderer
      */
     public HqlRenderer withAliases(List<String> aliases) {
-        this.aliases = List.copyOf(aliases);
+        this.aliases = aliases.stream().map(org.lambdaql.engine.sem.RowModel::columnName).toList();
         return this;
+    }
+
+    /**
+     * Makes a statement from a text that inner renderers wrote ({@link #nested}): their parameters and CTEs are added.
+     *
+     * <p>Example: {@code outer.statement("select ... union all select ...")} (ROADMAP D97).
+     *
+     * @param text the query text
+     * @return the HQL and its parameters
+     */
+    public RenderedQuery statement(String text) {
+        return finish(new StringBuilder(text));
     }
 
     private RenderedQuery finish(StringBuilder hql) {
@@ -1500,11 +1530,14 @@ public final class HqlRenderer {
         boolean flip = keyset != null && keyset.before() && !keyset.keepOrder();
         List<String> out = new ArrayList<>();
         for (OrderKey k : keys) {
-            Direction d = flip ? k.dir().reversed() : k.dir();
-            String nulls = k.nonNull() ? "" : d.nullsFirst() ? " nulls first" : " nulls last";
-            out.add(k.text() + (d.ascending() ? " asc" : " desc") + nulls);
+            out.add(orderText(k, flip ? k.dir().reversed() : k.dir()));
         }
         return out;
+    }
+
+    /** One order by key with its direction and NULL position: {@code e0.price asc nulls first}. */
+    private static String orderText(OrderKey k, Direction d) {
+        return k.text() + (d.ascending() ? " asc" : " desc") + (k.nonNull() ? "" : d.nullsFirst() ? " nulls first" : " nulls last");
     }
 
     // ------------------------------------------------------------------ keyset paging (ROADMAP D83)
@@ -2153,7 +2186,7 @@ public final class HqlRenderer {
             // the parts of a calculation keep their own Java types: status / 2.0 compared with an int column stays / 2.0
             case Expr.Arith a -> a.op() == ArithOp.REM
                     ? "mod(" + value(a.left(), null) + ", " + value(a.right(), null) + ")"
-                    : "(" + value(a.left(), null) + " " + a.op().symbol() + " " + value(a.right(), null) + ")";
+                    : "(" + operand(a.left()) + " " + a.op().symbol() + " " + operand(a.right()) + ")";
             case Expr.Neg n -> "-(" + value(n.operand(), null) + ")";
             case Expr.Coalesce c -> "coalesce(" + value(c.first(), peer) + ", " + value(c.second(), peerType(c.first())) + ")";
             case Expr.Case c -> caseWhen(c, peer);
@@ -2163,8 +2196,13 @@ public final class HqlRenderer {
                 case COUNT_DISTINCT -> "count(distinct " + value(a.arg(), null) + ")";
                 default -> a.fn().name().toLowerCase(java.util.Locale.ROOT) + "(" + value(a.arg(), null) + ")";
             };
+            case Expr.Window w -> window(w);
             // a database function: always function('<key>' as <type>, ...) (ROADMAP M11, D31)
             case Expr.Func f when f.isCast() -> "cast(" + value(f.args().get(0), null) + " as " + f.sql() + ")";
+            // the unit is a keyword, not a value: timestampadd(day, 30, e0.updateAt) (ROADMAP D94)
+            case Expr.Func f when f.builtin() && f.key().equals("timestampadd") ->
+                    "timestampadd(" + f.sql() + ", " + value(f.args().get(0), null) + ", " + value(f.args().get(1), null) + ")";
+            case Expr.Func f when f.builtin() && f.key().equals("trunc") -> "trunc(" + value(f.args().get(0), null) + ", " + f.sql() + ")";
             // a standard HQL function from a String method: lower(e0.name), substring(e0.name, 1, 3) (ROADMAP D74)
             case Expr.Func f when f.builtin() -> {
                 StringBuilder out = new StringBuilder(f.key()).append('(');
@@ -2178,6 +2216,29 @@ public final class HqlRenderer {
             }
             default -> throw LqlMessage.VALUE_NOT_RENDERABLE.exception(e);
         };
+    }
+
+    /** Decimals of a {@code BigDecimal} parameter in a calculation; the other 28 of the 38 digits are before the point. */
+    private static final int DECIMALS = 10;
+
+    /**
+     * Writes one side of a calculation. A captured {@code BigDecimal} gets its own type, {@code cast(:p1 as
+     * BigDecimal(38,10))}: without it, Hibernate gives the parameter the type of the other side, so on some databases
+     * 1.001 next to a {@code numeric(12,2)} column would become 1.00 (ROADMAP D93). The type is the same for every value,
+     * so the query plan is reused. A value with more digits is written as a literal, so nothing is cut.
+     *
+     * <p>Example: {@code l.getAmount().multiply(rate)} gives {@code e0.amount * cast(:p1 as BigDecimal(38,10))}.
+     *
+     * @param e one side of a calculation
+     * @return the HQL
+     */
+    private String operand(Expr e) {
+        if (!(e instanceof Expr.Host h) || h.javaType() != java.math.BigDecimal.class) return value(e, null);
+        if (eval(h) instanceof java.math.BigDecimal d) {
+            java.math.BigDecimal bare = d.stripTrailingZeros();
+            if (bare.scale() > DECIMALS || bare.precision() - bare.scale() > 38 - DECIMALS) return decimalLiteral(d);
+        }
+        return "cast(" + value(h, null) + " as BigDecimal(38," + DECIMALS + "))";
     }
 
     /**
@@ -2218,6 +2279,11 @@ public final class HqlRenderer {
 
     private String path(Expr.Column c) {
         String expr = aliasOf(c.root());
+        Class<?> owner0 = rootClass(c.root());
+        if (owner0 != null && model.isRow(owner0)) {
+            // a component of a derived row: its own column name
+            return expr + "." + org.lambdaql.engine.sem.RowModel.columnName(c.path().get(0));
+        }
         List<String> names = c.path();
         if (parent != null && c.root() != ownRoot && !ownJoined.containsKey(c.root())) {
             // a column of an outer root: this subquery and the ones between it and that root are correlated
@@ -2300,11 +2366,33 @@ public final class HqlRenderer {
         return v;
     }
 
+    /**
+     * Writes a window function (ROADMAP D96). The order keys are written like the keys of {@code orderBy}.
+     *
+     * @param w the window function
+     * @return for example {@code sum(e0.price) over (partition by e0.status order by e0.id asc)}
+     */
+    private String window(Expr.Window w) {
+        StringBuilder out = new StringBuilder(w.fn()).append('(')
+                .append(w.arg() != null ? value(w.arg(), null) : w.fn().equals("count") ? "*" : "").append(") over (");
+        if (!w.partition().isEmpty()) {
+            out.append("partition by ").append(w.partition().stream().map(k -> value(k, null)).collect(java.util.stream.Collectors.joining(", ")));
+        }
+        if (!w.order().isEmpty()) {
+            List<OrderKey> keys = new ArrayList<>();
+            for (SortItem i : w.order()) keys.add(new OrderKey(value(i.key(), null), i.key(), direction(i), sortNonNull(i.key()), null));
+            out.append(w.partition().isEmpty() ? "" : " ").append("order by ")
+                    .append(keys.stream().map(k -> orderText(k, k.dir())).collect(java.util.stream.Collectors.joining(", ")));
+        }
+        return out.append(')').toString();
+    }
+
     private static boolean isHostLike(Expr e) {
         return switch (e) {
             case Expr.Column c -> false;
             case Expr.Subquery q -> false;
             case Expr.Aggregate a -> false;
+            case Expr.Window w -> false;
             case Expr.Func f -> false;
             case Expr.Arith a -> isHostLike(a.left()) && isHostLike(a.right());
             case Expr.Neg n -> isHostLike(n.operand());

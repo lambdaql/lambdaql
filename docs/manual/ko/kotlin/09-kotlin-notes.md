@@ -526,8 +526,8 @@ assertEquals("select e0 from Order e0 where e0.status = 1", inline.toHql().hql()
 | `+ - *`, 단항 `-` | 지원 |
 | `%` | 지원, `mod`로 출력 |
 | 정수 `/` | **주의.** 데이터베이스마다 결과가 다름(MariaDB는 `5/2`가 `2.5`, Kotlin은 `2`). lambdaQL은 `(e0.cnt / 2)`처럼 그대로 씀 |
-| `BigDecimal` / `BigInteger`의 `+ - * %`, 단항 `-` | 지원, SQL 연산자로 출력 |
-| `BigDecimal` `/` | 지원(Kotlin은 `divide(x, HALF_EVEN)` 사용). 결과 스케일은 DB를 따름. 다른 `divide` 형태는 거부됨 |
+| `BigDecimal` / `BigInteger`의 `+ - *`, 단항 `-` | 지원, SQL 연산자로 출력([3.6.1](03-where.md#361-bigdecimal)) |
+| `BigDecimal` / `BigInteger`의 `/`, `%` | 거부됨(`LQL-3008`). 결과의 자릿수와 반올림 규칙이 DB마다 다름 |
 | `in a..b`, `until`, `..<` | 지원([9.6](#96-in-ranges-and-when)) |
 | `x in list`, `x !in list` | 지원([9.6](#96-in-ranges-and-when)) |
 | 문자열 `+`, 문자열 템플릿 | 지원, `concat(...)`으로 출력([3.7.1](03-where.md#371-string-functions)). 참고: NULL에 대해 Kotlin은 `"null"`을, SQL은 NULL을 냄 |
@@ -695,7 +695,7 @@ KC1 ~ KC5는 람다 표현식을 로드할 때 발견됩니다. 이 경우 lambd
 | KC17 | 같은 의미의 SQL 함수가 없는 문자열 함수(`padStart`, `split`, `matches`) | 지원하지 않음(`LQL-3008`) | 지원하는 함수([3.7.1](03-where.md#371-string-functions))로 조건을 작성 |
 | KC18 | Java 합성 속성 참조 `JOrder::price` | Kotlin 컴파일 오류 | 람다 표현식 `{ it.price }` |
 | KC19 | `Order::price.getter` 및 다른 `kotlin-reflect` API | `kotlin-reflect`를 사용하지 않음 | 람다 표현식 `{ it.price }` |
-| KC20 | 컬럼에 대한 다른 stdlib 함수(`coerceAtLeast`, `toLocalDate`, ...) | 허용 목록에 없음(`LQL-3008`) | `@SqlFunction`을 사용한 DB 함수 |
+| KC20 | 컬럼에 대한 다른 stdlib 함수(`coerceAtLeast`, `coerceIn`, ...) | 허용 목록에 없음(`LQL-3008`) | `@SqlFunction`을 사용한 DB 함수 |
 | KC21 | 값이나 정렬 키로 쓰는 boolean 엘비스(`{ it.vip ?: false }`) | boolean에 대한 `coalesce`는 Oracle에서 실패함(ORA-00932) | NULL 위치를 지정하여 `{ it.vip }`로 정렬. 조건에서는 `it.vip ?: false`도 괜찮음 |
 
 <a id="915-where-lambdaql-differs-from-running-kotlin-code"></a>

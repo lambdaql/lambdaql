@@ -312,6 +312,18 @@ public class QueryBuilder implements Queries {
 
     /** {@inheritDoc} */
     @Override
+    public <R> DerivedQuery<R> from(UnionQuery<R> rows) {
+        return new DerivedQuery<>(new DerivedSource(rows, null), context);
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public <R> Cte<R> with(UnionQuery<R> rows) {
+        return new Cte<>(rows, "t");
+    }
+
+    /** {@inheritDoc} */
+    @Override
     public <R> DerivedQuery<R> from(Cte<R> cte) {
         return new DerivedQuery<>(cte.source, context);
     }

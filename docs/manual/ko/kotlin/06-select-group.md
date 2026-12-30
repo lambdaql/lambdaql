@@ -15,6 +15,7 @@
 - 값 쿼리의 `distinct`, 페이징, 결과 함수
 - 다른 엔티티와의 명시적 조인(`join`, `leftJoin`, `crossJoin`)
 - FROM 절의 서브쿼리(파생 테이블)와 CTE(`with`)
+- 윈도 함수(`rank`, `row_number`, 누계)와 `UNION`
 
 <a id="contents"></a>
 ## 목차
@@ -29,8 +30,10 @@
 - [6.8 명시적 조인](#68-explicit-joins)
 - [6.9 파생 테이블(FROM 안의 서브쿼리)](#69-derived-table-subquery-in-from)
 - [6.10 CTE(`with`)](#610-cte-with)
-- [6.11 규칙 J1 ~ J8](#611-rules-j1-to-j8)
-- [6.12 v0.1에 없는 것](#612-not-in-v01)
+- [6.11 윈도 함수(`Win`)](#611-window-functions)
+- [6.12 `UNION`](#612-union)
+- [6.13 규칙 J1 ~ J8](#613-rules-j1-to-j8)
+- [6.14 지원하지 않는 것](#614-not-supported)
 
 ---
 
@@ -370,7 +373,7 @@ val e = assertThrows(LambdaQLException::class.java) {
 assertEquals("LQL-3035", e.code())
 ```
 
-오류는 `select`를 호출할 때 발생합니다. 그 밖의 규칙 검사는 [6.11](#611-rules-j1-to-j8)을 참고하십시오.
+오류는 `select`를 호출할 때 발생합니다. 그 밖의 규칙 검사는 [6.13](#613-rules-j1-to-j8)을 참고하십시오.
 
 <a id="keys-chosen-by-a-condition"></a>
 ### 조건으로 고르는 키(`case when`)
@@ -453,7 +456,7 @@ from orders o1_0
 order by o1_0.price desc
 ```
 
-- `distinct()`를 쓰면 모든 정렬 키가 select 값이어야 합니다. 그렇지 않으면 lambdaQL은 분석 시점에 `TranslationException`(`LQL-3046`)을 던집니다([6.11](#611-rules-j1-to-j8) 참고).
+- `distinct()`를 쓰면 모든 정렬 키가 select 값이어야 합니다. 그렇지 않으면 lambdaQL은 분석 시점에 `TranslationException`(`LQL-3046`)을 던집니다([6.13](#613-rules-j1-to-j8) 참고).
 - 값 쿼리의 `toSet()`은 항상 `select distinct`를 사용합니다. 여기서는 값의 반복이 정상이므로 크기 검사를 하지 않습니다(엔티티의 `toSet()`과 다름, [2. 시작하기](02-getting-started.md#toset) 참고).
 - `@Lob` 컬럼을 `distinct`나 `groupBy` 키로 쓰면 Oracle은 거부합니다(ORA-22848, ORA-22849). H2와 MariaDB는 실행합니다. lambdaQL은 쿼리를 바꾸지 않고 `LQL-5010`을 `DEBUG` 수준으로 기록합니다([4.5](04-order-paging.md#45-what-a-sort-key-can-be) 참고).
 
@@ -719,6 +722,29 @@ val q = qb.from(Order::class.java)
 assertEquals("select distinct e0 from Order e0 join Item e1 on e1.order.id = e0.id where e1.qty > 0", q.toHql().hql())
 ```
 
+<a id="group-a-join"></a>
+### 조인 결과의 그룹화
+
+조인 쿼리에도 `groupBy`, `having`, `select`를 사용할 수 있습니다. 람다 표현식은 조인한 순서대로 모든 엔티티를 받습니다.
+키의 형태와 규칙은 엔티티 하나의 그룹화([6.5](#65-group-by))와 같습니다.
+
+<!-- region: KotlinCalculationTest.kt#join-group -->
+```kotlin
+val q = qb.from(Order::class.java)
+    .join(Customer::class.java) { o, c -> o.customer == c }
+    .groupBy { _, c -> c.name }
+    .having { o, _ -> Agg.sum(o.price) > 100 }
+    .select { o, c -> CustomerSum(c.name, Agg.count(), Agg.sum(o.price)) }
+assertEquals("select e1.name, count(*), sum(e0.price) from Order e0 join Customer e1 on e0.customer = e1" +
+    " group by e1.name having sum(e0.price) > 100.0", q.toHql().hql())
+```
+
+- 집계는 조인한 뒤의 SQL 행을 셉니다. 항목이 두 개인 주문을 `Item`과 조인하면 `Agg.count()`는 2이고, `Agg.sum(주문 금액)`에는 같은 금액이 두 번 더해집니다. 엔티티를 한 번씩만 셀 때는 `Agg.countDistinct(...)`를 사용합니다. 금액의 합계는 `exists` 서브쿼리로 조인을 대체하거나 [6.9](#69-derived-table-subquery-in-from)의 파생 테이블로 먼저 집계합니다.
+- `leftJoin`에서 짝이 없는 행의 키는 NULL이고, 그 행들은 한 그룹이 됩니다.
+- `distinct()` 뒤에는 `groupBy`를 사용할 수 없습니다(`LQL-3079`). 그룹마다 이미 행이 하나입니다.
+
+예제 코드: [`KotlinCalculationTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinCalculationTest.kt)(`join-group`).
+
 <a id="join-a-derived-table-or-cte"></a>
 ### 파생 테이블과 CTE의 조인
 
@@ -785,7 +811,7 @@ assertEquals("with t as (select d0.customer.id as customerId, count(*) as cnt, s
 
 | 호출 뒤 | 함수 |
 |---|---|
-| `join`, `leftJoin`, `crossJoin` | `where`, `join` / `leftJoin` / `crossJoin`(엔티티 10개까지, 파생 테이블과 CTE 포함), `distinct`, `orderBy`, `select`, `limit`, `toList`, `toSet`, `first`, `count`, `exists`, `toHql` |
+| `join`, `leftJoin`, `crossJoin` | `where`, `join` / `leftJoin` / `crossJoin`(엔티티 10개까지, 파생 테이블과 CTE 포함), `distinct`, `groupBy`, `orderBy`, `select`, `limit`, `toList`, `toSet`, `first`, `count`, `exists`, `toHql` |
 | `orderBy { o, c -> ... }` | `select`, `limit`, `offset`, `toList`, `first`, 그 밖의 정렬된 쿼리 함수([4. 정렬과 페이징](04-order-paging.md)) |
 
 서브쿼리 안의 조인은 [5. 서브쿼리](05-subquery.md#joins-inside-a-subquery)를 참고하십시오.
@@ -867,6 +893,8 @@ assertEquals("LQL-3064", e.code())
 
 엔티티의 `@SQLRestriction`과 `@SoftDelete` 조건은 엔티티 조인의 `on`과 파생 테이블 안에도 Hibernate가 붙입니다(MariaDB 10.11, Oracle 23.26에서 실측). lambdaQL은 이 조건을 따로 처리하지 않습니다.
 
+행 타입의 구성 요소 이름이 데이터베이스의 예약어(`rank`, `year`, `order` 등)이면 컬럼 이름 끝에 `_`를 추가합니다(`rank_`). 결과 객체와 람다 표현식에는 영향이 없습니다.
+
 예제 코드: [`ManualKotlinSelectTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinSelectTest.kt)(`derived-types`, `derived`, `derived-limit`, `derived-row-type`).
 
 ---
@@ -906,8 +934,77 @@ MariaDB와 Oracle은 진짜 `with`를 실행합니다. 컬럼 목록은 Hibernat
 
 ---
 
-<a id="611-rules-j1-to-j8"></a>
-## 6.11 규칙 J1 ~ J8
+<a id="611-window-functions"></a>
+## 6.11 윈도 함수(`Win`)
+
+윈도 함수는 행을 묶지 않고 순위, 순번, 누계, 전체 합계를 각 행 옆에 조회합니다.
+`Win`으로 범위를 정하고, 마지막에 함수를 호출합니다.
+
+<!-- region: KotlinCalculationTest.kt#window -->
+```kotlin
+// the place of each order among the orders of its customer
+val rows = qb.from(Order::class.java)
+    .select { Ranked(it.id, it.customer?.name, Win.partitionBy(it.customer?.id).orderBy(desc(it.price).asc(it.id)).rank()) }
+assertEquals("select e0.id, j1.name, rank() over (partition by e0.customer.id order by e0.price desc, e0.id asc)" +
+    " from Order e0 left join e0.customer j1", rows.toHql().hql())
+// the highest order of each customer
+val top = qb.from(rows).where { it.rank == 1L }
+```
+
+| 범위 | SQL |
+|---|---|
+| `Win.partitionBy(a, b)` | `over (partition by a, b)` |
+| `Win.partitionBy(a).orderBy(desc(b).asc(c))` | `over (partition by a order by b desc, c asc)` |
+| `Win.orderBy(desc(b))` | `over (order by b desc)` |
+| `Win.all()` | `over ()` |
+
+| 함수 | 결과 |
+|---|---|
+| `rowNumber()` | 순번(1, 2, 3). 정렬 값이 같은 행의 순서는 정해지지 않으므로 마지막 키로 id를 추가합니다. |
+| `rank()` | 순위. 같은 값은 같은 순위이고 다음 순위를 건너뜁니다(1, 1, 3). |
+| `denseRank()` | 순위. 같은 값은 같은 순위이고 다음 순위를 건너뛰지 않습니다(1, 1, 2). |
+| `count()`, `count(x)`, `sum(x)`, `avg(x)`, `min(x)`, `max(x)` | 범위의 집계 |
+
+`rowNumber()`, `rank()`, `denseRank()`는 `orderBy`가 있는 범위에서만 호출할 수 있습니다. `orderBy`가 없으면 컴파일 오류가 발생합니다.
+정렬 키의 작성법과 NULL의 위치는 [4. 정렬과 페이징](04-order-paging.md)과 같습니다.
+
+**규칙**
+
+- 윈도 함수는 `select`의 값으로만 사용합니다. `where`, `having`, `groupBy`, 쿼리의 `orderBy`, `set`에 사용하면 `LQL-3080`이 발생합니다. 결과로 행을 거르거나 정렬하려면 위의 예처럼 `qb.from(...)`을 사용합니다.
+- `groupBy`나 `Agg`와 같은 `select`에 사용할 수 없습니다(`LQL-3081`).
+- 정렬이 있는 집계의 범위는 첫 행부터 현재 행까지이며, 정렬 값이 같은 행을 모두 포함합니다. 한 행씩 더하는 누계가 필요하면 마지막 키로 id를 추가합니다.
+- 범위의 크기 지정(`rows between`), `lag`, `lead`, `ntile`은 지원하지 않습니다.
+
+예제 코드: [`KotlinCalculationTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinCalculationTest.kt)(`window`).
+
+---
+
+<a id="612-union"></a>
+## 6.12 `UNION`
+
+`unionAll`은 두 값 쿼리의 행을 합칩니다.
+모든 쿼리는 같은 행 타입을 같은 생성자로 만들어야 합니다(`LQL-3082`).
+
+<!-- region: KotlinCalculationTest.kt#union -->
+```kotlin
+// orders and customers in one sorted list
+val rows = qb.from(Order::class.java).select { Entry("order", it.id, it.description) }
+    .unionAll(qb.from(Customer::class.java).select { Entry("customer", it.id.toLong(), it.name) })
+val sorted = qb.from(rows).where { it.text != null }.orderBy { asc(it.kind).desc(it.id) }
+```
+
+- `unionAll`은 중복된 행을 유지하고(`union all`), `union`은 중복된 행을 한 번만 반환합니다(`union`). 중복이 없거나 상관없으면 `unionAll`을 사용합니다. `union`은 데이터베이스가 모든 행을 비교합니다.
+- 세 개 이상은 `a.unionAll(b).unionAll(c)`로 이어 씁니다.
+- 결과의 순서는 정해지지 않습니다. 정렬, 조건, 페이징은 `qb.from(union)`으로 적용합니다. `qb.with(union)`으로 CTE를 만들어 조인할 수도 있습니다.
+- 쿼리마다 컬럼의 숫자 타입이 다르거나 한쪽이 `null`이면 행 타입에 맞춰 `cast`를 추가합니다.
+- 엔티티는 합칠 수 없습니다(`LQL-3071`). 필요한 값을 data class로 조회합니다.
+
+예제 코드: [`KotlinCalculationTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinCalculationTest.kt)(`union`).
+
+---
+
+<a id="613-rules-j1-to-j8"></a>
+## 6.13 규칙 J1 ~ J8
 
 | # | 규칙 | 상태 |
 |---|---|---|
@@ -942,17 +1039,19 @@ assertThrows(IllegalStateException::class.java) {
 
 ---
 
-<a id="612-not-in-v01"></a>
-## 6.12 v0.1에 없는 것
+<a id="614-not-supported"></a>
+## 6.14 지원하지 않는 것
 
 이 장의 기능에는 다음이 없습니다.
 
 | 항목 | 비고 |
 |---|---|
 | 집계 결과나 select 별칭으로 정렬(예: `orderBy { s -> desc(s.total) }`), 그룹 쿼리의 `orderBy` | |
-| 사용자 집계 함수와 윈도 함수 | |
+| 사용자 집계 함수 | |
 | insert의 조인, 엔티티 11개 이상, 서브쿼리 안의 엔티티 3개 이상 | |
 | update, delete의 조인 | 추가하지 않기로 함. 연관 경로나 `sub` 사용 |
+| 파생 테이블, CTE, `union` 결과의 `groupBy` | |
+| `intersect`, `except` | |
 | DML 안의 파생 테이블과 CTE | |
 
 이 장의 오류는 코드가 붙은 `TranslationException`입니다. 잘못된 그룹 키는 `LQL-3035`, `where` 안의 `Agg`는 `LQL-3005`, `distinct`에서 select하지 않은 정렬 키는 `LQL-3046`, 파생 테이블이나 CTE의 행 타입은 `LQL-3064`입니다. [11. 오류와 언어](../11-errors-and-languages.md)를 참고하십시오.

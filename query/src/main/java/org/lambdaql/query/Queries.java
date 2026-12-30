@@ -140,6 +140,32 @@ public interface Queries {
     <R> Cte<R> with(ValueQuery<R> rows);
 
     /**
+     * Queries the rows of a union as a table (ROADMAP D97): sort, filter or page the rows of all its queries.
+     *
+     * <p>Example (from the test <a href="https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/UnionQueryTest.java">UnionQueryTest</a>):
+     * {@snippet class="org.lambdaql.query.UnionQueryTest" region="union-order"}
+     *
+     * @param rows the union; its queries build a record or data class
+     * @param <R>  the row type
+     * @return the query over the rows
+     * @throws org.lambdaql.exception.LambdaQLException if the row type is not a record or data class (LQL-3064)
+     */
+    <R> DerivedQuery<R> from(UnionQuery<R> rows);
+
+    /**
+     * Makes a CTE handle from a union (ROADMAP D97); read it with {@link #from(Cte)} or join it.
+     *
+     * <p>Example (from the test <a href="https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/UnionQueryTest.java">UnionQueryTest</a>):
+     * {@snippet class="org.lambdaql.query.UnionQueryTest" region="union-cte"}
+     *
+     * @param rows the union; its queries build a record or data class
+     * @param <R>  the row type
+     * @return the CTE handle
+     * @throws org.lambdaql.exception.LambdaQLException if the row type is not a record or data class (LQL-3064)
+     */
+    <R> Cte<R> with(UnionQuery<R> rows);
+
+    /**
      * Reads from a CTE: {@code with t as (...) select ... from t e0}.
      *
      * @param cte the CTE handle

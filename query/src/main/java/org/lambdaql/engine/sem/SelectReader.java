@@ -167,6 +167,10 @@ public final class SelectReader {
         boolean grouped = !keys.isEmpty() || columns.stream().anyMatch(SelectReader::hasAggregate);
         if (!grouped) return;
         for (Expr c : columns) {
+            // SQL allows a window over groups, but the two meanings of sum(...) are easy to mix up (D96)
+            if (hasWindow(c)) throw LqlMessage.WINDOW_IN_GROUP.exceptionAt(where);
+        }
+        for (Expr c : columns) {
             if (!hasAggregate(c) && Normalizer.usesEntity(c) && !keys.contains(c)) {
                 throw LqlMessage.NOT_GROUP_KEY.exceptionAt(where, c);
             }
@@ -223,9 +227,23 @@ public final class SelectReader {
         return out;
     }
 
+    /** Checks if a value has a window function in it. */
+    static boolean hasWindow(Expr e) {
+        return switch (e) {
+            case Expr.Window w -> true;
+            case Expr.Arith a -> hasWindow(a.left()) || hasWindow(a.right());
+            case Expr.Neg n -> hasWindow(n.operand());
+            case Expr.Coalesce c -> hasWindow(c.first()) || hasWindow(c.second());
+            case Expr.Case c -> c.exprs().stream().anyMatch(SelectReader::hasWindow);
+            case Expr.Func f -> f.args().stream().anyMatch(SelectReader::hasWindow);
+            default -> false;
+        };
+    }
+
     private static boolean hasAggregate(Expr e) {
         return switch (e) {
             case Expr.Aggregate a -> true;
+            case Expr.Window w -> w.exprs().stream().anyMatch(SelectReader::hasAggregate);
             case Expr.Arith a -> hasAggregate(a.left()) || hasAggregate(a.right());
             case Expr.Neg n -> hasAggregate(n.operand());
             case Expr.Coalesce c -> hasAggregate(c.first()) || hasAggregate(c.second());

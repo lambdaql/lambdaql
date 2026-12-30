@@ -31,6 +31,9 @@ import java.util.Set;
  *   <li>{@code ids.contains(o.getId())} (captured collection) becomes {@link Pred.In} (ROADMAP D29).</li>
  *   <li>String methods on an entity value become standard HQL functions: {@code o.getName().toLowerCase()} becomes
  *       {@code lower(e0.name)}, {@code a + b} becomes {@code concat(a, b)} (ROADMAP D74).</li>
+ *   <li>{@code BigDecimal} and {@code BigInteger} calculations become SQL operators: {@code a.multiply(b)} becomes
+ *       {@code a * b} (ROADMAP D93).</li>
+ *   <li>java.time methods become standard HQL functions: {@code getYear()} becomes {@code year(x)} (ROADMAP D94).</li>
  * </ul>
  * Anything else that uses the entity is rejected with a clear error.
  *
@@ -579,6 +582,195 @@ public final class Normalizer {
         return null;
     }
 
+    // ------------------------------------------------------------------ BigDecimal and BigInteger (ROADMAP D93)
+
+    private static final Type BIG_DECIMAL = Type.getType(java.math.BigDecimal.class);
+    private static final Type BIG_INTEGER = Type.getType(java.math.BigInteger.class);
+
+    /**
+     * Reads a {@code BigDecimal} or {@code BigInteger} method on an entity value as an SQL calculation.
+     * <ul>
+     *   <li>{@code a.add(b)}, {@code a.subtract(b)}, {@code a.multiply(b)}, {@code a.negate()} (Kotlin {@code a + b},
+     *       {@code a - b}, {@code a * b}, {@code -a}): {@code a + b}, {@code a - b}, {@code a * b}, {@code -(a)}</li>
+     *   <li>{@code BigDecimal.valueOf(o.getQty())} (Kotlin {@code it.qty.toBigDecimal()}) of a whole number:
+     *       {@code cast(e0.qty as BigDecimal)}; next to a decimal column the cast is left out</li>
+     *   <li>{@code a.doubleValue()} (Kotlin {@code toDouble()}): {@code cast(a as Double)}</li>
+     * </ul>
+     * {@code divide} is not here: each database gives the result another number of decimals.
+     *
+     * <p>Example: {@code o.getPrice().multiply(BigDecimal.valueOf(o.getQty()))} becomes {@code e0.price * e0.qty}.
+     *
+     * @param inv a call that uses an entity value
+     * @return the calculation, or {@code null} if the call is not one of these methods
+     */
+    private Expr decimalFunction(Expr.Invoke inv) {
+        MethodRef m = inv.method();
+        Type owner = Type.getObjectType(m.owner());
+        if (!owner.equals(BIG_DECIMAL) && !owner.equals(BIG_INTEGER)) return null;
+        List<Expr> a = inv.args();
+        if (m.isStatic()) {
+            return m.name().equals("valueOf") && m.descriptor().startsWith("(J)") ? Expr.Func.cast(done(value(a.get(0))), owner) : null;
+        }
+        if (a.isEmpty()) {
+            return switch (m.name()) {
+                case "negate" -> new Expr.Neg(done(value(inv.receiver())), owner);
+                case "doubleValue" -> Expr.Func.cast(done(value(inv.receiver())), Type.DOUBLE_TYPE);
+                default -> null;
+            };
+        }
+        if (a.size() != 1 || !m.argumentTypes()[0].equals(owner)) return null;      // not the forms with a MathContext
+        ArithOp op = switch (m.name()) {
+            case "add" -> ArithOp.ADD;
+            case "subtract" -> ArithOp.SUB;
+            case "multiply" -> ArithOp.MUL;
+            default -> null;
+        };
+        if (op == null) return null;
+        Expr left = done(value(inv.receiver())), right = done(value(a.get(0)));
+        Expr bareLeft = uncast(left), bareRight = uncast(right);
+        // the other side is a decimal in SQL, so the result is one without the cast
+        if (decimalInSql(right)) left = bareLeft;
+        if (decimalInSql(left)) right = bareRight;
+        // a BigDecimal parameter has its own type (see the renderer); a BigInteger one gets the type of the other side,
+        // and Hibernate refuses a BigInteger for an int column
+        if (owner.equals(BIG_DECIMAL)) return new Expr.Arith(op, left, right, owner);
+        if (right instanceof Expr.Host && wholeInSql(left)) left = Expr.Func.cast(left, owner);
+        if (left instanceof Expr.Host && wholeInSql(right)) right = Expr.Func.cast(right, owner);
+        return new Expr.Arith(op, left, right, owner);
+    }
+
+    /** The whole number inside {@code cast(x as BigDecimal)}; other values stay as they are. */
+    private static Expr uncast(Expr e) {
+        return e instanceof Expr.Func f && f.isCast() && (f.type().equals(BIG_DECIMAL) || f.type().equals(BIG_INTEGER)) ? f.args().get(0) : e;
+    }
+
+    /** Checks if SQL sees a decimal number: a decimal column or a {@code BigDecimal} parameter, but not a cast. */
+    private static boolean decimalInSql(Expr e) {
+        return !(e instanceof Expr.Func f && f.isCast()) && e.type().equals(BIG_DECIMAL) && !wholeInSql(e);
+    }
+
+    // ------------------------------------------------------------------ window functions (ROADMAP D96)
+
+    /**
+     * Reads a window function: the last call is the function, the calls before it are the window.
+     *
+     * <p>Example: {@code Win.partitionBy(o.getStatus()).sum(o.getPrice())} becomes
+     * {@code sum(e0.price) over (partition by e0.status)}.
+     *
+     * @param inv the last call of the chain
+     * @return the window function
+     * @throws LambdaQLException {@code LQL-3080} outside a select value, or for a window inside a window
+     */
+    private Expr windowFunction(Expr.Invoke inv) {
+        String name = inv.method().name();
+        // a select value: the only place where an entity may be a value and a collection may not
+        if (!entities || collections) throw error(LqlMessage.WINDOW_NOT_SELECT, name);
+        List<Expr> partition = new ArrayList<>();
+        List<org.lambdaql.engine.ir.SortItem> order = List.of();
+        for (Expr e = inv.receiver(); e != null; ) {
+            if (!(e instanceof Expr.Invoke w) || !w.method().owner().startsWith("org/lambdaql/Win")) throw error(LqlMessage.WINDOW_NOT_SELECT, name);
+            switch (w.method().name()) {
+                case "orderBy" -> order = sortChain(w.args().get(0), java.util.function.UnaryOperator.identity());
+                case "partitionBy" -> {
+                    Expr keys = w.args().get(0);
+                    if (!(keys instanceof Expr.ArrayOf a)) throw error(LqlMessage.WINDOW_NOT_SELECT, name);
+                    for (Expr k : a.items()) partition.add(done(value(k)));
+                }
+                default -> { }                             // all(): the whole result
+            }
+            e = w.receiver();
+        }
+        Expr arg = inv.args().isEmpty() ? null : done(value(inv.args().get(0)));
+        String fn = switch (name) {
+            case "rowNumber" -> "row_number";
+            case "denseRank" -> "dense_rank";
+            case "rank", "count", "sum", "avg", "min", "max" -> name;
+            default -> throw error(LqlMessage.WINDOW_NOT_SELECT, name);      // the window alone, without a function
+        };
+        Type type = switch (fn) {
+            case "avg" -> Type.getType(Double.class);
+            case "sum", "min", "max" -> arg.type();
+            default -> Type.LONG_TYPE;
+        };
+        Expr.Window window = new Expr.Window(fn, arg, partition, order, type);
+        for (Expr x : window.exprs()) {
+            if (SelectReader.hasWindow(x)) throw error(LqlMessage.WINDOW_NOT_SELECT, name);
+            if (!usesEntity(x)) throw error(LqlMessage.GROUP_KEY_NO_ENTITY, x);
+        }
+        return window;
+    }
+
+    // ------------------------------------------------------------------ java.time (ROADMAP D94)
+
+    private static final Set<String> LOCAL_TIMES = Set.of("java/time/LocalDate", "java/time/LocalDateTime");
+
+    /**
+     * Reads a method of {@code LocalDate} or {@code LocalDateTime} on an entity value as a standard HQL function.
+     * Types with a time zone are not here: their parts depend on the zone of the database session.
+     * {@code toLocalTime()} is not here either: Oracle has no time type, so a comparison finds no row.
+     * <ul>
+     *   <li>{@code getYear()}, {@code getMonthValue()}, {@code getDayOfMonth()}, {@code getHour()}, {@code getMinute()}:
+     *       {@code year(x)}, {@code month(x)}, {@code day(x)}, {@code hour(x)}, {@code minute(x)}</li>
+     *   <li>{@code getSecond()}: {@code cast(floor(second(x)) as Integer)}, because SQL seconds have a fraction</li>
+     *   <li>{@code toLocalDate()}: {@code cast(trunc(x, day) as LocalDate)}. An Oracle date keeps the time, so a cast alone
+     *       is not equal to the same day</li>
+     *   <li>{@code plusDays(n)}, {@code minusHours(n)} and so on: {@code timestampadd(day, n, x)}. Months and years are for
+     *       {@code LocalDate} only: on Oracle, Hibernate drops the time of a {@code LocalDateTime} when it adds them</li>
+     * </ul>
+     *
+     * <p>Example: {@code o.getOrderedAt().getYear() == 2026} becomes {@code year(e0.orderedAt) = 2026}.
+     *
+     * @param inv a call that uses an entity value
+     * @return the function call, or {@code null} if the call is not one of these methods
+     */
+    private Expr timeFunction(Expr.Invoke inv) {
+        MethodRef m = inv.method();
+        if (m.isStatic() || inv.receiver() == null || !LOCAL_TIMES.contains(m.owner())) return null;
+        Expr x = inv.receiver();
+        if (inv.args().isEmpty()) {
+            return switch (m.name()) {
+                case "getYear" -> fn("year", Type.INT_TYPE, x);
+                case "getMonthValue" -> fn("month", Type.INT_TYPE, x);
+                case "getDayOfMonth" -> fn("day", Type.INT_TYPE, x);
+                case "getHour" -> fn("hour", Type.INT_TYPE, x);
+                case "getMinute" -> fn("minute", Type.INT_TYPE, x);
+                case "getSecond" -> Expr.Func.cast(Expr.Func.builtin("floor", List.of(fn("second", Type.DOUBLE_TYPE, x)), Type.DOUBLE_TYPE), Type.INT_TYPE);
+                case "toLocalDate" -> Expr.Func.cast(new Expr.Func("trunc", "day", null, List.of(done(value(x))), x.type()), m.returnType());
+                default -> null;
+            };
+        }
+        if (inv.args().size() != 1 || !m.descriptor().startsWith("(J)")) return null;
+        boolean minus = m.name().startsWith("minus");
+        if (!minus && !m.name().startsWith("plus")) return null;
+        String unit = switch (m.name().substring(minus ? 5 : 4)) {
+            case "Years" -> "year";
+            case "Months" -> "month";
+            case "Weeks" -> "week";
+            case "Days" -> "day";
+            case "Hours" -> "hour";
+            case "Minutes" -> "minute";
+            case "Seconds" -> "second";
+            default -> null;
+        };
+        if (unit == null || (unit.equals("year") || unit.equals("month")) && !m.owner().equals("java/time/LocalDate")) return null;
+        return new Expr.Func("timestampadd", unit, null, List.of(amount(inv.args().get(0), minus), done(value(x))), m.returnType());
+    }
+
+    /**
+     * The number of units to add. A constant is written as an {@code int}; the sign of {@code minusDays(n)} is put on a
+     * captured value in Java, so the database gets one parameter.
+     */
+    private Expr amount(Expr n, boolean minus) {
+        Expr bare = n;
+        while (bare instanceof Expr.Convert c) bare = c.operand();
+        if (bare instanceof Expr.Const c && c.value() instanceof Number k && k.longValue() == k.intValue()) {
+            return new Expr.Const(minus ? -k.intValue() : k.intValue(), Type.INT_TYPE);
+        }
+        if (!usesEntity(n)) return host(minus ? new Expr.Neg(n, Type.LONG_TYPE) : n, Long.class, false);
+        Expr v = done(value(n));
+        return minus ? new Expr.Neg(v, Type.LONG_TYPE) : v;
+    }
+
     /** A standard HQL function of normalized arguments. */
     private Expr.Func fn(String name, Type type, Expr... args) {
         List<Expr> out = new ArrayList<>();
@@ -840,6 +1032,10 @@ public final class Normalizer {
             case Expr.Coalesce c -> new Done(new Expr.Coalesce(done(value(c.first())), done(value(c.second())), c.type()));
             case Expr.Case c -> new Done(new Expr.Case(c.conds().stream().map(x -> NegationMinimizer.minimize(pred(x))).toList(), c.values().stream().map(v -> done(value(v))).toList(), done(value(c.otherwise())), c.type()));
             case Expr.GetField f -> throw error(LqlMessage.FIELD_ACCESS, f.name());
+            // new BigDecimal(o.getQty()): a whole number only; a double has other digits in each database (D93)
+            case Expr.NewObject n when n.type().equals(BIG_DECIMAL) && n.args().size() == 1
+                    && whole(Type.getArgumentTypes(n.constructor().descriptor())[0]) ->
+                    new Done(Expr.Func.cast(done(value(n.args().get(0))), BIG_DECIMAL));
             default -> throw error(LqlMessage.EXPRESSION_NOT_SQL, e);
         };
     }
@@ -932,6 +1128,14 @@ public final class Normalizer {
         // String methods on an entity value: lower, upper, trim, length, substring, locate, replace, concat (D74)
         Expr text = stringFunction(inv);
         if (text != null) return new Done(text);
+        // BigDecimal and BigInteger: add, subtract, multiply, negate, valueOf, doubleValue (D93)
+        Expr number = decimalFunction(inv);
+        if (number != null) return new Done(number);
+        // java.time: getYear, toLocalDate, plusDays ... (D94)
+        Expr time = timeFunction(inv);
+        if (time != null) return new Done(time);
+        // Win.partitionBy(k).orderBy(desc(x)).rank() ...: window functions (D96)
+        if (m.owner().startsWith("org/lambdaql/Win")) return new Done(windowFunction(inv));
         // Agg.count(), Agg.sum(x) ...: aggregate functions (ROADMAP M9, D27)
         if (m.isStatic() && m.owner().equals("org/lambdaql/Agg")) {
             if (!aggregates) throw error(LqlMessage.AGG_IN_WHERE, m.name());
@@ -1196,12 +1400,23 @@ public final class Normalizer {
             throw error(LqlMessage.CONDITION_IN_SORT);
         }
         List<Expr> captured = outerTerms(l.captured());
-        List<org.lambdaql.engine.ir.SortItem> items = new ArrayList<>();
         Expr e = v.value();
         if (!SortReader.isChain(e)) {                      // one key: x -> x.getPrice()
             Expr key = inner.done(inner.value(substitute(e, captured)));
             return List.of(new org.lambdaql.engine.ir.SortItem(key, org.lambdaql.engine.ir.SortItem.Kind.ASC, null));
         }
+        return inner.sortChain(e, x -> substitute(x, captured));
+    }
+
+    /**
+     * Reads a chain of sort keys, {@code desc(a).asc(b)}: the order of a subquery or of a window.
+     *
+     * @param e      the chain
+     * @param change a change of each raw value before it is normalized
+     * @return the keys in order
+     */
+    private List<org.lambdaql.engine.ir.SortItem> sortChain(Expr e, java.util.function.UnaryOperator<Expr> change) {
+        List<org.lambdaql.engine.ir.SortItem> items = new ArrayList<>();
         while (true) {
             while (e instanceof Expr.Convert c) e = c.operand();
             if (e instanceof Expr.Invoke inv && (inv.method().owner().equals(SORT_KEYS) && inv.receiver() != null
@@ -1212,8 +1427,8 @@ public final class Normalizer {
                     case "sort" -> org.lambdaql.engine.ir.SortItem.Kind.SORT;
                     default -> throw error(LqlMessage.SORT_UNSUPPORTED_METHOD, inv.method().name());
                 };
-                Expr key = inner.done(inner.value(substitute(inv.args().get(0), captured)));
-                Expr arg = inv.args().size() > 1 ? inner.done(inner.value(substitute(inv.args().get(1), captured))) : null;
+                Expr key = done(value(change.apply(inv.args().get(0))));
+                Expr arg = inv.args().size() > 1 ? done(value(change.apply(inv.args().get(1)))) : null;
                 items.add(0, new org.lambdaql.engine.ir.SortItem(key, kind, arg));
                 if (inv.receiver() == null) break;         // the first key: By.desc(...)
                 e = inv.receiver();
@@ -1483,7 +1698,7 @@ public final class Normalizer {
         return switch (e) {
             case Expr.Param p -> true;
             // Agg.count() has no argument but is still computed by the database
-            case Expr.Invoke i -> (i.method().isStatic() && i.method().owner().equals("org/lambdaql/Agg"))
+            case Expr.Invoke i -> (i.method().isStatic() && (i.method().owner().equals("org/lambdaql/Agg") || i.method().owner().equals("org/lambdaql/Win")))
                     || (i.receiver() != null && usesEntity(i.receiver())) || i.args().stream().anyMatch(Normalizer::usesEntity);
             case Expr.GetField f -> f.receiver() != null && usesEntity(f.receiver());
             case Expr.Arith a -> usesEntity(a.left()) || usesEntity(a.right());
@@ -1499,6 +1714,7 @@ public final class Normalizer {
             case Expr.Root r -> true;
             case Expr.Subquery q -> true;
             case Expr.Aggregate a -> true;
+            case Expr.Window w -> true;
             case Expr.Func f -> true;
             case Expr.ArrayOf a -> a.items().stream().anyMatch(i -> i != null && usesEntity(i));
             case Expr.Lambda l -> l.captured().stream().anyMatch(Normalizer::usesEntity);

@@ -1,6 +1,7 @@
 package org.lambdaql.query;
 
 import org.lambdaql.i18n.LqlMessage;
+import org.lambdaql.engine.ir.Expr;
 import org.lambdaql.engine.sem.HostEvaluator;
 import org.lambdaql.engine.sem.SelectReader;
 import org.objectweb.asm.Type;
@@ -15,14 +16,19 @@ final class Projector {
     private final SelectReader.Projection projection;
     private final Constructor<?> constructor;
     private final Class<?>[] types;
+    /** The number class of one selected aggregate; null for other values. */
+    private final Class<?> single;
 
     Projector(SelectReader.Projection projection, ClassLoader loader) {
         this.projection = projection;
         if (!projection.constructs()) {
             this.constructor = null;
             this.types = null;
+            Expr value = projection.columns().get(0);
+            this.single = value instanceof Expr.Aggregate || value instanceof Expr.Window ? classOf(value.type()) : null;
             return;
         }
+        this.single = null;
         try {
             Class<?> type = Class.forName(projection.className().replace('/', '.'), false, loader);
             Type[] args = Type.getArgumentTypes(projection.constructor());
@@ -43,7 +49,10 @@ final class Projector {
 
     /** Builds the value of one row (the row itself when nothing is constructed). */
     Object build(Object row) {
-        if (constructor == null) return row;
+        if (constructor == null) {
+            // sum(int column) is a Long in Hibernate, but the lambda says Integer
+            return single == null ? row : HostEvaluator.convert(row, single);
+        }
         Object[] values = row instanceof Object[] a ? a : new Object[]{row};
         Object[] args = new Object[values.length];
         for (int i = 0; i < values.length; i++) {
@@ -58,6 +67,33 @@ final class Projector {
         } catch (ReflectiveOperationException e) {
             throw new IllegalStateException(LqlMessage.RESULT_OBJECT_FAILED.format(constructor), e);
         }
+    }
+
+    /** The wrapper class of a number type, or null for another type. */
+    private static Class<?> classOf(Type t) {
+        return switch (t.getSort() == Type.OBJECT ? t.getClassName() : box(t)) {
+            case "java.lang.Integer" -> Integer.class;
+            case "java.lang.Long" -> Long.class;
+            case "java.lang.Short" -> Short.class;
+            case "java.lang.Byte" -> Byte.class;
+            case "java.lang.Double" -> Double.class;
+            case "java.lang.Float" -> Float.class;
+            case "java.math.BigDecimal" -> java.math.BigDecimal.class;
+            case "java.math.BigInteger" -> java.math.BigInteger.class;
+            default -> null;
+        };
+    }
+
+    private static String box(Type t) {
+        return switch (t.getSort()) {
+            case Type.INT -> "java.lang.Integer";
+            case Type.LONG -> "java.lang.Long";
+            case Type.SHORT -> "java.lang.Short";
+            case Type.BYTE -> "java.lang.Byte";
+            case Type.DOUBLE -> "java.lang.Double";
+            case Type.FLOAT -> "java.lang.Float";
+            default -> "";
+        };
     }
 
     private static Class<?> classOf(Type t, ClassLoader loader) throws ClassNotFoundException {

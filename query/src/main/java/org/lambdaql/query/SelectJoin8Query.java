@@ -346,6 +346,22 @@ public class SelectJoin8Query<T, U, V, W, X, Y, Z, A> {
     }
 
     /**
+     * Groups the joined rows (ROADMAP D95): one key {@code (o, c, i, e3, e4, e5, e6, e7) -> c.getName()} or many keys
+     * {@code (o, c, i, e3, e4, e5, e6, e7) -> List.of(c.getId(), c.getName())}. The aggregates work on the SQL rows of the join: an order with
+     * two items is two rows, so {@code Agg.sum(o.getPrice())} counts its price twice.
+     *
+     * <p>Example (from the test <a href="https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/JoinQueryTest.java">JoinQueryTest</a>):
+     * {@snippet class="org.lambdaql.query.JoinQueryTest" region="join-group"}
+     *
+     * @param keys the key lambda with all entities
+     * @return the grouped query: {@code having}, then {@code select}
+     * @throws org.lambdaql.exception.TranslationException after {@code distinct()} ({@code LQL-3079})
+     */
+    public GroupedJoin8Query<T, U, V, W, X, Y, Z, A> groupBy(Select<T, U, V, W, X, Y, Z, A, ?> keys) {
+        return new GroupedJoin8Query<>(new JoinGroups(base, joinBounds, roots(), keys));
+    }
+
+    /**
      * Builds the HQL.
      *
      * @return the HQL and its parameters

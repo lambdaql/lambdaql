@@ -18,11 +18,22 @@ import java.util.List;
 final class DerivedSource {
 
     private final ValueQuery<?> inner;
+    /** The union to read, or null for one query; then {@code inner} is its first query. */
+    private final UnionQuery<?> union;
     private final String cteName;
     final Class<?> rowType;
 
     DerivedSource(ValueQuery<?> inner, String cteName) {
+        this(inner, null, cteName);
+    }
+
+    DerivedSource(UnionQuery<?> union, String cteName) {
+        this(union.first(), union, cteName);
+    }
+
+    private DerivedSource(ValueQuery<?> inner, UnionQuery<?> union, String cteName) {
         this.inner = inner;
+        this.union = union;
         this.cteName = cteName;
         Class<?> row = inner.rowClass();
         if (row == null || !(row.isRecord() || isKotlinData(row))) {
@@ -47,8 +58,16 @@ final class DerivedSource {
     /** The table text: {@code (select ...)}, or the name of the CTE that it adds to the statement. */
     String table(HqlRenderer outer) {
         // a CTE is written once per statement, however often it is read (the same Cte object)
-        if (cteName != null) return outer.addCte(this, cteName, () -> inner.renderInner(outer.nested(), columnNames(rowType)));
-        return "(" + inner.renderInner(outer.nested(), columnNames(rowType)) + ")";
+        // On H2, Hibernate writes a CTE inside a derived table again with its own rewriting, and a union in it then loses
+        // its conditions (measured: 6 rows instead of 4). The same query as a derived table has the right rows everywhere.
+        boolean inline = union != null && outer.inner();
+        if (cteName != null && !inline) return outer.addCte(this, cteName, () -> body(outer));
+        return "(" + body(outer) + ")";
+    }
+
+    private String body(HqlRenderer outer) {
+        List<String> names = columnNames(rowType);
+        return union != null ? union.render(outer, names) : inner.renderInner(outer.nested(), names);
     }
 
     /** The source of a join with this derived table or CTE (ROADMAP D44 extension). */

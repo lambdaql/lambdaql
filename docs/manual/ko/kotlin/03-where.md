@@ -197,6 +197,47 @@ nullable 컬럼과의 비교는 **SQL 의미**를 따릅니다.
 
 예제 코드: [`KotlinTimeCompareTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinTimeCompareTest.kt)(`is-after`).
 
+<a id="351-date-functions"></a>
+### 3.5.1 날짜와 시간 함수
+
+엔티티의 `LocalDate`, `LocalDateTime` 값에 대한 메서드는 HQL 표준 함수가 됩니다.
+`where`, `select`, `groupBy`, `orderBy`, `set`에서 사용할 수 있습니다.
+
+<!-- region: KotlinCalculationTest.kt#date -->
+```kotlin
+val q = qb.from(Order::class.java)
+    .where { it.updateAt!!.year == 2026 }
+    .groupBy { it.updateAt!!.year to it.updateAt!!.monthValue }
+    .select { Month(it.updateAt!!.year, it.updateAt!!.monthValue, Agg.count()) }
+assertEquals("select year(e0.updateAt), month(e0.updateAt), count(*) from Order e0 where year(e0.updateAt) = 2026" +
+    " group by year(e0.updateAt), month(e0.updateAt)", q.toHql().hql())
+```
+
+| Kotlin | HQL |
+|---|---|
+| `year` | `year(x)` |
+| `monthValue` | `month(x)` |
+| `dayOfMonth` | `day(x)` |
+| `hour`, `minute` | `hour(x)`, `minute(x)` |
+| `second` | `cast(floor(second(x)) as Integer)` |
+| `toLocalDate()` | `cast(trunc(x, day) as LocalDate)` |
+| `plusDays(n)` | `timestampadd(day, n, x)` |
+| `minusDays(n)` | `timestampadd(day, -n, x)` |
+
+`plus`와 `minus`는 `Weeks`, `Days`, `Hours`, `Minutes`, `Seconds`를 지원합니다.
+`Months`와 `Years`는 `LocalDate`에서만 지원합니다. `LocalDateTime`은 `toLocalDate().plusMonths(n)`으로 적습니다.
+
+- `x`가 NULL이면 Kotlin에서는 `NullPointerException`이 발생하지만, SQL 함수의 결과는 NULL입니다. 그 행은 조건에 맞지 않습니다.
+- `OffsetDateTime`, `ZonedDateTime`, `Instant`는 시간대에 따라 결과가 달라지므로 지원하지 않습니다(`LQL-3008`).
+- `LocalDateTime`의 `plusMonths`와 `plusYears`(`minus` 포함)는 지원하지 않습니다(`LQL-3008`). Oracle용 Hibernate SQL이 시각을 `00:00`으로 바꾸기 때문입니다(실측). 비교에서는 값 쪽에서 월을 계산합니다.
+- `toLocalTime()`, `dayOfWeek`, `dayOfYear`, `nano`는 지원하지 않습니다(`LQL-3008`).
+
+**인덱스.** `where`에서 컬럼에 날짜 함수를 적용하면 그 컬럼의 일반 인덱스를 사용할 수 없습니다.
+lambdaQL은 `LQL-5001`을 `WARN` 수준으로 기록하고, `SargableMode.STRICT`에서는 분석이 실패합니다(`LQL-3066`).
+연도나 월로 행을 고를 때는 범위 조건(`it.updateAt!! >= from && it.updateAt!! < to`)을, 날짜를 더할 때는 값 쪽의 계산(`it.updateAt!! < now.minusDays(30)`)을 권합니다.
+
+예제 코드: [`KotlinCalculationTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinCalculationTest.kt)(`date`).
+
 <a id="36-numbers"></a>
 ## 3.6 숫자
 
@@ -236,6 +277,36 @@ assertEquals(mapOf("p1" to 3), captured.toHql().parameters())          // cnt >=
 캡처한 `NaN`이나 `Infinity` 값은 쿼리가 실행될 때 거부됩니다.
 
 예제 코드: [`ManualKotlinWhereTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinWhereTest.kt)(`whole-number`).
+
+<a id="361-bigdecimal"></a>
+### 3.6.1 `BigDecimal` 계산
+
+`BigDecimal`의 연산자는 SQL 연산자가 됩니다.
+
+<!-- region: KotlinCalculationTest.kt#decimal -->
+```kotlin
+val rate = BigDecimal("1.001")
+// the operators + - * and unary - on BigDecimal become SQL operators
+val q = qb.from(Ledger::class.java)
+    .where { it.amount!! * rate - BigDecimal.ONE > BigDecimal("19") }
+    .select { Line(it.id, it.amount!! * it.cnt!!.toBigDecimal()) }
+assertEquals("select e0.id, (e0.amount * e0.cnt) from Ledger e0" +
+    " where ((e0.amount * cast(:p1 as BigDecimal(38,10))) - cast(:p2 as BigDecimal(38,10))) > :p3", q.toHql().hql())
+```
+
+| Kotlin | HQL |
+|---|---|
+| `a + b`, `a - b`, `a * b` | `a + b`, `a - b`, `a * b` |
+| `-a` | `-a` |
+| `n.toBigDecimal()`(`Int`, `Long`) | `cast(n as BigDecimal)`. 다른 쪽이 소수이면 `n` |
+| `a.toDouble()` | `cast(a as Double)` |
+
+- 계산에 사용하는 캡처 값은 `cast(:p1 as BigDecimal(38,10))`으로 씁니다. 타입을 적지 않으면 데이터베이스가 값을 옆 컬럼의 자릿수로 줄일 수 있습니다. `numeric(12,2)` 컬럼 옆의 `1.001`이 `1.00`이 되는 경우입니다.
+- 소수 자릿수가 10을 넘거나 정수 자릿수가 28을 넘는 캡처 값은 값 그대로 리터럴로 씁니다. 이 경우 값마다 SQL 문장이 달라집니다.
+- 결과의 소수 자릿수(scale)는 데이터베이스가 정합니다. 결과를 비교할 때는 `compareTo`를 사용합니다.
+- `/`, `%`, `setScale`, `toInt()`, `Double.toBigDecimal()`은 지원하지 않습니다(`LQL-3008`).
+
+예제 코드: [`KotlinCalculationTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinCalculationTest.kt)(`decimal`).
 
 <a id="37-strings"></a>
 ## 3.7 문자열

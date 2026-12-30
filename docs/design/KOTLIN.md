@@ -571,8 +571,8 @@
 | enum `==` | `if_acmpne` | 지원(R2·R17) |
 | 엔티티 `==` | `areEqual(Cust, Cust)` | 식별자 동등(D82) |
 | `+ - * / %`, 단항 `-` | `iadd…irem`, `ineg`, `i2l` | 지원. `%` → `mod`. **정수 `/`는 DB마다 결과가 다름**(MariaDB `5/2 = 2.5`) → 렌더러가 명시하거나 v0.1에서 거부 |
-| BigDecimal·BigInteger `+ - * % -x` | stdlib inline operator라 `add/subtract/multiply/remainder/negate`가 직접 나옴 | SQL 연산자로 매핑 |
-| BigDecimal `/` | `divide(x, RoundingMode.HALF_EVEN)` | SQL `/`. 그 밖의 `divide` 오버로드는 거부. 결과 scale은 DB 규칙을 따름(문서화) |
+| BigDecimal·BigInteger `+ - * -x` | stdlib inline operator라 `add/subtract/multiply/negate`가 직접 나옴 | SQL 연산자로 매핑(D93). `%`(`remainder`)는 거부 |
+| BigDecimal `/` | `divide(x, RoundingMode.HALF_EVEN)` | 거부(`LQL-3008`, D93). 결과의 자릿수와 반올림 규칙이 DB마다 다름 |
 | String `+`, 문자열 템플릿 | indy `makeConcatWithConstants` | v0.2(`concat`). nullable이면 Kotlin은 `"null"`, SQL은 NULL |
 | `x in list/set` | `List/Set.contains` (원소 non-null) 또는 `CollectionsKt.contains(Iterable,Object)` | IN(D29, R19). **`List/Set/Collection.contains`와 `ArraysKt.contains`도 IN 원천에 추가** |
 | `in a..b`, `until`, `..<` (숫자) | 비교 연쇄로 접힘(상수가 왼쪽) | 지원(flip) |

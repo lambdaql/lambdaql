@@ -261,7 +261,7 @@ Java 전용 규칙 R4(엔티티 값에 대한 `equals`)와 R5(Java null-safe 헬
 |---|---|---|---|
 | `BigDecimal` 동등성 | `==`는 스케일까지 비교(`1.0`과 `1.00`은 false) | `=`는 값을 비교 | 값 동등성 |
 | 정수 나눗셈 | `5 / 2`는 `2` | MariaDB는 `2.5` | DB에 따라 다름 |
-| `BigDecimal` 나눗셈과 함수 결과 | Kotlin 스케일 규칙(`HALF_EVEN`) | 스케일은 DB가 결정(예: 함수 결과에 대해 H2는 1, MariaDB와 Oracle은 0) | 문서화 |
+| `BigDecimal` 계산과 함수 결과 | Kotlin 스케일 규칙 | 스케일은 DB가 결정(예: 함수 결과에 대해 H2는 1, MariaDB와 Oracle은 0) | 문서화 |
 | 유니코드 대소문자 무시(`ſ`, `İ`) | Kotlin 규칙 | DB 콜레이션 | DB를 따름 |
 | 문자열 길이 | UTF-16 단위 | H2는 UTF-16 단위, MariaDB는 코드 포인트 | 문서화 |
 | 문자열과 숫자를 이은 값의 비교(`"${it.description}-${it.cnt}" == "a-5"`) | 그대로 비교 | MariaDB는 컬럼과 접속의 collation이 다르면 `Illegal mix of collations` 오류 | JDBC URL의 `connectionCollation`을 컬럼의 collation에 맞추십시오(예: `connectionCollation=utf8mb4_unicode_ci`) |
@@ -388,13 +388,13 @@ lambdaQL은 이 목록의 모든 형태에 대해 명확한 오류를 던집니�
 | 지원하지 않음 | 대신 작성할 것 |
 |---|---|
 | 같은 의미의 SQL 함수가 없는 문자열 함수(`padStart`, `split`, `LQL-3008`). 지원하는 함수는 [3.7.1](03-where.md#371-string-functions) | 직접 비교 |
-| 컬럼에 대한 `coerceAtLeast`, `toLocalDate` 및 그 밖의 stdlib 함수 | 직접 비교 또는 DB 함수(`@SqlFunction`) |
-| 날짜 함수(`YEAR(col) == 2024`) | 범위: `it.updateAt!! >= from && it.updateAt!! < to` |
+| 컬럼에 대한 `coerceAtLeast` 및 그 밖의 stdlib 함수 | 직접 비교 또는 DB 함수(`@SqlFunction`) |
+| `dayOfWeek`, `dayOfYear`, `nano`, `toLocalTime()`, `LocalDateTime`의 월/연 더하기, 시간대가 있는 타입의 날짜 함수(`LQL-3008`). 지원하는 함수는 [3.5.1](03-where.md#351-date-functions) | DB 함수(`@SqlFunction`) |
 | 제네릭 반환 타입(`fun <X> nvl(a: X, b: X): X`), 엔티티, 컬렉션, `Unit`을 반환하는 `@SqlFunction` | 다음 중 하나: `Double`, `Integer`(`Int`), `Long`, `BigDecimal`, `String`, `LocalDate`, `LocalDateTime`, `Boolean` |
 | Hibernate 내장 함수와 이름이 같은 `@SqlFunction`(`COALESCE`, `ROUND`, `SYSDATE`, ...) | 접두사나 스키마 이름을 사용(`PUBLIC.SQ_FN`) |
 | 기본 인수, `inline`, `vararg`가 있는 `@SqlFunction` | 파라미터가 고정된 일반 함수 |
 | DB 함수로서의 확장 함수, 함수형 인터페이스 상수, 함수 타입 속성 | 인터페이스 `companion object` + `@JvmStatic` |
-| 사용자 정의 집계 함수나 윈도 함수 | – |
+| 사용자 정의 집계 함수 | – |
 | 쿼리 람다 표현식 밖이나 `where` 안에서 `Agg.*` 호출 | `select` / `having`에서 사용 |
 
 <a id="sort-and-paging"></a>

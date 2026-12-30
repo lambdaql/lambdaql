@@ -353,6 +353,18 @@ public enum LqlMessage {
     /** LQL-3078: The select of a derived table or CTE must call the main constructor of &#123;0&#125; (all record components, in order). Another constructor can put the values into other columns. */
     DERIVED_CONSTRUCTOR("LQL-3078", 1),
 
+    /** LQL-3079: distinct() before groupBy has no effect on the rows that a join repeats: the rows are grouped first. Remove distinct(), or count each entity once with Agg.countDistinct(o.getId()). */
+    GROUP_AFTER_DISTINCT("LQL-3079", 0),
+
+    /** LQL-3080: A window function can only be a select value, not a condition, a sort key, a group key or a part of another window: Win.&#123;0&#125;. Select it into a record, then query those rows: qb.from(rows).where(r -&gt; r.rank() &lt;= 3). */
+    WINDOW_NOT_SELECT("LQL-3080", 1),
+
+    /** LQL-3081: A window function (Win) cannot be in the same select as groupBy or Agg. Group first, then use Win on the grouped rows: qb.from(grouped).select(r -&gt; ...). */
+    WINDOW_IN_GROUP("LQL-3081", 0),
+
+    /** LQL-3082: The queries of a union must build the same row type with the same constructor: &#123;0&#125; and &#123;1&#125; */
+    UNION_DIFFERENT_ROWS("LQL-3082", 2),
+
     /** LQL-4001: limit and the one-row protection are not supported yet for an entity with a composite key: &#123;0&#125; */
     COMPOSITE_KEY_LIMIT("LQL-4001", 1),
 

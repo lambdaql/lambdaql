@@ -308,6 +308,37 @@ public class ValueQuery<R> {
         return rows.isEmpty() ? Optional.empty() : Optional.ofNullable(rows.get(0));
     }
 
+    // ------------------------------------------------------------------ union (ROADMAP D97)
+
+    /**
+     * The rows of this query and of another one ({@code union all}): rows that repeat stay.
+     *
+     * @param other a query with the same row type
+     * @return the rows of both queries
+     * @throws org.lambdaql.exception.LambdaQLException {@code LQL-3082} if the row type or its constructor is different
+     *
+     * <p>Example (from the test <a href="https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/UnionQueryTest.java">UnionQueryTest</a>):
+     * {@snippet class="org.lambdaql.query.UnionQueryTest" region="union-all"}
+     */
+    public UnionQuery<R> unionAll(ValueQuery<R> other) {
+        return new UnionQuery<>(List.of(this, other), List.of("union all"));
+    }
+
+    /**
+     * The rows of this query and of another one without repeats ({@code union}). The database compares all rows, so
+     * {@link #unionAll} is faster when no row can repeat.
+     *
+     * @param other a query with the same row type
+     * @return the rows of both queries
+     * @throws org.lambdaql.exception.LambdaQLException {@code LQL-3082} if the row type or its constructor is different
+     *
+     * <p>Example (from the test <a href="https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/UnionQueryTest.java">UnionQueryTest</a>):
+     * {@snippet class="org.lambdaql.query.UnionQueryTest" region="union-three"}
+     */
+    public UnionQuery<R> union(ValueQuery<R> other) {
+        return new UnionQuery<>(List.of(this, other), List.of("union"));
+    }
+
     // ------------------------------------------------------------------ explicit joins (ROADMAP D44)
 
     private List<HqlRenderer.JoinBound> joins = List.of();
@@ -341,6 +372,45 @@ public class ValueQuery<R> {
      * and limit and offset are written in the HQL. Not public API.
      */
     String renderInner(HqlRenderer inner, List<String> names) {
+        return renderInner(inner, names, List.of());
+    }
+
+    /** Whether the query has an order, a limit or an offset of its own. Not public API. */
+    boolean ordered() {
+        return limit != null || offset > 0 || sorts.stream().anyMatch(s -> !s.items().isEmpty());
+    }
+
+    /** Whether a selected value is an entity: the entity itself or an association path. Not public API. */
+    boolean selectsAnyEntity() {
+        return select.exprs().stream().anyMatch(this::isEntity);
+    }
+
+    /** The class loader of the main entity. Not public API. */
+    ClassLoader entityLoader() {
+        return root.getClassLoader();
+    }
+
+    /** The selected values. Not public API. */
+    List<Expr> selected() {
+        return select.exprs();
+    }
+
+    /** Runs a statement whose columns are the columns of this query. Not public API. */
+    @SuppressWarnings("unchecked")
+    List<R> build(RenderedQuery query) {
+        return (List<R>) projector.build(context.rows(query, 0, null, hints));
+    }
+
+    /** Renders like {@link #renderInner(HqlRenderer, List)}, and casts the columns that have a type in {@code casts}. */
+    String renderInner(HqlRenderer inner, List<String> names, List<org.objectweb.asm.Type> casts) {
+        HqlRenderer.ValueBound select = this.select;
+        if (casts.stream().anyMatch(java.util.Objects::nonNull)) {
+            List<Expr> exprs = new ArrayList<>(select.exprs());
+            for (int i = 0; i < exprs.size(); i++) {
+                if (casts.get(i) != null) exprs.set(i, Expr.Func.cast(exprs.get(i), casts.get(i)));
+            }
+            select = new HqlRenderer.ValueBound(exprs, select.captured());
+        }
         if (backwards()) throw new IllegalStateException(LqlMessage.KEYSET_BEFORE_IN_SOURCE.format());
         // the rows of a derived table or CTE are values only (an entity is refused, LQL-3071): a fetch has no target
         if (!fetchPlan.isEmpty()) {
