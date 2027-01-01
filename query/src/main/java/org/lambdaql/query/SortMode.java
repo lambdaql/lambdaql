@@ -11,9 +11,12 @@ package org.lambdaql.query;
 public enum SortMode {
     /** No check. */
     OFF,
-    /** Run the sort, and log LQL-5003 at INFO level once per entity and name. The default when no policy is registered. */
+    /**
+     * Run the sort, and log LQL-5003 at INFO level once per entity and name (at most 1,000 names per policy). The
+     * default when no policy is registered.
+     */
     INFO,
-    /** Run the sort, and log LQL-5003 at WARN level once per entity and name. */
+    /** Run the sort, and log LQL-5003 at WARN level once per entity and name (at most 1,000 names per policy). */
     WARN,
     /** Reject the sort with {@link org.lambdaql.exception.SortNotAllowedException} (LQL-4040). */
     STRICT

@@ -18,7 +18,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Checks the verify mode of the HQL shape cache: {@link ShapeVerify#check} compares the rendered query with the query
- * from a template, and a verify replay of a template computes no captured value.
+ * from a template, {@link ShapeVerify#verifyError} compares the errors of a replay and a rendering, and a verify replay
+ * of a template computes no captured value.
  */
 class ShapeVerifyTest {
 
@@ -116,6 +117,41 @@ class ShapeVerifyTest {
         // a hit that differs from the rendering still fails, as in check
         assertThrows(AssertionError.class,
                 () -> ShapeVerify.verifyHit(hit, () -> new RenderedQuery(HQL, params("p1", 200.0, "p2", "a"))));
+    }
+
+    @Test
+    void sameErrorAsRenderingIsThrown() {
+        // the replay and the rendering fail alike: the error of the replay goes to the caller
+        IllegalStateException error = new IllegalStateException("null direction");
+        assertSame(error, assertThrows(IllegalStateException.class, () -> ShapeVerify.verifyError(error, () -> {
+            throw new IllegalStateException("null direction");
+        })));
+    }
+
+    @Test
+    void otherErrorThanRenderingFails() {
+        IllegalStateException error = new IllegalStateException("null direction");
+        // another message
+        AssertionError message = assertThrows(AssertionError.class, () -> ShapeVerify.verifyError(error, () -> {
+            throw new IllegalStateException("null list");
+        }));
+        assertSame(error, message.getCause());
+        assertTrue(message.getMessage().contains("null list"), message.getMessage());
+        // another class with the same message
+        assertThrows(AssertionError.class, () -> ShapeVerify.verifyError(error, () -> {
+            throw new IllegalArgumentException("null direction");
+        }));
+    }
+
+    @Test
+    void errorWhereRenderingGivesAQueryFails() {
+        // the template throws, but rendering the same call gives a query: the cache would fail a call that works
+        IllegalStateException error = new IllegalStateException("null direction");
+        AssertionError e = assertThrows(AssertionError.class,
+                () -> ShapeVerify.verifyError(error, () -> new RenderedQuery(HQL, params("p1", 1, "p2", "a"))));
+        assertSame(error, e.getCause());
+        assertTrue(e.getMessage().contains(HQL), e.getMessage());
+        assertTrue(e.getMessage().contains("null direction"), e.getMessage());
     }
 
     @Test

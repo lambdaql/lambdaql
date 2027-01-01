@@ -480,12 +480,7 @@ public class ValueQuery<R> {
 
     /** The row type that select builds (a record or Kotlin data class), or null for one value. Not public API. */
     Class<?> rowClass() {
-        if (!projection.constructs()) return null;
-        try {
-            return Class.forName(projection.className().replace('/', '.'), false, loader);
-        } catch (ClassNotFoundException e) {
-            throw new IllegalStateException(org.lambdaql.i18n.LqlMessage.RESULT_CONSTRUCTOR_NOT_FOUND.format(projection.className()), e);
-        }
+        return projector.rowClass();                        // found once, when the (cached) projector was made
     }
 
     QueryContext context() {

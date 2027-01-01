@@ -21,6 +21,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.Supplier;
 
 /**
  * Builds HQL text from normalized conditions (ROADMAP 3.6 and 3.9).
@@ -190,6 +191,14 @@ public final class HqlRenderer {
      * {@link #evaluated} (the hit computed them). The renderers of one statement share it.
      */
     private boolean quiet;
+    /**
+     * {@code true} while verify mode renders a call whose replay threw ({@link #verified}): a value that failed to be
+     * computed is not in {@link #evaluated}, so {@link #read} may compute a missing value once, to get the same error.
+     * The renderers of one statement share it.
+     */
+    private boolean readFailed;
+    /** The error of a replay in verify mode, until {@link #verified} compares it with the rendering; else null. */
+    private RuntimeException replayError;
     private boolean leftJoins;
     /** The target entity while rendering UPDATE/DELETE (association paths become subqueries), else null. */
     private Class<?> dmlRoot;
@@ -439,6 +448,7 @@ public final class HqlRenderer {
     private HqlRenderer makeNested() {
         HqlRenderer inner = new HqlRenderer(model, evaluator, params, "d", "dj", evaluated, trace);
         inner.quiet = quiet;
+        inner.readFailed = readFailed;
         inner.statementOwner = this;
         return inner;
     }
@@ -781,7 +791,7 @@ public final class HqlRenderer {
         if (hit != null) {
             // verify mode renders the call too and compares; the lambda is made only then
             return ShapeVerify.HQL_CACHE_VERIFY
-                    ? ShapeVerify.verifyHit(hit, () -> render(distinctRows ? "count(distinct e0)" : "count(e0)", root, wheres, List.of(), false, false))
+                    ? verified(hit, () -> render(distinctRows ? "count(distinct e0)" : "count(e0)", root, wheres, List.of(), false, false))
                     : hit;
         }
         return keep(shape, render(distinctRows ? "count(distinct e0)" : "count(e0)", root, wheres, List.of(), false, false));
@@ -801,7 +811,7 @@ public final class HqlRenderer {
         if (hit != null) {
             // verify mode renders the call too and compares; the lambda is made only then
             return ShapeVerify.HQL_CACHE_VERIFY
-                    ? ShapeVerify.verifyHit(hit, () -> render("count(*)", root, wheres, List.of(), false, false))
+                    ? verified(hit, () -> render("count(*)", root, wheres, List.of(), false, false))
                     : hit;
         }
         return keep(shape, render("count(*)", root, wheres, List.of(), false, false));
@@ -823,7 +833,7 @@ public final class HqlRenderer {
         if (hit != null) {
             // verify mode renders the call too and compares; the lambda is made only then
             return ShapeVerify.HQL_CACHE_VERIFY
-                    ? ShapeVerify.verifyHit(hit, () -> render("1", root, wheres, List.of(), false, false))
+                    ? verified(hit, () -> render("1", root, wheres, List.of(), false, false))
                     : hit;
         }
         return keep(shape, render("1", root, wheres, List.of(), false, false));
@@ -851,7 +861,7 @@ public final class HqlRenderer {
         if (hit != null) {
             // verify mode renders the call too and compares; the lambda is made only then
             return ShapeVerify.HQL_CACHE_VERIFY
-                    ? ShapeVerify.verifyHit(hit, () -> render((distinctRows ? "distinct " : "") + rootPrefix + "0", root, wheres, sorts, paged, true))
+                    ? verified(hit, () -> render((distinctRows ? "distinct " : "") + rootPrefix + "0", root, wheres, sorts, paged, true))
                     : hit;
         }
         return keep(shape, render((distinctRows ? "distinct " : "") + rootPrefix + "0", root, wheres, sorts, paged, true));
@@ -979,18 +989,32 @@ public final class HqlRenderer {
      *
      * <p>The call is rendered without a trace (not recorded) when its template could not be kept anyway: the shape
      * already has {@link ShapeCache#MAX_TEMPLATES} templates, or it has none and the anchor class already has
-     * {@link ShapeCache#MAX_SHAPES} shapes ({@link ShapeCache#hasRoom}). Recording costs time, so such a call is as
-     * fast as a call without the cache.
+     * {@link ShapeCache#MAX_SHAPES} shapes ({@link ShapeCache#hasRoom}). Such a call skips the recording
+     * and does the same work as a call without the cache, besides the lookup of the shape.
+     *
+     * <p>In verify mode ({@link ShapeVerify}) the error of a replay is not thrown here: it is kept in
+     * {@link #replayError}, and {@link ShapeVerify#THREW} is returned, so that the entry point can render the call and
+     * compare the two errors ({@link #verified}).
      *
      * @param shape the shape, or null when this call is not cached
-     * @return the query from a template, or {@code null} to render
-     * @throws RuntimeException the error of a captured value, as rendering would throw it
+     * @return the query from a template, {@link ShapeVerify#THREW} in verify mode when the replay threw, or
+     *         {@code null} to render
+     * @throws RuntimeException the error of a captured value, as rendering would throw it (not in verify mode)
      */
     private RenderedQuery replay(Shape shape) {
         if (shape == null) return null;
         List<RenderTemplate> kept = shapeCache.templates(shape.anchor(), shape.key());
         for (RenderTemplate t : kept) {
-            Map<String, Object> parameters = t.replay(shape.sources(), evaluated, evaluator);
+            Map<String, Object> parameters;
+            try {
+                parameters = t.replay(shape.sources(), evaluated, evaluator);
+            } catch (RuntimeException e) {
+                if (!ShapeVerify.HQL_CACHE_VERIFY) throw e;
+                quiet = true;                               // the entry point renders again to compare the errors
+                readFailed = true;                          // the value that failed is not in the memo
+                replayError = e;
+                return ShapeVerify.THREW;
+            }
             if (parameters != null) {
                 shapeCache.hit();
                 if (ShapeVerify.HQL_CACHE_VERIFY) {
@@ -1005,6 +1029,26 @@ public final class HqlRenderer {
         boolean room = kept.isEmpty() ? shapeCache.hasRoom(shape.anchor()) : kept.size() < ShapeCache.MAX_TEMPLATES;
         if (room) trace = new RenderTrace(shape.sources());   // no trace: keep() gives the rendering as it is
         return null;
+    }
+
+    /**
+     * Checks a hit in verify mode ({@link ShapeVerify}): a query from a template is compared with the rendering
+     * ({@link ShapeVerify#verifyHit}), and a replay that threw is compared with the error of the rendering
+     * ({@link ShapeVerify#verifyError}).
+     *
+     * <p>Example: {@code verified(hit, () -> render("1", root, wheres, List.of(), false, false))} in {@link #exists}.
+     *
+     * @param hit  the result of {@link #replay(Shape)}: a query, or {@link ShapeVerify#THREW}
+     * @param slow renders the same call without the cache
+     * @return {@code hit} when it is a query
+     * @throws RuntimeException the error of the replay, when the rendering throws the same error
+     * @throws AssertionError   when the template and the rendering do not agree
+     */
+    private RenderedQuery verified(RenderedQuery hit, Supplier<RenderedQuery> slow) {
+        if (hit != ShapeVerify.THREW) return ShapeVerify.verifyHit(hit, slow);
+        RuntimeException error = replayError;
+        replayError = null;
+        return ShapeVerify.verifyError(error, slow);
     }
 
     /**
@@ -1287,6 +1331,7 @@ public final class HqlRenderer {
         if (scope.limit() != null) {
             HqlRenderer inner = new HqlRenderer(model, evaluator, params, "x", "k", evaluated, trace);
             inner.quiet = quiet;
+            inner.readFailed = readFailed;
             String id = idOf(root);
             String nested = inner.render("x0." + id + " as id", root, wheres, scope.sorts(), true, false).hql() + " limit " + scope.limit();
             return "e0." + id + " in (select t.id from (" + nested + ") t)";
@@ -1509,8 +1554,7 @@ public final class HqlRenderer {
         Expr v = a.value();
         if (v instanceof Expr.Const c && c.isNull()) return "null";
         if (isHostLike(v) && !(v instanceof Expr.Const)) {
-            poison();                                     // DML is not replayed (shape cache stage 1)
-            Object x = decide(VALUE, v);                  // the trace is poisoned, so this is never replayed
+            Object x = readPoisoned(v);                   // DML is not replayed (shape cache stage 1)
             if (x == null) {
                 if (a.target().nonNull()) {
                     throw LqlMessage.ASSIGN_NULL_NOT_NULL.exception(String.join(".", a.target().path()));
@@ -1637,7 +1681,7 @@ public final class HqlRenderer {
         if (hit != null) {
             // verify mode renders the call too and compares; the lambda is made only then
             return ShapeVerify.HQL_CACHE_VERIFY
-                    ? ShapeVerify.verifyHit(hit, () -> renderValues(root, wheres, select, groupBy, havings, sorts, distinct, paged))
+                    ? verified(hit, () -> renderValues(root, wheres, select, groupBy, havings, sorts, distinct, paged))
                     : hit;
         }
         return keep(shape, renderValues(root, wheres, select, groupBy, havings, sorts, distinct, paged));
@@ -1750,6 +1794,7 @@ public final class HqlRenderer {
         q.joins().forEach(j -> noteRead(j.entity()));
         HqlRenderer inner = new HqlRenderer(model, evaluator, params, "s", "s" + q.root() + "j", evaluated, trace);
         inner.quiet = quiet;
+        inner.readFailed = readFailed;
         inner.parent = this;
         inner.ownRoot = q.root();
         inner.ownRootClass = q.entity();
@@ -2073,32 +2118,75 @@ public final class HqlRenderer {
      *                          the getter throws (for example a lazy association of a closed persistence context)
      */
     public static Object readProperty(Object obj, String name, java.util.function.Function<Throwable, RuntimeException> notReadable) {
+        Class<?> type = obj.getClass();
+        java.util.concurrent.ConcurrentHashMap<String, Object> readers = PROPERTY_READERS.get(type);
+        Object reader = readers.get(name);
+        if (reader == null) {
+            reader = findReader(obj, name);
+            readers.putIfAbsent(name, reader);
+        }
+        try {
+            if (reader instanceof java.lang.reflect.Method m) return m.invoke(obj);
+            if (reader instanceof java.lang.reflect.Field f) return f.get(obj);
+        } catch (java.lang.reflect.InvocationTargetException e) {
+            // for example a lazy association of a row read in a closed persistence context
+            throw notReadable.apply(e.getCause());
+        } catch (IllegalAccessException e) {
+            throw notReadable.apply(e);
+        }
+        throw notReadable.apply(null);
+    }
+
+    /** Stands for a property that {@link #readProperty} cannot read: no usable getter and no field. */
+    private static final Object NO_READER = new Object();
+
+    /**
+     * The reader of each property for {@link #readProperty}, by class and property name: a public getter
+     * ({@link java.lang.reflect.Method}), a field made accessible ({@link java.lang.reflect.Field}), or
+     * {@link #NO_READER}. Found once per class and name, so the lookup makes no exception on later calls (a record key,
+     * {@code isActive}, a field). A {@code ClassValue}, so the entries go away with the class (also a proxy class).
+     */
+    private static final ClassValue<java.util.concurrent.ConcurrentHashMap<String, Object>> PROPERTY_READERS = new ClassValue<>() {
+        @Override
+        protected java.util.concurrent.ConcurrentHashMap<String, Object> computeValue(Class<?> type) {
+            return new java.util.concurrent.ConcurrentHashMap<>();
+        }
+    };
+
+    /**
+     * Finds how {@link #readProperty} reads a property of the class of {@code obj}: the first public getter of
+     * {@code getX}, {@code isX} and {@code x} that can be called from here; if the first one found cannot be called, or
+     * there is none, a field {@code x} of the class or a super class.
+     *
+     * @param obj  an object of the class
+     * @param name the property name
+     * @return the getter, the field (accessible), or {@link #NO_READER}
+     */
+    private static Object findReader(Object obj, String name) {
         String cap = Character.toUpperCase(name.charAt(0)) + name.substring(1);
         for (String m : List.of("get" + cap, "is" + cap, name)) {
+            java.lang.reflect.Method method;
             try {
-                java.lang.reflect.Method method = obj.getClass().getMethod(m);
-                return method.invoke(obj);
+                method = obj.getClass().getMethod(m);
             } catch (NoSuchMethodException e) {
-                // try the next name
-            } catch (java.lang.reflect.InvocationTargetException e) {
-                // for example a lazy association of a row read in a closed persistence context
-                throw notReadable.apply(e.getCause());
-            } catch (IllegalAccessException e) {
-                break;
+                continue;                                   // try the next name
             }
+            boolean callable = method.canAccess(java.lang.reflect.Modifier.isStatic(method.getModifiers()) ? null : obj);
+            if (callable) return method;
+            break;                                          // as Method.invoke would fail: read the field instead
         }
         for (Class<?> c = obj.getClass(); c != null; c = c.getSuperclass()) {
             try {
                 java.lang.reflect.Field f = c.getDeclaredField(name);
                 f.setAccessible(true);
-                return f.get(obj);
+                return f;
             } catch (NoSuchFieldException e) {
                 // look in the super class
-            } catch (IllegalAccessException | RuntimeException e) {
-                break;
+            } catch (RuntimeException e) {
+                break;                                      // the module does not open the field
             }
         }
-        throw notReadable.apply(null);
+        return NO_READER;
     }
 
     /**
@@ -2704,8 +2792,7 @@ public final class HqlRenderer {
         InCase k = (InCase) decide(in -> inCase(in[0], column, peer), values);
         Collection<?> once = null;          // an Iterable that is not a collection, read one time
         if (k == InCase.ITERABLE) {
-            poison();                                     // read outside the traced steps
-            once = (Collection<?>) decide(in -> inValues(in[0]), values);    // poisoned: never replayed
+            once = inValues(readPoisoned(values));        // read outside the traced steps
             k = inCase(once, column, peer);
         }
         if (k == InCase.EMPTY) {
@@ -2725,8 +2812,8 @@ public final class HqlRenderer {
             return x + (positive ? " in (" : " not in (") + param + ")";
         }
         if (k == InCase.LITERALS) {
-            poison();                                     // the values go into the text
-            Collection<?> c = once != null ? once : (Collection<?>) decide(in -> inValues(in[0]), values);    // poisoned: never replayed
+            Collection<?> c = once != null ? once : inValues(readPoisoned(values));    // the values go into the text
+            poison();                                     // also when they were read as an Iterable above
             List<String> literals = new ArrayList<>();
             for (Object o : c) literals.add(o instanceof Number n ? decimalLiteral(n) : bindUntraced(o, peer));
             String text = String.join(", ", literals);
@@ -2809,8 +2896,7 @@ public final class HqlRenderer {
     private String operand(Expr e) {
         if (!(e instanceof Expr.Host h) || h.javaType() != java.math.BigDecimal.class) return value(e, null);
         if (!(Boolean) decide(FITS_DECIMAL, h)) {
-            poison();                                     // the value goes into the text
-            return (String) decide(in -> decimalLiteral((java.math.BigDecimal) in[0]), h);     // poisoned: never replayed
+            return decimalLiteral((java.math.BigDecimal) readPoisoned(h));     // the value goes into the text
         }
         return "cast(" + value(h, null) + " as BigDecimal(38," + DECIMALS + "))";
     }
@@ -2936,8 +3022,7 @@ public final class HqlRenderer {
         EntityModel m = model;
         if (!HostEvaluator.integral(type)) return bindHost(in -> bindable(m, in[0], type), host);
         if ((Boolean) decide(in -> notOfType(m, in[0], type), host)) {
-            poison();                                     // the value goes into the text
-            return (String) decide(in -> decimalLiteral((Number) bindable(m, in[0], type)), host);     // poisoned: never replayed
+            return decimalLiteral((Number) bindable(m, readPoisoned(host), type));     // the value goes into the text
         }
         // the decision above already checked the same value (D82) and runs first in a replay too: only convert it
         return bindHost(in -> HostEvaluator.convert(in[0], type), host);
@@ -3018,16 +3103,14 @@ public final class HqlRenderer {
     /** A decision: the value is null. */
     private static final RenderStep.PureDecision IS_NULL = in -> in[0] == null;
 
-    /** A decision whose outcome is the value itself; used only after {@link #poison()} to put a value into the text. */
-    private static final RenderStep.Decision VALUE = in -> in[0];
-
     /** A conversion that binds NULL (for a null captured value, D48). */
     private static final RenderStep.Conversion NULL_VALUE = in -> null;
 
     /**
      * Reads captured values and makes a decision from them. This and {@link #bindHost} are the only places that read
-     * captured values, so the trace sees every value the text depends on. The caller must branch on the returned
-     * outcome, not on the values, so a replay that calls the same {@code fn} gets the same answer.
+     * captured values for a replayable rendering ({@link #readPoisoned} poisons the trace), so the trace sees every
+     * value the text depends on. The caller must branch on the returned outcome, not on the values, so a replay that
+     * calls the same {@code fn} gets the same answer.
      *
      * <p>Example: {@code (Boolean) decide(IS_NULL, host)} tells whether {@code host} is null.
      *
@@ -3038,13 +3121,8 @@ public final class HqlRenderer {
      * @throws LambdaAnalysisException if a value cannot be computed, or {@code fn} throws it
      */
     private Object decide(RenderStep.Decision fn, Expr... in) {
-        Object[] values = new Object[in.length];
         int[] slots = trace == null ? null : new int[in.length];
-        for (int i = 0; i < in.length; i++) {
-            if (slots != null) slots[i] = trace.slot(captured, in[i]);
-            values[i] = read(in[i]);
-        }
-        Object outcome = fn.decide(values);
+        Object outcome = fn.decide(readAll(in, slots));
         if (slots != null) trace.decide(fn, slots, outcome);
         return outcome;
     }
@@ -3062,15 +3140,44 @@ public final class HqlRenderer {
      * @throws LambdaAnalysisException if a value cannot be computed, or {@code fn} throws it
      */
     private String bindHost(RenderStep.Conversion fn, Expr... in) {
-        Object[] values = new Object[in.length];
         int[] slots = trace == null ? null : new int[in.length];
+        String param = bindRaw(fn.convert(readAll(in, slots)));
+        if (slots != null) trace.bind(param.substring(1), fn, slots);
+        return param;
+    }
+
+    /**
+     * Reads the values of {@link #decide} and {@link #bindHost}, and records a slot for each place when there is a trace.
+     *
+     * <p>Example: {@code readAll(new Expr[] {left, right}, new int[2])} gives both values and fills the two slots.
+     *
+     * @param in    the places to read
+     * @param slots gets the slot of each place, or null without a trace
+     * @return the values, in the order of {@code in}
+     */
+    private Object[] readAll(Expr[] in, int[] slots) {
+        Object[] values = new Object[in.length];
         for (int i = 0; i < in.length; i++) {
             if (slots != null) slots[i] = trace.slot(captured, in[i]);
             values[i] = read(in[i]);
         }
-        String param = bindRaw(fn.convert(values));
-        if (slots != null) trace.bind(param.substring(1), fn, slots);
-        return param;
+        return values;
+    }
+
+    /**
+     * Reads a captured value that goes into the text itself (a literal, an id, a value of a DML assignment). It poisons
+     * the trace first and records nothing, because a poisoned trace is never kept.
+     *
+     * <p>Example: {@code decimalLiteral((BigDecimal) readPoisoned(h))} writes a {@code BigDecimal} with too many decimals
+     * as a literal.
+     *
+     * @param e an expression without entity parts
+     * @return the value, may be null
+     * @throws LambdaAnalysisException if the value cannot be computed
+     */
+    private Object readPoisoned(Expr e) {
+        poison();
+        return read(e);
     }
 
     /**
@@ -3086,8 +3193,8 @@ public final class HqlRenderer {
     /**
      * Computes a captured value once per rendering, however often the renderer needs it: {@code n.incrementAndGet()} in a
      * condition runs one time, as in Java. The key is the place in the lambda (the node itself) and the captured values
-     * of that lambda object, so each row of a batch insert has its own values. Only {@link #decide} and
-     * {@link #bindHost} call this.
+     * of that lambda object, so each row of a batch insert has its own values. Only {@link #readAll} and
+     * {@link #readPoisoned} call this.
      *
      * @param e an expression without entity parts
      * @return the value, may be null
@@ -3096,7 +3203,7 @@ public final class HqlRenderer {
         if (e instanceof Expr.Const) return evaluator.eval(e, captured);
         Object known = evaluated.get(captured, e);
         if (known != EvalMemo.NONE) return known;
-        if (quiet) throw new AssertionError("HQL shape cache: the rendering reads a captured value that the template"
+        if (quiet && !readFailed) throw new AssertionError("HQL shape cache: the rendering reads a captured value that the template"
                 + " did not read, so it would be computed again: " + e);
         Object v = evaluator.eval(e, captured);
         evaluated.put(captured, e, v);

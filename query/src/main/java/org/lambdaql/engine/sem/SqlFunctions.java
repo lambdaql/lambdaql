@@ -50,7 +50,17 @@ public final class SqlFunctions {
             java.math.BigDecimal.class, "BigDecimal", String.class, "String",
             java.time.LocalDate.class, "LocalDate", java.time.LocalDateTime.class, "LocalDateTime", Boolean.class, "Boolean");
 
-    private static final Map<String, Optional<Info>> CACHE = new ConcurrentHashMap<>();
+    /**
+     * The answer of {@link #find} by owner class and method (name and descriptor). A {@code ClassValue} on the owner
+     * class: two class loaders with a class of the same name get their own entries, and the entries go away with the
+     * class (an application that is deployed again does not keep its old loader here).
+     */
+    private static final ClassValue<Map<String, Optional<Info>>> CACHE = new ClassValue<>() {
+        @Override
+        protected Map<String, Optional<Info>> computeValue(Class<?> owner) {
+            return new ConcurrentHashMap<>();
+        }
+    };
     private static final java.util.Set<String> REGISTERED = ConcurrentHashMap.newKeySet();
 
     private SqlFunctions() {
@@ -69,11 +79,20 @@ public final class SqlFunctions {
      * @throws org.lambdaql.exception.LambdaQLException if the method breaks a rule (FN2, FN3, FN9, return type)
      */
     public static Optional<Info> find(MethodRef m, ClassLoader loader, String where) {
-        String cacheKey = System.identityHashCode(loader) + ":" + m.owner() + "." + m.name() + m.descriptor();
-        Optional<Info> hit = CACHE.get(cacheKey);
+        Class<?> owner;
+        try {
+            owner = Class.forName(m.owner().replace('/', '.'), false, loader);
+        } catch (ClassNotFoundException | LinkageError e) {
+            return Optional.empty();
+        }
+        // a class of a shared library: do not keep lambdaQL objects on it (a JDK class gets only empty answers, kept)
+        if (owner.getClassLoader() != null && !ClassCaches.mayKeep(owner)) return lookup(owner, m, where);
+        Map<String, Optional<Info>> known = CACHE.get(owner);
+        String method = m.name() + m.descriptor();
+        Optional<Info> hit = known.get(method);
         if (hit != null) return hit;
-        Optional<Info> found = lookup(m, loader, where);
-        CACHE.put(cacheKey, found);
+        Optional<Info> found = lookup(owner, m, where);
+        known.putIfAbsent(method, found);
         return found;
     }
 
@@ -88,13 +107,7 @@ public final class SqlFunctions {
         return check(method, method.getDeclaringClass().getName() + "." + method.getName());
     }
 
-    private static Optional<Info> lookup(MethodRef m, ClassLoader loader, String where) {
-        Class<?> owner;
-        try {
-            owner = Class.forName(m.owner().replace('/', '.'), false, loader);
-        } catch (ClassNotFoundException | LinkageError e) {
-            return Optional.empty();
-        }
+    private static Optional<Info> lookup(Class<?> owner, MethodRef m, String where) {
         if (m.name().endsWith("$default")) {
             String base = m.name().substring(0, m.name().length() - "$default".length());
             for (Method x : owner.getDeclaredMethods()) {

@@ -46,6 +46,18 @@ final class Projector {
         }
     }
 
+    /**
+     * The class that this projector builds for each row (a record, Kotlin data class or DTO), or {@code null} when it
+     * selects one value. Found once when the projector is made.
+     *
+     * <p>Example: {@code Row.class} for {@code select(o -> new Row(o.getId(), o.getPrice()))}.
+     *
+     * @return the built class, or {@code null}
+     */
+    Class<?> rowClass() {
+        return constructor == null ? null : constructor.getDeclaringClass();
+    }
+
     List<Object> build(List<?> rows) {
         List<Object> out = new ArrayList<>(rows.size());
         for (Object row : rows) out.add(build(row));

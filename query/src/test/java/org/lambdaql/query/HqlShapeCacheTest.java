@@ -28,6 +28,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -275,6 +276,28 @@ class HqlShapeCacheTest {
         assertEquals("LQL-4004", assertThrows(LambdaQLException.class, () -> numberedBy(null).toHql()).code());
     }
 
+    /** A holder of a limit, read with a method call inside the lambda. */
+    record Limit(double value) {
+    }
+
+    private SelectQuery<Order> pricierThan(Limit limit) {
+        return qb.from(Order.class).where(o -> o.getPrice() > limit.value());
+    }
+
+    @Test
+    void capturedValueFailsOnHit() {
+        // the first call keeps a template; a later call whose captured value cannot be computed fails in the replay
+        // with the same error as a rendering without the cache (verify mode renders it too and compares)
+        assertEquals("select e0 from Order e0 where e0.price > :p1", pricierThan(new Limit(100)).toHql().hql());
+        RuntimeException plain = assertThrows(RuntimeException.class, () -> pricierThan(null).toHqlWithoutCache());
+        RuntimeException cached = assertThrows(RuntimeException.class, () -> pricierThan(null).toHql());
+        assertEquals(plain.getClass(), cached.getClass());
+        assertEquals(plain.getMessage(), cached.getMessage());
+        long hits = hits();
+        assertEquals(Map.of("p1", 200.0), pricierThan(new Limit(200)).toHql().parameters());
+        assertEquals(hits + 1, hits());
+    }
+
     private SelectQuery<Order> cntIn(List<Integer> list) {
         return qb.from(Order.class).where(o -> list.contains(o.getCnt()));
     }
@@ -473,6 +496,41 @@ class HqlShapeCacheTest {
         List<Stat> rows = new ArrayList<>(totalsOver(250).toList());
         rows.sort(Comparator.comparing(Stat::customerId, Comparator.nullsFirst(Comparator.naturalOrder())));
         assertEquals(List.of(new Stat(2, 2, 330.0)), rows);
+    }
+
+    /** One row of a grouped join: a customer grade and the number of its orders. */
+    record GradeCount(Integer grade, long count) {
+    }
+
+    private ValueQuery<GradeCount> gradesWithAtLeast(long n) {
+        return qb.from(Order.class)
+                .join(Customer.class, (o, c) -> o.getCustomer().getId() == c.getId())
+                .groupBy((o, c) -> c.getGrade())
+                .having((o, c) -> Agg.count() >= n)
+                .select((o, c) -> new GradeCount(c.getGrade(), Agg.count()));
+    }
+
+    @Test
+    void joinGroupHaving() {
+        // the group keys and conditions of an explicit join (JoinGroups) are part of the shape too
+        RenderedQuery first = gradesWithAtLeast(2).toHql();
+        assertEquals("select e1.grade, count(*) from Order e0 join Customer e1 on e0.customer.id = e1.id"
+                + " group by e1.grade having count(*) >= :p1", first.hql());
+        long hits = hits();
+        RenderedQuery second = gradesWithAtLeast(1).toHql();
+        assertEquals(hits + 1, hits());
+        sameAsWithoutCache(second, gradesWithAtLeast(1).toHqlWithoutCache());
+        assertEquals(Map.of("p1", 1L), second.parameters());
+        Map<Integer, Long> perGrade = orders.stream().filter(o -> o.getCustomer() != null)
+                .collect(Collectors.groupingBy(o -> o.getCustomer().getGrade(), Collectors.counting()));
+        for (long n : new long[]{1, 2}) {
+            List<GradeCount> expected = perGrade.entrySet().stream().filter(e -> e.getValue() >= n)
+                    .map(e -> new GradeCount(e.getKey(), e.getValue()))
+                    .sorted(Comparator.comparing(GradeCount::grade)).toList();
+            List<GradeCount> rows = new ArrayList<>(gradesWithAtLeast(n).toList());
+            rows.sort(Comparator.comparing(GradeCount::grade));
+            assertEquals(expected, rows);
+        }
     }
 
     /** Three optional filters: each one is left out when its value is null, so the shape has 8 variants. */

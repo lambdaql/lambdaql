@@ -49,6 +49,32 @@ class SpringBindingTest {
     }
 
     @Test
+    void onlySharedProxyIsAnsweredWithoutAsking() {
+        // the shared proxy with nothing bound is answered from the thread state, without the exception of the proxy
+        assertTrue(SpringBinding.sharedProxy(SharedEntityManagerCreator.createSharedEntityManager(emf)));
+        // an EntityManager made by a Spring factory is a proxy too, but it has its own target
+        EntityManager em = emf.createEntityManager();
+        try {
+            assertFalse(SpringBinding.sharedProxy(em));
+        } finally {
+            em.close();
+        }
+    }
+
+    @Test
+    void sharedWithAnotherResourceIsNotBound() {
+        // a resource of another key (a JDBC transaction, for example) is not an EntityManager of this factory
+        EntityManager shared = SharedEntityManagerCreator.createSharedEntityManager(emf);
+        Object key = new Object();
+        TransactionSynchronizationManager.bindResource(key, "other");
+        try {
+            assertFalse(SpringBinding.bound(shared));
+        } finally {
+            TransactionSynchronizationManager.unbindResource(key);
+        }
+    }
+
+    @Test
     void sharedInsideTransactionIsBound() {
         EntityManager shared = SharedEntityManagerCreator.createSharedEntityManager(emf);
         Boolean bound = new TransactionTemplate(txManager).execute(status -> SpringBinding.bound(shared));

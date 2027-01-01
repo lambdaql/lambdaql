@@ -198,15 +198,7 @@ public class InsertQuery<T> {
 
         private ExecutableInsert<T> selectFrom(Object assign) {
             var ref = QueryContext.read(assign);
-            var items = context.analyzeSetters(ref, List.of(target, source), -1, true).stream()
-                    .map(a -> new org.lambdaql.engine.ir.Assignment(a.target(),
-                            org.lambdaql.engine.sem.AssignmentReader.reroot(a.value(), 1, 0)))
-                    .toList();
-            for (var a : items) {
-                if (org.lambdaql.engine.sem.AssignmentReader.columns(a.value()).stream().anyMatch(c -> c.root() != 0)) {
-                    throw LqlMessage.INSERT_READS_TARGET.exceptionAt(ref.describe(), "insert … select");
-                }
-            }
+            var items = context.analyzeInsertSelect(ref, List.of(target, source));
             org.lambdaql.engine.sem.SelectReader.checkGrouping(items.stream().map(org.lambdaql.engine.ir.Assignment::value).toList(),
                     groupBy == null ? List.of() : groupBy.exprs(), havings.stream().map(HqlRenderer.Bound::pred).toList(),
                     ref::describe);

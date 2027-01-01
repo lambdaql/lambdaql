@@ -28,7 +28,23 @@ public final class SortPolicy {
     private static final FactoryMap<SortPolicy> REGISTRY = new FactoryMap<>();
     private static final SortPolicy DEFAULT = new SortPolicy(SortMode.INFO, Map.of());
 
-    private static final Map<Class<?>, Optional<SortRules<?>>> ANNOTATED = new ConcurrentHashMap<>();
+    /**
+     * The rules read from the annotations of each entity class. A {@code ClassValue}, so an entity class of an
+     * application that is deployed again is not kept here. Used only for classes that
+     * {@link org.lambdaql.engine.sem.ClassCaches#mayKeep} allows.
+     */
+    private static final ClassValue<Optional<SortRules<?>>> ANNOTATED = new ClassValue<>() {
+        @Override
+        protected Optional<SortRules<?>> computeValue(Class<?> type) {
+            return Optional.ofNullable(SortRules.fromAnnotations(type));
+        }
+    };
+
+    /**
+     * The most names kept in {@link #warned}. A name can come from outside (a request parameter given to
+     * {@code SortSpec.ofPath}), so the set must not grow without end; after this many names, new ones are not logged.
+     */
+    static final int MAX_WARNED = 1000;
 
     private final SortMode mode;
     private final Map<Class<?>, SortRules<?>> rules;
@@ -123,14 +139,14 @@ public final class SortPolicy {
      */
     public boolean isAlias(Class<?> type, String name) {
         SortRules<?> r = rules.get(type);
-        if (r == null) r = ANNOTATED.computeIfAbsent(type, t -> Optional.ofNullable(SortRules.fromAnnotations(t))).orElse(null);
+        if (r == null) r = annotated(type);
         return r != null && r.isAlias(name);
     }
 
     /** Turns an outside name into a path, or rejects or warns when the rules do not allow it. */
     String check(QueryContext context, Class<?> root, String name) {
         SortRules<?> r = rules.get(root);
-        if (r == null) r = ANNOTATED.computeIfAbsent(root, t -> Optional.ofNullable(SortRules.fromAnnotations(t))).orElse(null);
+        if (r == null) r = annotated(root);
         if (r != null) {
             String path = r.names(context).get(name);
             if (path != null) return path;
@@ -138,17 +154,31 @@ public final class SortPolicy {
         switch (mode) {
             case STRICT -> throw new SortNotAllowedException(root.getSimpleName(), name);
             case WARN -> {
-                if (warned.add(root.getName() + "#" + name) && LOG.isWarnEnabled()) {
+                if (LOG.isWarnEnabled() && firstWarning(root, name)) {
                     LOG.warn("{}", LqlMessage.SORT_NOT_ALLOWED_WARN.format(root.getSimpleName(), name));
                 }
             }
             case INFO -> {
-                if (warned.add(root.getName() + "#" + name) && LOG.isInfoEnabled()) {
+                if (LOG.isInfoEnabled() && firstWarning(root, name)) {
                     LOG.info("{}", LqlMessage.SORT_NOT_ALLOWED_WARN.format(root.getSimpleName(), name));
                 }
             }
             case OFF -> { }
         }
         return name;
+    }
+
+    /** The rules from the annotations of an entity class, or null; kept per class when the class allows it. */
+    private static SortRules<?> annotated(Class<?> type) {
+        return org.lambdaql.engine.sem.ClassCaches.mayKeep(type) ? ANNOTATED.get(type).orElse(null)
+                : SortRules.fromAnnotations(type);
+    }
+
+    /**
+     * Tells whether a name not allowed by the rules is logged now: the first time for each entity and name, while
+     * fewer than {@link #MAX_WARNED} names are kept.
+     */
+    private boolean firstWarning(Class<?> root, String name) {
+        return warned.size() < MAX_WARNED && warned.add(root.getName() + "#" + name);
     }
 }

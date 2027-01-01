@@ -473,8 +473,14 @@ final class ProcedureRunner {
 
     /** Records and Kotlin data classes are result rows; other classes are single values. */
     private static boolean isComposite(Class<?> type) {
-        return type.isRecord() || (type.isAnnotationPresent(kotlinMetadata()) && !type.getName().startsWith("java."));
+        return type.isRecord() || (type.isAnnotationPresent(KOTLIN_METADATA) && !type.getName().startsWith("java."));
     }
+
+    /**
+     * Kotlin's {@code kotlin.Metadata} annotation, or {@code Deprecated} without Kotlin. Looked up once: without Kotlin
+     * each lookup makes a {@code ClassNotFoundException}.
+     */
+    private static final Class<? extends java.lang.annotation.Annotation> KOTLIN_METADATA = kotlinMetadata();
 
     @SuppressWarnings("unchecked")
     private static Class<? extends java.lang.annotation.Annotation> kotlinMetadata() {
@@ -485,7 +491,31 @@ final class ProcedureRunner {
         }
     }
 
+    /** The main constructor of each row type, found once per class ({@link #findConstructor}). */
+    private static final ClassValue<Constructor<?>> CONSTRUCTORS = new ClassValue<>() {
+        @Override
+        protected Constructor<?> computeValue(Class<?> type) {
+            return findConstructor(type);
+        }
+    };
+
+    /** The column names of each row type, found once per class ({@link #findNames}). */
+    private static final ClassValue<List<String>> NAMES = new ClassValue<>() {
+        @Override
+        protected List<String> computeValue(Class<?> type) {
+            return findNames(type);
+        }
+    };
+
     private static Constructor<?> constructor(Class<?> type) {
+        return CONSTRUCTORS.get(type);
+    }
+
+    private static List<String> names(Class<?> type) {
+        return NAMES.get(type);
+    }
+
+    private static Constructor<?> findConstructor(Class<?> type) {
         if (type.isRecord()) {
             Class<?>[] types = Arrays.stream(type.getRecordComponents()).map(RecordComponent::getType).toArray(Class<?>[]::new);
             try {
@@ -504,7 +534,7 @@ final class ProcedureRunner {
     }
 
     /** Column names of a row type: record components, or the fields of a Kotlin data class in declaration order. */
-    private static List<String> names(Class<?> type) {
+    private static List<String> findNames(Class<?> type) {
         if (type.isRecord()) return Arrays.stream(type.getRecordComponents()).map(RecordComponent::getName).toList();
         return Arrays.stream(type.getDeclaredFields()).filter(f -> !Modifier.isStatic(f.getModifiers())).map(Field::getName).toList();
     }

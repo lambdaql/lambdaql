@@ -487,6 +487,21 @@ class ManualKotlinSelectTest {
         // @end
     }
 
+    /** A row class with one more stored field than its constructor has parameters. */
+    class LabeledPrice(val id: Long?, val price: Double?) {
+        val label: String = "order"
+    }
+
+    @Test
+    fun derivedRowWithExtraField() {
+        // the extra field gets no column; reading one column works (building the whole row does not)
+        val ids = qb.from(qb.from(Order::class.java).select { LabeledPrice(it.id, it.price) })
+            .where { r -> r.price!! > 100 }
+            .select { r -> r.id }
+            .toList()
+        assertEquals(orders.filter { it.price!! > 100 }.map { it.id }.sortedBy { it }, ids.sortedBy { it })
+    }
+
     @Test
     fun cte() {
         // @start region="cte"

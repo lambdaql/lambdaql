@@ -420,9 +420,11 @@ JPQL 대비 추가 비용이다. 행마다 교대 실행한 A/B의 평균이며,
 | `opt` -> `opt2` | 1.32 -> 0.93 | 1.91 -> 1.64 | 2.17 -> 1.49 | 2.91 -> 2.33 | 8.26 -> 7.42 |
 | `opt2` -> `opt3` | 0.78 -> 0.87 | 1.52 -> 1.36 | 1.48 -> 0.66 | 2.39 -> 2.47 | 7.60 -> 7.03 |
 | `opt3` -> `opt4` | 0.81 -> 0.73 | 1.30 -> 1.21 | 0.68 -> 0.63 | 2.33 -> 2.36 | 7.02 -> 6.98 |
+| `opt4` -> `opt5` | 0.70 -> 0.75 | 1.32 -> 1.15 | 0.57 -> 0.69 | 2.40 -> 2.36 | 7.11 -> 7.00 |
 
 - `opt2` -> `opt3`의 byId, group, count(컬럼) 차이는 실행 간 편차 안이다.
 - `opt3` -> `opt4`의 차이는 모두 0.1 us 이하이고 실행 간 편차와 일부 겹친다.
+- `opt4` -> `opt5`(11.6절)의 차이는 실행 간 편차(0.1~0.2 us) 안이다. 11.6절의 변경은 이 다섯 경로가 아닌 경로를 대상으로 한다.
 - 첫 호출 시간과 측정 조건은 `docs/design/BENCHMARK.md` 8절에 있다.
 - 원자료(로컬): `.claude/work/review/`의 `round3-after-opt.md`, `micro/ab.txt`, `micro/first.txt`, `micro/prof2/`.
 
@@ -435,3 +437,48 @@ JPQL 대비 추가 비용이다. 행마다 교대 실행한 A/B의 평균이며,
 - 형태 캐시를 분석 캐시에서 분리했다. 형태 키를 `AnalysisKey`로 감싸지 않고 전용 맵에서 바로 조회한다. 적중 카운터는 `LongAdder`로 바꿨다.
 - 재생 단계: 입력 값만 보는 판정(`RenderStep.PureDecision`: `IS_NULL`, `FITS_DECIMAL`)이 같은 값에 반복되면(사이에 값 계산 없음) 템플릿에서 한 번만 실행한다. 사용자 코드를 부를 수 있는 판정(id getter, `equals`)은 그대로 둔다. 입력이 하나인 단계는 입력 배열 하나를 재사용한다. 정수 타입 바인딩의 D82 검사는 판정 단계에서 한 번만 실행한다.
 - `testNoVerify`: 검증 모드를 끈 같은 테스트다. `test`에 연결하지 않고 CI에서 `./gradlew test :query:testNoVerify`로 실행한다. 2027-01-01 H2 915개 실패 0(실측).
+
+### 11.6 검증 모드 보강과 경로별 리플렉션 캐시 (`opt5`, 2027-01-02)
+
+검증 모드와 테스트(후속 검토 C):
+
+- 적중 재생이 예외를 던지면 검증 모드는 같은 호출을 캐시 없이 렌더링한다. 렌더링도 같은 클래스, 같은 메시지의 예외를 던져야 하며, 그 뒤 재생의 예외를 그대로 던진다(`ShapeVerify.verifyError`). 실패한 값은 메모에 남지 않으므로 그 값만 두 번 계산한다.
+- `RenderTraceTest`(슬롯, 단계 순서, 오염), `ShapeSourceTest`의 분석 객체 동일성(`assertSame`), `HqlShapeCacheTest.joinGroupHaving`(조인 뒤 `groupBy`의 적중)을 추가했다.
+- 렌더러의 값 읽기를 `readAll`(추적하는 읽기)과 `readPoisoned`(텍스트에 값이 들어가는 읽기, 추적 오염)로 정리했다.
+
+경로별 리플렉션과 할당(후속 검토 D, 이전 리뷰의 E5, E7, E8, N3~N7):
+
+| ID | 변경 | 대상 경로 |
+|---|---|---|
+| E5 | Spring 공유 프록시에 바인딩과 동기화가 모두 없으면 프록시를 호출하지 않고 "바인딩 없음"으로 판정(예외 생성 없음) | 트랜잭션 밖 컬렉션 fetch, `toStream()` |
+| E7, N6 | 파생 테이블/CTE 행 타입의 생성자, 열 이름, 전체 열 select를 클래스별 `ClassValue`에 보관. `ValueQuery.rowClass()`는 `Projector`가 찾은 클래스를 사용 | 파생 테이블, CTE |
+| E8 | `FetchPlan`의 경로 집합과 `QueryHints`의 힌트 맵을 처음 추가할 때 생성(객체 공유 방식은 유지) | 모든 쿼리 |
+| N3 | 값 객체 속성(`EmbeddedValues`)과 행 속성(`readProperty`)의 읽기 방법(getter, 필드)을 클래스와 이름별로 한 번만 탐색 | 값 객체 비교, keyset `after(row)`, 컬렉션 fetch의 소유자 |
+| N4 | `hasNoId`의 id 필드/getter를 엔티티 클래스별로 보관 | 엔티티 값 바인딩(D82) |
+| N5 | 프로시저의 `kotlin.Metadata` 조회를 1회로, 행 타입 생성자와 열 이름을 `ClassValue`에 보관 | 저장 프로시저, 함수 호출 |
+| N7 | INSERT ... SELECT의 루트 이동 결과를 분석 캐시에 보관 | INSERT ... SELECT |
+
+함께 고친 부수 발견:
+
+- `SqlFunctions` 캐시: 키가 `identityHashCode(loader)` 문자열이라 로더가 달라도 해시가 같으면 다른 로더의 결과를 썼다. 소유 클래스의 `ClassValue`로 바꿔 로더별로 구분하고, 재배포된 로더를 붙잡지 않는다.
+- `SortPolicy`: 애노테이션 규칙 맵을 `ClassValue`로 바꿨다. 경고를 기록한 이름 집합은 정책마다 최대 1,000개로 제한한다(`SortSpec.ofPath`에 외부 입력을 넘기면 제한 없이 커질 수 있었다). 매뉴얼 04장의 `INFO` 행과 `SortMode` Javadoc에 반영했다.
+- 남은 부수 발견: `JpaEntityModel.entities`는 영속성 단위 수명 동안 바인딩 값의 클래스를 참조한다. 영향이 작아 유지했다.
+
+측정(실측, H2, 3회 교대 평균, us/호출, `.claude/work/review/micro/dab.txt`):
+
+| 경로 | `opt4` | `opt5` |
+|---|---|---|
+| 파생 테이블(record 행) 조회 | 11.01 | 6.99 |
+| 엔티티 값 바인딩(`o.getCustomer() == c`) | 5.35 | 5.13 |
+| keyset `after(row)` | 6.00 | 5.99 |
+
+- 엔티티 값 바인딩과 keyset의 차이는 편차 안이다. 측정 엔티티는 getter를 첫 이름(`getX`)에서 찾으므로 N3의 예외 절감이 나타나지 않는다. record 키, `isX` 속성, 필드만 있는 클래스에서만 효과가 생긴다(미측정).
+- E5, N5, N7은 측정 경로가 없어 미측정이다.
+- 검증: H2 `test`, `testBoot3`, `testClassFile` 각 1,015개, `testNoVerify` 936개 실패 0(2027-01-02, 리뷰 반영 전).
+
+리뷰 반영(독립 리뷰, Critical 0, Important 2, Minor 1):
+
+- 검증 모드에서 적중 재생의 캡처 값 계산이 실패하면, 다시 렌더링할 때 그 값이 메모에 없어 원래 예외 대신 `AssertionError`가 났다. 실패한 재생을 대조하는 렌더링은 메모에 없는 값을 한 번 계산하도록 했다(`readFailed`). 회귀 테스트 `HqlShapeCacheTest.capturedValueFailsOnHit`.
+- 생성자 인자보다 저장 필드가 많은 Kotlin 클래스를 파생 테이블 행으로 쓰면, 행 정보를 미리 만들다가 `ArrayIndexOutOfBoundsException`이 났다(이전에는 열 하나를 읽는 쿼리가 동작). 전체 열 select는 필드 수와 인자 수가 같을 때만 미리 만든다. 회귀 테스트 `ManualKotlinSelectTest.derivedRowWithExtraField`.
+- `ClassValue`에 lambdaQL 객체를 두는 캐시(`SortPolicy`, `DerivedSource`, `SqlFunctions`)는 클래스의 로더가 lambdaQL 로더와 같거나 그 아래일 때만 사용한다(`ClassCaches.mayKeep`). 공유 라이브러리의 엔티티와 웹 애플리케이션 안의 lambdaQL 구성에서 재배포된 로더가 남지 않는다.
+- 리뷰 반영 후 검증(2027-01-02): 다섯 DB(H2, MariaDB, Oracle, PostgreSQL, MySQL) x (`test`, `testBoot3`, `testClassFile`) 각 1,021개 실패 0, `SQ_` 잔여 테이블 0. MariaDB `testJta` 12개 실패 0, `XA RECOVER` 0건. H2 `testNoVerify` 942개 실패 0. `javadoc` 통과(경고는 이번 변경과 무관한 기존 코드).

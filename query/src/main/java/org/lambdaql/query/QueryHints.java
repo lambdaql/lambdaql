@@ -26,11 +26,18 @@ final class QueryHints {
     /** Hibernate's hint for the JDBC fetch size. */
     static final String FETCH_SIZE = "org.hibernate.fetchSize";
 
-    private final Map<String, Object> hints = new LinkedHashMap<>();
+    /** The hints in the order they were set; made when the first hint is set (most queries have none). */
+    private Map<String, Object> hints = Map.of();
+
+    /** Sets a hint, making the map on first use. */
+    private void put(String name, Object value) {
+        if (!(hints instanceof LinkedHashMap)) hints = new LinkedHashMap<>();
+        hints.put(name, value);
+    }
 
     /** Reads the entities as read-only. */
     void readOnly() {
-        hints.put(READ_ONLY, Boolean.TRUE);
+        put(READ_ONLY, Boolean.TRUE);
     }
 
     /**
@@ -41,7 +48,7 @@ final class QueryHints {
      */
     void fetchSize(int rows) {
         if (rows < 1) throw new IllegalArgumentException(LqlMessage.FETCH_SIZE_INVALID.format(rows));
-        hints.put(FETCH_SIZE, rows);
+        put(FETCH_SIZE, rows);
     }
 
     /**
@@ -52,7 +59,7 @@ final class QueryHints {
      * @throws NullPointerException if {@code name} is null
      */
     void hint(String name, Object value) {
-        hints.put(Objects.requireNonNull(name, "name"), value);
+        put(Objects.requireNonNull(name, "name"), value);
     }
 
     /**

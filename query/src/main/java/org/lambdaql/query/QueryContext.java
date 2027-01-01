@@ -691,6 +691,31 @@ public final class QueryContext {
     }
 
     /**
+     * Analyzes the assignment lambda of INSERT ... SELECT and moves the source entity to root 0, where the select reads
+     * it (cached per lambda class, so the moved trees are the same objects on every call).
+     *
+     * <p>Example: {@code (t, s) -> t.setName(s.getName())} gives {@code name = e0.name}, with {@code e0} the source.
+     *
+     * @param ref   the assignment lambda
+     * @param roots the target entity class, then the source entity class
+     * @return the assignments, with source values at root 0
+     * @throws org.lambdaql.exception.TranslationException {@code LQL-3045} when a value reads the target entity
+     */
+    List<Assignment> analyzeInsertSelect(LambdaRef ref, List<Class<?>> roots) {
+        return cached(ref, new AnalysisKey("assignRerooted", List.copyOf(roots), null), () -> {
+            List<Assignment> items = analyzeSetters(ref, roots, -1, true).stream()
+                    .map(a -> new Assignment(a.target(), AssignmentReader.reroot(a.value(), 1, 0)))
+                    .toList();
+            for (Assignment a : items) {
+                if (AssignmentReader.columns(a.value()).stream().anyMatch(c -> c.root() != 0)) {
+                    throw LqlMessage.INSERT_READS_TARGET.exceptionAt(ref.describe(), "insert … select");
+                }
+            }
+            return items;
+        });
+    }
+
+    /**
      * Runs UPDATE/INSERT/DELETE statements and adds up the changed rows.
      * With an entity manager factory, one new transaction is used for all statements.
      * With a shared entity manager (Spring), the caller's transaction is required; without one this throws

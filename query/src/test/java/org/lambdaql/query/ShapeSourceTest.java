@@ -12,8 +12,11 @@ import org.springframework.test.context.ActiveProfiles;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.lambdaql.query.By.asc;
+import static org.lambdaql.query.By.sort;
 
 /**
  * Which inputs of a query carry the class of their lambda. The shape cache stores a query only when every input
@@ -38,6 +41,39 @@ class ShapeSourceTest {
         double min = 100;
         SelectQuery<Order> q = qb.from(Order.class).where(o -> o.getPrice() > min);
         assertNotNull(q.wheres().get(0).lambda());
+    }
+
+    private SelectQuery<Order> cheaper(double max) {
+        return qb.from(Order.class).where(o -> o.getPrice() < max);
+    }
+
+    private OrderedSelectQuery<Order> sorted(Direction dir) {
+        return qb.from(Order.class).orderBy(o -> sort(o.getPrice(), dir));
+    }
+
+    private ValueQuery<Long> grouped(long atLeast) {
+        return qb.from(Order.class)
+                .groupBy(o -> o.getStatus())
+                .having(o -> Agg.count() >= atLeast)
+                .select(o -> Agg.count());
+    }
+
+    @Test
+    void twoBuildsShareTheirAnalysis() {
+        // the shape key compares the analysed nodes by identity, so a second build of the same code must give the same
+        // objects; only the captured values differ
+        SelectQuery<Order> a = cheaper(100);
+        SelectQuery<Order> b = cheaper(200);
+        assertSame(a.wheres().get(0).pred(), b.wheres().get(0).pred());
+        assertSame(a.wheres().get(0).lambda(), b.wheres().get(0).lambda());
+        assertNotSame(a.wheres().get(0).captured(), b.wheres().get(0).captured());
+        assertSame(sorted(Direction.ASC).sorts().get(0).items(), sorted(Direction.DESC).sorts().get(0).items());
+        ValueQuery<Long> c = grouped(1);
+        ValueQuery<Long> d = grouped(2);
+        assertSame(c.select().exprs(), d.select().exprs());
+        assertSame(c.groupBy().exprs(), d.groupBy().exprs());
+        assertSame(c.havings().get(0).pred(), d.havings().get(0).pred());
+        assertNotSame(c.havings().get(0).captured(), d.havings().get(0).captured());
     }
 
     @Test

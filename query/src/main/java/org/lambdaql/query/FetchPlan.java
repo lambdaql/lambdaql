@@ -23,8 +23,10 @@ import java.util.SequencedSet;
  */
 final class FetchPlan {
 
-    private final SequencedSet<FetchPath> toOne = new LinkedHashSet<>();
-    private final SequencedSet<FetchPath> collections = new LinkedHashSet<>();
+    /** The to-one paths; null until the first one is added (most queries fetch nothing). */
+    private SequencedSet<FetchPath> toOne;
+    /** The collection paths; null until the first one is added. */
+    private SequencedSet<FetchPath> collections;
 
     /**
      * Adds a path. For a collection path, each to-one part before the collection is added to {@link #toOne()} too.
@@ -34,6 +36,7 @@ final class FetchPlan {
      */
     void add(FetchPath path) {
         Objects.requireNonNull(path, "path");
+        if (toOne == null) toOne = new LinkedHashSet<>();
         if (!path.collection()) {
             toOne.add(path);
             return;
@@ -41,6 +44,7 @@ final class FetchPlan {
         for (int i = 1; i < path.names().size(); i++) {
             toOne.add(new FetchPath(path.root(), path.names().subList(0, i), false));
         }
+        if (collections == null) collections = new LinkedHashSet<>();
         collections.add(path);
     }
 
@@ -50,7 +54,7 @@ final class FetchPlan {
      * @return the to-one paths
      */
     List<FetchPath> toOne() {
-        return List.copyOf(toOne);
+        return toOne == null ? List.of() : List.copyOf(toOne);
     }
 
     /**
@@ -59,7 +63,7 @@ final class FetchPlan {
      * @return the collection paths
      */
     List<FetchPath> collections() {
-        return List.copyOf(collections);
+        return collections == null ? List.of() : List.copyOf(collections);
     }
 
     /**
@@ -85,8 +89,8 @@ final class FetchPlan {
      * @return the paths in that order
      */
     List<FetchPath> paths() {
-        List<FetchPath> all = new java.util.ArrayList<>(toOne);
-        all.addAll(collections);
+        List<FetchPath> all = new java.util.ArrayList<>(toOne());
+        all.addAll(collections());
         return all;
     }
 
@@ -146,8 +150,8 @@ final class FetchPlan {
      */
     FetchPlan copy() {
         FetchPlan copy = new FetchPlan();
-        copy.toOne.addAll(toOne);
-        copy.collections.addAll(collections);
+        if (toOne != null) copy.toOne = new LinkedHashSet<>(toOne);
+        if (collections != null) copy.collections = new LinkedHashSet<>(collections);
         return copy;
     }
 
@@ -157,6 +161,6 @@ final class FetchPlan {
      * @return {@code true} if the query fetches nothing
      */
     boolean isEmpty() {
-        return toOne.isEmpty() && collections.isEmpty();
+        return toOne == null && collections == null;     // a path added is never removed
     }
 }

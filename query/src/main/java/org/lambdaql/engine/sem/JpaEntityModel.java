@@ -36,6 +36,16 @@ public final class JpaEntityModel implements EntityModel {
      */
     private final Map<Class<?>, Optional<String>> ids = new ConcurrentHashMap<>();
 
+    /** Stands for an entity class whose id {@link #hasNoId} does not read. */
+    private static final Object NO_ID_READER = new Object();
+
+    /**
+     * How {@link #hasNoId} reads the id of each entity class: the id field or getter (accessible), or
+     * {@link #NO_ID_READER}. Found once per class, because Hibernate makes a new set of attributes on every
+     * {@code getSingularAttributes()} call.
+     */
+    private final Map<Class<?>, Object> idReaders = new ConcurrentHashMap<>();
+
     /**
      * Creates a model that reads the given metamodel.
      *
@@ -118,25 +128,44 @@ public final class JpaEntityModel implements EntityModel {
     public boolean hasNoId(Object entity) {
         // a proxy class is not in the metamodel, and a proxy always has an id
         if (entity == null || !isEntity(entity.getClass())) return false;
-        EntityType<?> type = metamodel.entity(entity.getClass());
-        if (!type.hasSingleIdAttribute()) return false;
+        Object reader = idReaders.get(entity.getClass());
+        if (reader == null) {
+            reader = idReader(entity.getClass());
+            idReaders.putIfAbsent(entity.getClass(), reader);   // no lookup under the map lock (virtual threads)
+        }
+        try {
+            if (reader instanceof java.lang.reflect.Field f) return f.get(entity) == null;
+            if (reader instanceof java.lang.reflect.Method method) return method.invoke(entity) == null;
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            return false;       // cannot read it: Hibernate decides
+        }
+        return false;
+    }
+
+    /**
+     * Finds how {@link #hasNoId} reads the id of an entity class: the field or getter of its single id attribute, made
+     * accessible, or {@link #NO_ID_READER} when the class has no single id or the member cannot be made accessible.
+     *
+     * @param entity an entity class of the metamodel
+     * @return the {@link java.lang.reflect.Field} or {@link java.lang.reflect.Method}, or {@link #NO_ID_READER}
+     */
+    private Object idReader(Class<?> entity) {
+        EntityType<?> type = metamodel.entity(entity);
+        if (!type.hasSingleIdAttribute()) return NO_ID_READER;
         for (SingularAttribute<?, ?> a : type.getSingularAttributes()) {
             if (!a.isId()) continue;
             try {
                 java.lang.reflect.Member m = a.getJavaMember();
-                if (m instanceof java.lang.reflect.Field f) {
-                    f.setAccessible(true);
-                    return f.get(entity) == null;
+                if (m instanceof java.lang.reflect.Field || m instanceof java.lang.reflect.Method) {
+                    ((java.lang.reflect.AccessibleObject) m).setAccessible(true);
+                    return m;
                 }
-                if (m instanceof java.lang.reflect.Method method) {
-                    method.setAccessible(true);
-                    return method.invoke(entity) == null;
-                }
-            } catch (ReflectiveOperationException | RuntimeException e) {
-                return false;       // cannot read it: Hibernate decides
+            } catch (RuntimeException e) {
+                return NO_ID_READER;   // cannot read it: Hibernate decides
             }
+            return NO_ID_READER;
         }
-        return false;
+        return NO_ID_READER;
     }
 
     /** {@inheritDoc} */

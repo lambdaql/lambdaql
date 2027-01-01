@@ -22,6 +22,51 @@ final class DerivedSource {
     private final UnionQuery<?> union;
     private final String cteName;
     final Class<?> rowType;
+    private final RowInfo info;
+
+    /**
+     * What a row type gives a derived table, found once per class (reflection is slow): the descriptor of its main
+     * constructor, the column names in order, and the select of all its columns.
+     *
+     * <p>Example: for {@code record Row(Long id, double price)}, the constructor {@code (Ljava/lang/Long;D)V}, the names
+     * {@code [id, price]} and the select {@code e0.id, e0.price} built into {@code Row}.
+     *
+     * @param constructor the descriptor of the main constructor
+     * @param names       the column names, in the order of the main constructor
+     * @param projection  the select of all columns, built into the row type; null when the class has more fields
+     *                    than its main constructor has parameters (made when it is read, see {@link #rowProjection})
+     */
+    private record RowInfo(String constructor, List<String> names, SelectReader.Projection projection) {
+    }
+
+    /**
+     * The row information of each record or Kotlin data class. A {@code ClassValue}, so it goes away with the class;
+     * used only for classes that {@link org.lambdaql.engine.sem.ClassCaches#mayKeep} allows.
+     */
+    private static final ClassValue<RowInfo> ROWS = new ClassValue<>() {
+        @Override
+        protected RowInfo computeValue(Class<?> row) {
+            return rowInfo(row);
+        }
+    };
+
+    /** Finds the row information of a record or Kotlin class (the value of {@link #ROWS}). */
+    private static RowInfo rowInfo(Class<?> row) {
+        Constructor<?> ctor = constructor(row);
+        List<String> names = columnNames(row);
+        // a Kotlin class with more fields than constructor parameters has no select of all columns yet; it is made
+        // (and fails) when the whole row is read, as before
+        SelectReader.Projection all = names.size() == ctor.getParameterCount() ? projection(row, ctor, names) : null;
+        return new RowInfo(Type.getConstructorDescriptor(ctor), names, all);
+    }
+
+    /** Whether a class is a Kotlin class (it has {@code kotlin.Metadata}), found once per class. */
+    private static final ClassValue<Boolean> KOTLIN_DATA = new ClassValue<>() {
+        @Override
+        protected Boolean computeValue(Class<?> c) {
+            return isKotlinData(c);
+        }
+    };
 
     DerivedSource(ValueQuery<?> inner, String cteName) {
         this(inner, null, cteName);
@@ -36,7 +81,7 @@ final class DerivedSource {
         this.union = union;
         this.cteName = cteName;
         Class<?> row = inner.rowClass();
-        if (row == null || !(row.isRecord() || isKotlinData(row))) {
+        if (row == null || !(row.isRecord() || KOTLIN_DATA.get(row))) {
             throw LqlMessage.DERIVED_ROW_TYPE.exception(row == null ? "a single value" : row.getName());
         }
         if (inner.selectsEntity()) {
@@ -44,9 +89,10 @@ final class DerivedSource {
             throw LqlMessage.DERIVED_ENTITY_COLUMN.exception(row.getName());
         }
         // the columns get the names of the row's main constructor, in order; another constructor can have another order
-        String main = Type.getConstructorDescriptor(constructor(row));
-        if (!main.equals(inner.rowConstructor())) throw LqlMessage.DERIVED_CONSTRUCTOR.exception(row.getName());
+        RowInfo info = org.lambdaql.engine.sem.ClassCaches.mayKeep(row) ? ROWS.get(row) : rowInfo(row);
+        if (!info.constructor().equals(inner.rowConstructor())) throw LqlMessage.DERIVED_CONSTRUCTOR.exception(row.getName());
         this.rowType = row;
+        this.info = info;
         inner.context().registerRow(row);
     }
 
@@ -66,7 +112,7 @@ final class DerivedSource {
     }
 
     private String body(HqlRenderer outer) {
-        List<String> names = columnNames(rowType);
+        List<String> names = info.names();
         return union != null ? union.render(outer, names) : inner.renderInner(outer.nested(), names);
     }
 
@@ -75,19 +121,22 @@ final class DerivedSource {
         return this::table;
     }
 
-    /** The select of all row columns, built into the row type. */
+    /** The select of all row columns, built into the row type; the same object on every call for one row type. */
     SelectReader.Projection rowProjection() {
-        List<Expr> columns = new ArrayList<>();
-        Constructor<?> ctor = constructor(rowType);
+        return info.projection() != null ? info.projection() : projection(rowType, constructor(rowType), info.names());
+    }
+
+    /** The select of the given columns, built into the row type with its main constructor. */
+    private static SelectReader.Projection projection(Class<?> row, Constructor<?> ctor, List<String> names) {
         Class<?>[] types = ctor.getParameterTypes();
-        List<String> names = columnNames(rowType);
+        List<Expr> columns = new ArrayList<>();
         for (int i = 0; i < names.size(); i++) {
             columns.add(new Expr.Column(0, List.of(names.get(i)), List.of(false), box(types[i]), false, false));
         }
-        return new SelectReader.Projection(columns, Type.getInternalName(rowType), Type.getConstructorDescriptor(ctor));
+        return new SelectReader.Projection(columns, Type.getInternalName(row), Type.getConstructorDescriptor(ctor));
     }
 
-    static List<String> columnNames(Class<?> row) {
+    private static List<String> columnNames(Class<?> row) {
         if (row.isRecord()) return Arrays.stream(row.getRecordComponents()).map(RecordComponent::getName).toList();
         return Arrays.stream(row.getDeclaredFields()).filter(f -> !Modifier.isStatic(f.getModifiers())).map(Field::getName).toList();
     }

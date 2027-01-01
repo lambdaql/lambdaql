@@ -22,6 +22,10 @@ import java.util.function.Supplier;
  * {@link AssertionError} is thrown. The check writes no log message and computes no captured value a second time (the
  * values come from the memo of the call).
  *
+ * <p>When a hit throws (a captured value, decision or conversion fails), the query is rendered too, and the rendering
+ * must throw an error of the same class with the same message ({@link #verifyError}). Only the value that failed is
+ * computed a second time, because a failed value is not kept in the memo.
+ *
  * <p>Example: {@code ./gradlew test} runs with {@code -Dlambdaql.hqlCache.verify=true}; a template that gives
  * {@code e0.price < :p1} where the rendering gives {@code e0.price > :p1} fails the test that ran the query.
  */
@@ -33,6 +37,12 @@ final class ShapeVerify {
      * package-private to {@code org.lambdaql.query} and the renderer cannot read them.
      */
     static final boolean HQL_CACHE_VERIFY = Boolean.getBoolean("lambdaql.hqlCache.verify");
+
+    /**
+     * Stands for a replay that threw, in verify mode: the renderer returns it instead of a query, and keeps the error
+     * until it is compared with the rendering ({@link #verifyError}). Compared by identity only; never handed out.
+     */
+    static final RenderedQuery THREW = new RenderedQuery("", Map.of());
 
     private ShapeVerify() {
     }
@@ -95,6 +105,36 @@ final class ShapeVerify {
         }
         check(rendered, hit);
         return hit;
+    }
+
+    /**
+     * Checks a hit that threw: renders the call without the cache, which must throw an error of the same class with
+     * the same message. Then the error of the replay is thrown, so the caller gets the error the cache gives.
+     *
+     * <p>Example: a template of {@code orderBy(o -> sort(o.getPrice(), dir))} replayed with {@code dir = null} throws
+     * LQL-4004; rendering the same call throws LQL-4004 too, so {@code verifyError} throws the error of the replay.
+     *
+     * @param error the error of the replay
+     * @param slow  renders the same call without the cache (no log message)
+     * @return never returns normally
+     * @throws RuntimeException {@code error}, when the rendering throws the same error
+     * @throws AssertionError   when the rendering does not throw, or throws another error; the error of the replay is
+     *                          the cause
+     */
+    static RenderedQuery verifyError(RuntimeException error, Supplier<RenderedQuery> slow) {
+        RenderedQuery rendered;
+        try {
+            rendered = slow.get();
+        } catch (RuntimeException e) {
+            if (e.getClass() == error.getClass() && Objects.equals(e.getMessage(), error.getMessage())) throw error;
+            throw new AssertionError("HQL shape cache: the template throws another error than rendering\n"
+                    + "  template error:  " + error + "\n"
+                    + "  rendering error: " + e, error);
+        }
+        throw new AssertionError("HQL shape cache: the template throws where rendering does not\n"
+                + "  template error:      " + error + "\n"
+                + "  rendered HQL:        " + rendered.hql() + "\n"
+                + "  rendered parameters: " + rendered.parameters(), error);
     }
 
     /** The parameter names in order. */

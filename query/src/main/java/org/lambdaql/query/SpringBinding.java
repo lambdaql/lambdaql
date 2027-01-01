@@ -37,6 +37,17 @@ final class SpringBinding {
         return Probe.bound(em);
     }
 
+    /**
+     * Whether {@code em} is a Spring shared EntityManager proxy, for which {@link #bound} answers "nothing bound" without
+     * asking the proxy. Test hook. Not public API.
+     *
+     * @param em an EntityManager
+     * @return true for a proxy of {@code SharedEntityManagerCreator}; false otherwise and when Spring ORM is absent
+     */
+    static boolean sharedProxy(EntityManager em) {
+        return PRESENT && Probe.shared(em);
+    }
+
     private static boolean classPresent(String name) {
         try {
             Class.forName(name, false, SpringBinding.class.getClassLoader());
@@ -49,8 +60,26 @@ final class SpringBinding {
     /** The only place that names Spring types. Loaded only when {@link #PRESENT} is true. */
     private static final class Probe {
 
+        /** The invocation handler of Spring's shared EntityManager proxy (the same name in Spring 6 and 7). */
+        private static final String SHARED_HANDLER =
+                "org.springframework.orm.jpa.SharedEntityManagerCreator$SharedEntityManagerInvocationHandler";
+
+        /** Whether {@code em} is a shared EntityManager proxy of Spring ({@code SharedEntityManagerCreator}). */
+        private static boolean shared(EntityManager em) {
+            return java.lang.reflect.Proxy.isProxyClass(em.getClass())
+                    && java.lang.reflect.Proxy.getInvocationHandler(em).getClass().getName().equals(SHARED_HANDLER);
+        }
+
         static boolean bound(EntityManager em) {
             if (!(em instanceof org.springframework.orm.jpa.EntityManagerProxy proxy)) return true;
+            // a shared proxy with nothing bound and no synchronization finds no EntityManager
+            // (EntityManagerFactoryUtils.doGetTransactionalEntityManager gives null), and would throw an exception with
+            // a stack trace; answer without it. Other proxies (an EntityManager made by a Spring factory) have a target.
+            if (shared(em)
+                    && !org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()
+                    && org.springframework.transaction.support.TransactionSynchronizationManager.getResourceMap().isEmpty()) {
+                return false;
+            }
             try {
                 proxy.getTargetEntityManager();
                 return true;
