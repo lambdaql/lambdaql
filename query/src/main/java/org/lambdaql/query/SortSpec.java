@@ -164,7 +164,7 @@ public final class SortSpec<T> {
                 continue;
             }
             List<SortItem> items = context.analyzeSortBy(p.ref(), List.of(root));
-            out.add(new HqlRenderer.SortBound(items, p.ref().capturedArgs(), p.reversed()));
+            out.add(new HqlRenderer.SortBound(items, p.ref().capturedArgs(), p.reversed(), p.ref().lambdaClass()));
         }
         return out;
     }

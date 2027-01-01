@@ -94,7 +94,9 @@ public class DerivedQuery<R> {
      */
     public <X> ValueQuery<X> select(SelectQuery.Select<R, X> clause) {
         var ref = QueryContext.read(clause);
-        var selected = context.selected(ref, List.of(row));
+        var cached = context.selected(ref, List.of(row));
+        // no lambda mark: the derived table of this query is written again on every call
+        var selected = new QueryContext.Selected(cached.projection(), cached.projector(), null);
         return new ValueQuery<X>(row, context, wheres, selected, ref.capturedArgs(), ref.classLoader(), null, List.of(),
                 sorts, limit, offset).withSource(source);
     }

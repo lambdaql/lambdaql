@@ -116,6 +116,9 @@ public final class QueryContext {
         /** The plans of {@code lazy(path)} by main entity class and paths (ROADMAP D89 stage 2). */
         final Map<List<Object>, LazyPlan> lazyPlans = new ConcurrentHashMap<>();
 
+        /** The HQL shape cache of this persistence unit; its templates live in {@link #analyses}. */
+        final ShapeStore shapes = new ShapeStore(analyses);
+
         Shared(jakarta.persistence.metamodel.Metamodel metamodel) {
             this.model = new org.lambdaql.engine.sem.RowModel(new JpaEntityModel(metamodel));
         }
@@ -145,6 +148,168 @@ public final class QueryContext {
 
     /** Test hook: how many lambdas were analyzed (not found in the shared cache). Not public API. */
     static final java.util.concurrent.atomic.AtomicLong ANALYSES = new java.util.concurrent.atomic.AtomicLong();
+
+    /**
+     * Whether the HQL shape cache is on: the system property {@code lambdaql.hqlCache}, read once when this class is
+     * loaded. On unless the value is {@code false}.
+     *
+     * <p>Example: {@code -Dlambdaql.hqlCache=false} renders every query as before.
+     */
+    static final boolean HQL_CACHE = cacheEnabled(System.getProperty("lambdaql.hqlCache"));
+
+    /** Test hook: how many calls used a kept HQL template (the shape cache). Not public API. */
+    static final java.util.concurrent.atomic.AtomicLong SHAPE_HITS = new java.util.concurrent.atomic.AtomicLong();
+
+    /** Test hook: how many calls of a cacheable shape found no fitting template and were rendered. Not public API. */
+    static final java.util.concurrent.atomic.AtomicLong SHAPE_MISSES = new java.util.concurrent.atomic.AtomicLong();
+
+    /**
+     * Reads the value of the system property {@code lambdaql.hqlCache}.
+     *
+     * <p>Example: {@code cacheEnabled(null)} and {@code cacheEnabled("true")} give {@code true};
+     * {@code cacheEnabled("false")} gives {@code false}.
+     *
+     * @param value the property value, or null when it is not set
+     * @return {@code false} only for {@code "false"}
+     */
+    static boolean cacheEnabled(String value) {
+        return !"false".equals(value);
+    }
+
+    /**
+     * The HQL shape cache of this persistence unit, for {@link org.lambdaql.engine.render.HqlRenderer#withShapeCache}.
+     *
+     * <p>Example: {@code new HqlRenderer(model, loader).withShapeCache(context.shapeCache())}.
+     *
+     * @return the cache, or {@code null} when {@code lambdaql.hqlCache=false}
+     */
+    org.lambdaql.engine.render.ShapeCache shapeCache() {
+        return HQL_CACHE ? shared.shapes : null;
+    }
+
+    /**
+     * The HQL shape cache on the analysis cache: the templates of a shape are one immutable list under
+     * {@code AnalysisKey("render", [], key)} in the entries of the anchor lambda class, so they go away with that class.
+     * Adding never locks: it publishes a new list with {@code putIfAbsent} or {@code replace(key, old, new)} and tries
+     * again when another thread changed the list first.
+     *
+     * <p>The number of shapes of the anchor class is an {@link java.util.concurrent.atomic.AtomicInteger} under
+     * {@code AnalysisKey("render-count", [], null)} in the same entries. A new shape first takes a place in the count
+     * ({@code compareAndSet}), then publishes its list; when another thread published the same shape first, the place
+     * is given back. So the count never goes over {@link #MAX_SHAPES} and, once no add is running, it is the number of
+     * published shapes.
+     */
+    private static final class ShapeStore implements org.lambdaql.engine.render.ShapeCache {
+        /** The key of the shape count of an anchor class. */
+        private static final AnalysisKey COUNT = new AnalysisKey("render-count", List.of(), null);
+
+        private final ClassValue<Map<AnalysisKey, Object>> analyses;
+
+        ShapeStore(ClassValue<Map<AnalysisKey, Object>> analyses) {
+            this.analyses = analyses;
+        }
+
+        @Override
+        @SuppressWarnings("unchecked")
+        public List<org.lambdaql.engine.render.RenderTemplate> templates(Class<?> anchor, org.lambdaql.engine.render.ShapeKey key) {
+            Object v = analyses.get(anchor).get(new AnalysisKey("render", List.of(), key));
+            return v == null ? List.of() : (List<org.lambdaql.engine.render.RenderTemplate>) v;
+        }
+
+        @Override
+        @SuppressWarnings("unchecked")
+        public void add(Class<?> anchor, org.lambdaql.engine.render.ShapeKey key, org.lambdaql.engine.render.RenderTemplate template) {
+            Map<AnalysisKey, Object> known = analyses.get(anchor);
+            AnalysisKey k = new AnalysisKey("render", List.of(), key);
+            while (true) {
+                Object old = known.get(k);
+                if (old == null) {
+                    java.util.concurrent.atomic.AtomicInteger count = count(known);
+                    int n = count.get();
+                    if (n >= MAX_SHAPES) return;                // this anchor class keeps no more shapes
+                    if (!count.compareAndSet(n, n + 1)) continue;   // another thread added a shape first; look again
+                    if (known.putIfAbsent(k, List.of(template)) == null) return;
+                    count.decrementAndGet();                    // another thread published this shape first
+                    continue;
+                }
+                List<org.lambdaql.engine.render.RenderTemplate> list = (List<org.lambdaql.engine.render.RenderTemplate>) old;
+                if (list.size() >= MAX_TEMPLATES) return;
+                for (org.lambdaql.engine.render.RenderTemplate t : list) {
+                    if (t.sameAs(template)) return;
+                }
+                List<org.lambdaql.engine.render.RenderTemplate> longer = new java.util.ArrayList<>(list.size() + 1);
+                longer.addAll(list);
+                longer.add(template);
+                if (known.replace(k, old, List.copyOf(longer))) return;
+            }
+        }
+
+        @Override
+        public boolean hasRoom(Class<?> anchor) {
+            Object c = analyses.get(anchor).get(COUNT);
+            return c == null || ((java.util.concurrent.atomic.AtomicInteger) c).get() < MAX_SHAPES;
+        }
+
+        /**
+         * The shape count of an anchor class, made at the first new shape. It is made outside the map and published with
+         * {@code putIfAbsent}; when another thread published one first, that one is used.
+         *
+         * <p>Example: the first call of {@code byPrice(100.0)} makes the count of its lambda class, and its add sets it
+         * to 1.
+         *
+         * @param known the entries of the anchor class
+         * @return the count (never null)
+         */
+        private static java.util.concurrent.atomic.AtomicInteger count(Map<AnalysisKey, Object> known) {
+            Object c = known.get(COUNT);
+            if (c == null) {
+                java.util.concurrent.atomic.AtomicInteger made = new java.util.concurrent.atomic.AtomicInteger();
+                c = known.putIfAbsent(COUNT, made);
+                if (c == null) c = made;
+            }
+            return (java.util.concurrent.atomic.AtomicInteger) c;
+        }
+
+        /**
+         * Test hook: the number of templates of each shape kept under an anchor class, in no fixed order. Not public API.
+         *
+         * <p>Example: after the calls of one shape with two sets of decisions, {@code kept(anchor)} is {@code [2]}.
+         *
+         * @param anchor the class of the first lambda of the queries
+         * @return one number per kept shape
+         */
+        List<Integer> kept(Class<?> anchor) {
+            List<Integer> sizes = new java.util.ArrayList<>();
+            for (Map.Entry<AnalysisKey, Object> e : analyses.get(anchor).entrySet()) {
+                if (e.getKey().kind().equals("render")) sizes.add(((List<?>) e.getValue()).size());
+            }
+            return sizes;
+        }
+
+        @Override
+        public void hit() {
+            SHAPE_HITS.incrementAndGet();
+        }
+
+        @Override
+        public void miss() {
+            SHAPE_MISSES.incrementAndGet();
+        }
+    }
+
+    /**
+     * Test hook: the number of templates of each HQL shape kept under an anchor lambda class, in no fixed order. Not
+     * public API.
+     *
+     * <p>Example: after calls of one shape with two sets of decisions, {@code keptShapes(where.getClass())} is
+     * {@code [2]}.
+     *
+     * @param anchor the class of the first lambda of the queries
+     * @return one number per kept shape; empty when nothing is kept
+     */
+    List<Integer> keptShapes(Class<?> anchor) {
+        return shared.shapes.kept(anchor);
+    }
 
     private final Shared shared;
 
@@ -397,8 +562,10 @@ public final class QueryContext {
      *
      * @param projection the result shape
      * @param projector  the result builder of that shape
+     * @param lambda     the class of the select lambda, or {@code null} when the query that uses this result must not be
+     *                   cached by its shape
      */
-    record Selected(org.lambdaql.engine.sem.SelectReader.Projection projection, Projector projector) {
+    record Selected(org.lambdaql.engine.sem.SelectReader.Projection projection, Projector projector, Class<?> lambda) {
     }
 
     /**
@@ -416,7 +583,7 @@ public final class QueryContext {
         ClassLoader loader = ref.classLoader();
         return cached(ref, new AnalysisKey("selected", List.copyOf(roots), loader), () -> {
             var projection = analyzeSelect(ref, roots);
-            return new Selected(projection, projector(projection, loader));
+            return new Selected(projection, projector(projection, loader), ref.lambdaClass());
         });
     }
 

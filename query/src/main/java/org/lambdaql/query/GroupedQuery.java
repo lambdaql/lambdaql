@@ -40,7 +40,7 @@ public class GroupedQuery<T> {
      */
     public GroupedQuery<T> having(SelectQuery.Where<T> condition) {
         var ref = QueryContext.read(condition);
-        havings.add(new HqlRenderer.Bound(context.analyzeHaving(ref, List.of(entityClass)), ref.capturedArgs()));
+        havings.add(new HqlRenderer.Bound(context.analyzeHaving(ref, List.of(entityClass)), ref.capturedArgs(), ref.lambdaClass()));
         return this;
     }
 

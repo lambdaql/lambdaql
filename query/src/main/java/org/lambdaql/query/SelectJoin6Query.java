@@ -158,7 +158,7 @@ public class SelectJoin6Query<T, U, V, W, X, Y> {
         } else {
             var ref = QueryContext.read(condition);
             this.joinBounds.add(new HqlRenderer.JoinBound(entity, left,
-                    new HqlRenderer.Bound(base.context().analyzeWhere(ref, roots()), ref.capturedArgs()), source));
+                    new HqlRenderer.Bound(base.context().analyzeWhere(ref, roots()), ref.capturedArgs(), ref.lambdaClass()), source));
         }
         base.withJoins(joinBounds);
     }
@@ -198,7 +198,7 @@ public class SelectJoin6Query<T, U, V, W, X, Y> {
      */
     public SelectJoin6Query<T, U, V, W, X, Y> where(Where<T, U, V, W, X, Y> condition) {
         var ref = QueryContext.read(condition);
-        base.addWhere(new HqlRenderer.Bound(base.context().analyzeWhere(ref, roots()), ref.capturedArgs()));
+        base.addWhere(new HqlRenderer.Bound(base.context().analyzeWhere(ref, roots()), ref.capturedArgs(), ref.lambdaClass()));
         return this;
     }
 
@@ -302,7 +302,7 @@ public class SelectJoin6Query<T, U, V, W, X, Y> {
         var items = base.context().analyzeSortBy(ref, roots());
         if (base.isDistinct()) SelectJoinQuery.distinctKeys(items);
         OrderedJoin6Query<T, U, V, W, X, Y> q = new OrderedJoin6Query<>(base.entityClass(), base.context(), base.wheres(),
-                List.of(new HqlRenderer.SortBound(items, ref.capturedArgs())), joinBounds, roots());
+                List.of(new HqlRenderer.SortBound(items, ref.capturedArgs(), false, ref.lambdaClass())), joinBounds, roots());
         q.withHints(base.hints());
         q.withFetch(base.fetchPlan());
         q.withDistinct(base.isDistinct());

@@ -298,7 +298,7 @@ unset LQL_DB_PASSWORD
   - 쿼리마다 `Class.forName`으로 찾던 결과 생성자를 영속성 단위별로 캐시한다(`QueryContext.Shared.projectors`).
   - 람다마다 새로 만들던 `ObjectOutputStream`을 스레드별로 재사용한다(`SerializedLambdaExtractor`).
 - 두 변경의 효과는 측정 오차 안이었다(실측).
-- 렌더링 결과(HQL)는 캐시하지 않는다. 같은 람다라도 캡처 값에 따라 HQL이 달라질 수 있기 때문이다(값이 `null`이면 `is null`, 정수 열과 소수 값, IN 목록 펼치기).
+- 렌더링 결과(HQL)는 캐시하지 않는다. 같은 람다라도 캡처 값에 따라 HQL이 달라질 수 있기 때문이다(값이 `null`이면 `is null`, 정수 열과 소수 값, IN 목록 펼치기). 2027-01-01에 값에 따른 판정을 기록하는 방식으로 캐시를 추가했다(11절, D98).
 
 ### 10.6 매뉴얼 예제의 테스트화(D56, 2026-11-23)
 
@@ -377,3 +377,49 @@ unset LQL_DB_PASSWORD
 | 그 밖의 미구현·미검증 항목 | ROADMAP 4장 "매뉴얼에서 옮긴 미구현·미검증 항목"(D56) |
 | MariaDB에서 문자열과 숫자를 이은 값의 비교 | 컬럼과 접속의 collation이 다르면 `Illegal mix of collations`(2026-12-29 실측). JDBC URL의 `connectionCollation`을 컬럼 collation에 맞추면 통과(실측). 매뉴얼 10장에 기재, 렌더러는 처리하지 않음 |
 | Maven Central 배포 | 0.0.1, 0.0.2, 0.0.4, 1.0.0, 1.1.0, 1.1.1, 1.1.2 배포. `main`의 버전 변경 시 자동 배포(D72). 1.1.0부터 GitHub Actions로 배포(6.4) |
+
+---
+
+## 11. 호출당 비용 최적화 (2027-01-01)
+
+H2에서 lambdaQL이 JPQL보다 더 쓰는 호출당 비용을 줄였다. 모두 미커밋 상태의 같은 작업 트리에 있다.
+
+### 11.1 리뷰 항목 1~8 (`opt`)
+
+항목과 근거는 `.claude/work/review/summary.md`의 우선순위 표에 있다.
+
+- `count(컬럼 람다)`가 호출마다 바이트 opcode를 다시 읽던 부분, 정렬+페이징의 `uniqueKey` 리플렉션
+- 람다 읽기의 예외 중단, `eval` 메모, `ValueQuery` 생성 때의 반복 검사
+- `Projector.build`의 행 단위 할당, `JoinPlanner.plan`과 렌더러 생성자의 불필요한 컬렉션
+
+### 11.2 `idName`, 람다 읽기, 렌더러 경량화 (`opt2`)
+
+- `JpaEntityModel.idName`: 엔티티 클래스별 결과를 `ConcurrentHashMap`에 보관한다.
+- `SerializedLambdaExtractor`: `MethodHandles.privateLookupIn`으로 얻은 `writeReplace` 핸들을 `ClassValue`에 보관해 호출한다. 조회가 허용되지 않으면(패키지를 열지 않은 이름 있는 모듈) 기존 직렬화 경로를 쓴다.
+- `HqlRenderer`: 파라미터 맵 복사를 없애고 불변 뷰를 넘긴다. 따라서 `toHql().parameters()`의 맵은 수정할 수 없다.
+- 렌더러 하나는 문장 하나만 만든다. 같은 렌더러의 두 번째 문장은 `IllegalStateException`이다.
+- 그 밖에 지연 생성 컬렉션, `fromClause`의 직접 기록, `String.join`과 stream 제거, 별칭 문자열 재사용.
+
+### 11.3 형태별 HQL 캐시 (`opt3`, D98)
+
+- 첫 렌더링에서 값 읽기, 판정(`decide`), 바인딩, 로그를 `RenderTemplate`에 기록한다. 같은 `ShapeKey`의 다음 호출은 템플릿을 재생한다.
+- 값에 따라 HQL이 달라지는 지점은 모두 `decide`, 바인딩, `poison`(캐시하지 않음) 중 하나로 선언해야 한다.
+- 검증 모드가 분류 오류를 모두 잡지는 않는다. 기록 직후의 재생은 기록 때와 같은 캡처 값을 쓰므로, 분류가 틀려도 같은 결과가 나온다. 틀린 분류는 테스트가 같은 형태를 판정이 바뀌는 다른 값으로 다시 호출할 때만 드러난다(적중 시 느린 경로와 비교).
+- 저장 위치는 분석 캐시(`QueryContext.Shared.analyses`, 기준 람다 클래스의 `ClassValue`)이다. 형태당 템플릿 최대 4개, 기준 람다 클래스당 형태 최대 64개(한도를 넘은 호출은 기록하지 않고 렌더링), 락 없음, 참여한 람다의 로더가 모두 같을 때만 저장한다.
+- 끄기: `-Dlambdaql.hqlCache=false`. 검증 모드: `-Dlambdaql.hqlCache.verify=true`(`test`, `testBoot3`, `testClassFile`, `testJta`에 설정). `testJta`는 MariaDB XA가 필요해 이번 변경 뒤 실행하지 않았다.
+- 제외 범위: keyset 페이징, DML, 파생 테이블/CTE/`union`, 외부 정렬(경로 문자열 `SortSpec`, Spring `Sort`), `orderBy(key, Direction)`. 설계는 `.claude/superpowers/specs/2027-01-01-hql-shape-cache-design.md`(로컬).
+- 검증: H2 세 태스크 각 912개(query), 79개(spring-data-jpa) 실패 0(2027-01-01). 다섯 DB 검증은 아직 실행하지 않았다.
+
+### 11.4 측정값(실측, H2, us/호출)
+
+JPQL 대비 추가 비용이다. 행마다 교대 실행한 A/B의 평균이며, 실행 시점이 달라 행 사이의 값은 조금 다르다.
+
+| 단계 | byId | group | exists | count(컬럼) 전체 | 정렬+페이징 전체 |
+|---|---|---|---|---|---|
+| `f80269b` -> 1~8번 | 1.5 -> 1.2 | 3.2 -> 1.9 | 2.4 -> 2.2 | 8.17 -> 2.79 | 9.11 -> 8.06 |
+| `opt` -> `opt2` | 1.32 -> 0.93 | 1.91 -> 1.64 | 2.17 -> 1.49 | 2.91 -> 2.33 | 8.26 -> 7.42 |
+| `opt2` -> `opt3` | 0.78 -> 0.87 | 1.52 -> 1.36 | 1.48 -> 0.66 | 2.39 -> 2.47 | 7.60 -> 7.03 |
+
+- 마지막 단계의 byId, group, count(컬럼) 차이는 실행 간 편차 안이다.
+- 첫 호출 시간과 측정 조건은 `docs/design/BENCHMARK.md` 8절에 있다.
+- 원자료(로컬): `.claude/work/review/`의 `round3-after-opt.md`, `micro/ab.txt`, `micro/first.txt`, `micro/prof2/`.

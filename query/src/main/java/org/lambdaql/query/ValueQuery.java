@@ -66,7 +66,7 @@ public class ValueQuery<R> {
                Object[] selectCaptured, ClassLoader loader, HqlRenderer.ValueBound groupBy, List<HqlRenderer.Bound> havings,
                List<HqlRenderer.SortBound> sorts, Integer limit, int offset) {
         this(root, context, wheres, projection, selectCaptured, loader, groupBy, havings, sorts, limit, offset,
-                context.projector(projection, loader));
+                context.projector(projection, loader), null);
     }
 
     /** Like the other constructor, with the result builder already found ({@link QueryContext#selected}). */
@@ -74,16 +74,17 @@ public class ValueQuery<R> {
                Object[] selectCaptured, ClassLoader loader, HqlRenderer.ValueBound groupBy, List<HqlRenderer.Bound> havings,
                List<HqlRenderer.SortBound> sorts, Integer limit, int offset) {
         this(root, context, wheres, selected.projection(), selectCaptured, loader, groupBy, havings, sorts, limit, offset,
-                selected.projector());
+                selected.projector(), selected.lambda());
     }
 
     private ValueQuery(Class<?> root, QueryContext context, List<HqlRenderer.Bound> wheres, SelectReader.Projection projection,
                        Object[] selectCaptured, ClassLoader loader, HqlRenderer.ValueBound groupBy, List<HqlRenderer.Bound> havings,
-                       List<HqlRenderer.SortBound> sorts, Integer limit, int offset, Projector projector) {
+                       List<HqlRenderer.SortBound> sorts, Integer limit, int offset, Projector projector,
+                       Class<?> selectLambda) {
         this.root = root;
         this.context = context;
         this.wheres = List.copyOf(wheres);
-        this.select = new HqlRenderer.ValueBound(projection.columns(), selectCaptured);
+        this.select = new HqlRenderer.ValueBound(projection.columns(), selectCaptured, selectLambda);
         this.groupBy = groupBy;
         this.havings = List.copyOf(havings);
         this.sorts = List.copyOf(sorts);
@@ -199,6 +200,17 @@ public class ValueQuery<R> {
     private RenderedQuery render(boolean distinctRows, FetchUse use) {
         return renderer(use).withKeyset(keyset)
                 .values(root, wheres, select, groupBy, havings, sorts, distinctRows, limit != null || offset > 0);
+    }
+
+    /**
+     * Builds the HQL like {@link #toHql()}, without the HQL shape cache: every call renders. For tests that compare
+     * the cached result with a plain render. Not public API.
+     *
+     * @return the HQL and its parameters
+     */
+    RenderedQuery toHqlWithoutCache() {
+        return renderer(fetchUse()).withShapeCache(null).withKeyset(keyset)
+                .values(root, wheres, select, groupBy, havings, sorts, distinct, limit != null || offset > 0);
     }
 
     /**
@@ -371,7 +383,7 @@ public class ValueQuery<R> {
 
     private HqlRenderer renderer(FetchUse use) {
         HqlRenderer r = new HqlRenderer(context.model(), root.getClassLoader()).withJoins(joins)
-                .withSelectFetch(use.toOne());
+                .withSelectFetch(use.toOne()).withShapeCache(context.shapeCache());
         if (source != null) source.apply(r);
         return r;
     }
@@ -403,6 +415,26 @@ public class ValueQuery<R> {
     /** The class loader of the main entity. Not public API. */
     ClassLoader entityLoader() {
         return root.getClassLoader();
+    }
+
+    /** The selected values with their captured values and lambda class. Not public API. */
+    HqlRenderer.ValueBound select() {
+        return select;
+    }
+
+    /** The group keys, or {@code null} without {@code groupBy}. Not public API. */
+    HqlRenderer.ValueBound groupBy() {
+        return groupBy;
+    }
+
+    /** The conditions on groups. Not public API. */
+    List<HqlRenderer.Bound> havings() {
+        return havings;
+    }
+
+    /** The entity joins. Not public API. */
+    List<HqlRenderer.JoinBound> joins() {
+        return joins;
     }
 
     /** The selected values. Not public API. */

@@ -38,7 +38,7 @@ final class JoinGroups {
         this.base = base;
         this.joins = List.copyOf(joins);
         this.roots = List.copyOf(roots);
-        this.keys = new HqlRenderer.ValueBound(base.context().analyzeGroupKeys(ref, this.roots), ref.capturedArgs());
+        this.keys = new HqlRenderer.ValueBound(base.context().analyzeGroupKeys(ref, this.roots), ref.capturedArgs(), ref.lambdaClass());
     }
 
     /**
@@ -48,7 +48,7 @@ final class JoinGroups {
      */
     void having(Object condition) {
         var ref = QueryContext.read(condition);
-        havings.add(new HqlRenderer.Bound(base.context().analyzeHaving(ref, roots), ref.capturedArgs()));
+        havings.add(new HqlRenderer.Bound(base.context().analyzeHaving(ref, roots), ref.capturedArgs(), ref.lambdaClass()));
     }
 
     /**

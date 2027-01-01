@@ -94,7 +94,7 @@ public class SelectQuery<T> {
     public SelectQuery<T> where(Where<T> condition) {
         LambdaRef ref = QueryContext.read(condition);
         Pred pred = context.analyzeWhere(ref, List.of(entityClass));
-        wheres.add(new HqlRenderer.Bound(pred, ref.capturedArgs()));
+        wheres.add(new HqlRenderer.Bound(pred, ref.capturedArgs(), ref.lambdaClass()));
         return this;
     }
 
@@ -112,7 +112,7 @@ public class SelectQuery<T> {
     public SelectQuery<T> where(WhereSub<T> condition) {
         LambdaRef ref = QueryContext.read(condition);
         Pred pred = context.analyzeWhere(ref, List.of(entityClass));
-        wheres.add(new HqlRenderer.Bound(pred, ref.capturedArgs()));
+        wheres.add(new HqlRenderer.Bound(pred, ref.capturedArgs(), ref.lambdaClass()));
         return this;
     }
 
@@ -127,6 +127,17 @@ public class SelectQuery<T> {
     public RenderedQuery toHql() {
         fetchPlan.requireMainEntity(roots());      // the rows are main entities only (D87 5.3)
         return renderer().select(entityClass, wheres);
+    }
+
+    /**
+     * Builds the HQL like {@link #toHql()}, without the HQL shape cache: every call renders. For tests that compare
+     * the cached result with a plain render. Not public API.
+     *
+     * @return the HQL and its parameters
+     */
+    RenderedQuery toHqlWithoutCache() {
+        fetchPlan.requireMainEntity(roots());
+        return renderer().withShapeCache(null).select(entityClass, wheres);
     }
 
     /**
@@ -316,7 +327,7 @@ public class SelectQuery<T> {
     public OrderedSelectQuery<T> orderBy(SortBy<T> spec) {
         LambdaRef ref = QueryContext.read(spec);
         List<SortItem> items = context.analyzeSortBy(ref, List.of(entityClass));
-        return new OrderedSelectQuery<>(entityClass, context, wheres, List.of(new HqlRenderer.SortBound(items, ref.capturedArgs()))).withJoins(joins).withDistinct(distinct).withHints(hints).withFetch(fetchPlan);
+        return new OrderedSelectQuery<>(entityClass, context, wheres, List.of(new HqlRenderer.SortBound(items, ref.capturedArgs(), false, ref.lambdaClass()))).withJoins(joins).withDistinct(distinct).withHints(hints).withFetch(fetchPlan);
     }
 
     /**
@@ -429,7 +440,7 @@ public class SelectQuery<T> {
     public GroupedQuery<T> groupBy(GroupBy<T> keys) {
         LambdaRef ref = QueryContext.read(keys);
         return new GroupedQuery<>(entityClass, context, wheres,
-                new HqlRenderer.ValueBound(context.analyzeGroupKeys(ref, List.of(entityClass)), ref.capturedArgs())).withHints(hints).withFetch(fetchPlan);
+                new HqlRenderer.ValueBound(context.analyzeGroupKeys(ref, List.of(entityClass)), ref.capturedArgs(), ref.lambdaClass())).withHints(hints).withFetch(fetchPlan);
     }
 
     /**
@@ -587,7 +598,7 @@ public class SelectQuery<T> {
     private HqlRenderer renderer() {
         // the to-one fetch paths are written only by the entity select, not by count and exists (D87)
         return new HqlRenderer(context.model(), entityClass.getClassLoader()).withJoins(joins).withDistinct(distinct)
-                .withFetch(fetchPlan.toOne());
+                .withFetch(fetchPlan.toOne()).withShapeCache(context.shapeCache());
     }
 
     /** Adds a condition that was analyzed with all join roots. Not public API. */

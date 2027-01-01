@@ -24,6 +24,8 @@ def testClassFile = tasks.register('testClassFile', Test) {
 	// the SQL answer files are written by the test task only
 	systemProperty 'lql.sql.update', 'false'
 	systemProperty 'lql.reader.expected', 'classfile'
+	// verify mode of the HQL shape cache: every cached query is also rendered and compared (spec 7.1)
+	systemProperty 'lambdaql.hqlCache.verify', 'true'
 	// one database schema is shared, so this task never runs at the same time as test
 	mustRunAfter tasks.test
 	doFirst {

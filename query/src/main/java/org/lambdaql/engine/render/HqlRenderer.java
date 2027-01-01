@@ -179,6 +179,17 @@ public final class HqlRenderer {
     private Object[] captured = new Object[0];
     /** The captured values computed so far, by captured values and place; shared by the renderers of one statement. */
     private final EvalMemo evaluated;
+    /**
+     * Records the value reads, decisions, bindings and logs of this statement for the HQL shape cache, or null to record
+     * nothing. The renderers of one statement (subqueries, inner queries) share the trace of the top renderer.
+     */
+    private RenderTrace trace;
+    /**
+     * {@code true} while the verify mode of the shape cache ({@link ShapeVerify}) renders a hit again to compare it:
+     * then no log message is written (the hit wrote them), and every captured value must come from
+     * {@link #evaluated} (the hit computed them). The renderers of one statement share it.
+     */
+    private boolean quiet;
     private boolean leftJoins;
     /** The target entity while rendering UPDATE/DELETE (association paths become subqueries), else null. */
     private Class<?> dmlRoot;
@@ -426,7 +437,8 @@ public final class HqlRenderer {
     }
 
     private HqlRenderer makeNested() {
-        HqlRenderer inner = new HqlRenderer(model, evaluator, params, "d", "dj", evaluated);
+        HqlRenderer inner = new HqlRenderer(model, evaluator, params, "d", "dj", evaluated, trace);
+        inner.quiet = quiet;
         inner.statementOwner = this;
         return inner;
     }
@@ -635,18 +647,29 @@ public final class HqlRenderer {
      * @param loader class loader used to compute host values
      */
     public HqlRenderer(EntityModel model, ClassLoader loader) {
-        this(model, new HostEvaluator(loader), new LinkedHashMap<>(), "e", "j", new EvalMemo());
+        this(model, new HostEvaluator(loader), new LinkedHashMap<>(), "e", "j", new EvalMemo(), null);
     }
 
-    /** A renderer for a nested select that shares the parameters of its parent statement. */
+    /**
+     * A renderer for a nested select that shares the parameters, computed values and trace of its parent statement.
+     *
+     * @param model      entity information
+     * @param evaluator  computes host values
+     * @param params     the parameters of the statement
+     * @param rootPrefix alias prefix of root entities
+     * @param joinPrefix alias prefix of joins
+     * @param evaluated  the values computed so far in the statement
+     * @param trace      the trace of the statement, or null to record nothing
+     */
     private HqlRenderer(EntityModel model, HostEvaluator evaluator, Map<String, Object> params, String rootPrefix, String joinPrefix,
-                        EvalMemo evaluated) {
+                        EvalMemo evaluated, RenderTrace trace) {
         this.model = model;
         this.evaluator = evaluator;
         this.params = params;
         this.rootPrefix = rootPrefix;
         this.joinPrefix = joinPrefix;
         this.evaluated = evaluated;
+        this.trace = trace;
     }
 
     /**
@@ -666,8 +689,21 @@ public final class HqlRenderer {
      *
      * @param pred     the normalized condition
      * @param captured the captured values of the lambda this condition came from
+     * @param lambda   the class of that lambda when {@code pred} is the cached analysis of it, the same object on every
+     *                 call; {@code null} when {@code pred} is made again for each call, so the query is not cached
      */
-    public record Bound(Pred pred, Object[] captured) {
+    public record Bound(Pred pred, Object[] captured, Class<?> lambda) {
+        /**
+         * Makes a condition that no lambda class stands for.
+         *
+         * <p>Example: {@code new Bound(join.on(), captured)} for a condition written for one call only.
+         *
+         * @param pred     the normalized condition
+         * @param captured the captured values
+         */
+        public Bound(Pred pred, Object[] captured) {
+            this(pred, captured, null);
+        }
     }
 
     /**
@@ -677,10 +713,25 @@ public final class HqlRenderer {
      * @param items    the keys in order
      * @param captured the captured values of the sort lambda (used to read run-time directions)
      * @param reversed {@code true} to reverse every key (direction and NULL position), for {@code SortSpec.reversed()}
+     * @param lambda   the class of the sort lambda when {@code items} is the cached analysis of it, the same object on
+     *                 every call; {@code null} when the keys are made again for each call, so the query is not cached
      */
-    public record SortBound(List<SortItem> items, Object[] captured, boolean reversed) {
+    public record SortBound(List<SortItem> items, Object[] captured, boolean reversed, Class<?> lambda) {
         /**
-         * Makes sort keys that are not reversed.
+         * Makes sort keys that no lambda class stands for.
+         *
+         * <p>Example: {@code new SortBound(List.of(item), new Object[0], false)} for a sort given as a property name.
+         *
+         * @param items    the keys in order
+         * @param captured the captured values of the sort lambda
+         * @param reversed {@code true} to reverse every key
+         */
+        public SortBound(List<SortItem> items, Object[] captured, boolean reversed) {
+            this(items, captured, reversed, null);
+        }
+
+        /**
+         * Makes sort keys that are not reversed and that no lambda class stands for.
          *
          * @param items    the keys in order
          * @param captured the captured values of the sort lambda
@@ -695,7 +746,7 @@ public final class HqlRenderer {
          * @return a copy with {@code reversed} flipped
          */
         public SortBound reverse() {
-            return new SortBound(items, captured, !reversed);
+            return new SortBound(items, captured, !reversed, lambda);
         }
     }
 
@@ -725,7 +776,15 @@ public final class HqlRenderer {
      * @return the HQL and its parameters; the result is one {@code Long}
      */
     public RenderedQuery count(Class<?> root, List<Bound> wheres) {
-        return render(distinctRows ? "count(distinct e0)" : "count(e0)", root, wheres, List.of(), false, false);
+        Shape shape = shape("count", root, wheres, List.of(), false, null, null, List.of(), false);
+        RenderedQuery hit = replay(shape);
+        if (hit != null) {
+            // verify mode renders the call too and compares; the lambda is made only then
+            return ShapeVerify.HQL_CACHE_VERIFY
+                    ? ShapeVerify.verifyHit(hit, () -> render(distinctRows ? "count(distinct e0)" : "count(e0)", root, wheres, List.of(), false, false))
+                    : hit;
+        }
+        return keep(shape, render(distinctRows ? "count(distinct e0)" : "count(e0)", root, wheres, List.of(), false, false));
     }
 
     /**
@@ -737,7 +796,15 @@ public final class HqlRenderer {
      * @return the HQL and its parameters; the result is one {@code Long}
      */
     public RenderedQuery countAll(Class<?> root, List<Bound> wheres) {
-        return render("count(*)", root, wheres, List.of(), false, false);
+        Shape shape = shape("countAll", root, wheres, List.of(), false, null, null, List.of(), false);
+        RenderedQuery hit = replay(shape);
+        if (hit != null) {
+            // verify mode renders the call too and compares; the lambda is made only then
+            return ShapeVerify.HQL_CACHE_VERIFY
+                    ? ShapeVerify.verifyHit(hit, () -> render("count(*)", root, wheres, List.of(), false, false))
+                    : hit;
+        }
+        return keep(shape, render("count(*)", root, wheres, List.of(), false, false));
     }
 
     /**
@@ -751,7 +818,15 @@ public final class HqlRenderer {
      * @return the HQL and its parameters; the result rows are {@code Integer} 1
      */
     public RenderedQuery exists(Class<?> root, List<Bound> wheres) {
-        return render("1", root, wheres, List.of(), false, false);
+        Shape shape = shape("exists", root, wheres, List.of(), false, null, null, List.of(), false);
+        RenderedQuery hit = replay(shape);
+        if (hit != null) {
+            // verify mode renders the call too and compares; the lambda is made only then
+            return ShapeVerify.HQL_CACHE_VERIFY
+                    ? ShapeVerify.verifyHit(hit, () -> render("1", root, wheres, List.of(), false, false))
+                    : hit;
+        }
+        return keep(shape, render("1", root, wheres, List.of(), false, false));
     }
 
     /**
@@ -771,7 +846,198 @@ public final class HqlRenderer {
      * @throws LambdaAnalysisException if a host value cannot be computed, or a run-time direction is null
      */
     public RenderedQuery select(Class<?> root, List<Bound> wheres, List<SortBound> sorts, boolean paged) {
-        return render((distinctRows ? "distinct " : "") + rootPrefix + "0", root, wheres, sorts, paged, true);
+        Shape shape = shape("select", root, wheres, sorts, paged, null, null, List.of(), false);
+        RenderedQuery hit = replay(shape);
+        if (hit != null) {
+            // verify mode renders the call too and compares; the lambda is made only then
+            return ShapeVerify.HQL_CACHE_VERIFY
+                    ? ShapeVerify.verifyHit(hit, () -> render((distinctRows ? "distinct " : "") + rootPrefix + "0", root, wheres, sorts, paged, true))
+                    : hit;
+        }
+        return keep(shape, render((distinctRows ? "distinct " : "") + rootPrefix + "0", root, wheres, sorts, paged, true));
+    }
+
+    // ------------------------------------------------------------------ HQL shape cache
+
+    /** Where the texts of earlier calls are kept by query shape, or null for no cache. */
+    private ShapeCache shapeCache;
+
+    /**
+     * Uses the HQL shape cache: a call with the same query shape as an earlier call reuses its HQL text and makes only
+     * the parameters again, when the captured values lead to the same decisions ({@link RenderTemplate}). The result is
+     * the same as without the cache. Only {@link #select}, {@link #count}, {@link #countAll}, {@link #exists} and
+     * {@link #values} use it, and only when every input comes from a cached lambda analysis (the {@code lambda} of
+     * {@link Bound}, {@link SortBound} and {@link ValueBound}); keyset paging, derived tables, CTEs and inner queries are
+     * always rendered.
+     *
+     * <p>Example (from the test <a href="https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/HqlShapeCacheTest.java">HqlShapeCacheTest</a>):
+     * {@snippet class="org.lambdaql.query.HqlShapeCacheTest" region="shape-cache"}
+     *
+     * @param cache the cache, or {@code null} to render every call
+     * @return this renderer
+     */
+    public HqlRenderer withShapeCache(ShapeCache cache) {
+        this.shapeCache = cache;
+        return this;
+    }
+
+    /**
+     * The shape of one call that the cache can keep.
+     *
+     * @param key     the shape key
+     * @param anchor  the class of the first lambda; the templates are kept under it
+     * @param sources the captured values of the lambdas, in key order
+     */
+    private record Shape(ShapeKey key, Class<?> anchor, List<Object[]> sources) {
+    }
+
+    /**
+     * Makes the shape of this call, or gives {@code null} when it is not cached: no cache, keyset paging, a derived
+     * table or CTE (its text is made per call), an inner or nested query, an input that is not a cached lambda analysis
+     * ({@code lambda == null}), lambdas of different class loaders, or no lambda at all.
+     *
+     * <p>The key holds the entry point, the main entity, the renderer settings, and the nodes of every input by identity
+     * (ROADMAP HQL shape cache, spec 5.1). The captured values are the sources of the replay, in this order: the ON
+     * conditions of the entity joins, the conditions, the selected values, the group keys, the having conditions, the
+     * sort keys.
+     */
+    private Shape shape(String kind, Class<?> root, List<Bound> wheres, List<SortBound> sorts, boolean paged,
+                        ValueBound select, ValueBound groupBy, List<Bound> havings, boolean distinct) {
+        if (shapeCache == null || keyset != null || source != null || !aliases.isEmpty() || statementOwner != null
+                || parent != null || trace != null || handedOver) return null;
+        List<Object[]> sources = new ArrayList<>(4);
+        List<Class<?>> lambdas = new ArrayList<>(4);
+        ShapeKey.Builder k = ShapeKey.builder(kind, root).value(rootPrefix).value(distinctRows).value(fetches)
+                .value(selectFetches).value(entityJoins.size());
+        for (JoinBound j : entityJoins) {
+            if (j.source() != null) return null;            // a derived table or CTE join is written per call
+            k.value(j.entity()).value(j.left());
+            if (j.on() == null) {
+                k.value(null);                              // cross join
+                continue;
+            }
+            if (!input(j.on().lambda(), j.on().captured(), lambdas, sources)) return null;
+            k.node(j.on().pred());
+        }
+        k.value(wheres.size());
+        for (Bound b : wheres) {
+            if (!input(b.lambda(), b.captured(), lambdas, sources)) return null;
+            k.node(b.pred());
+        }
+        for (ValueBound v : java.util.Arrays.asList(select, groupBy)) {
+            if (v == null) {
+                k.value(null);
+                continue;
+            }
+            if (!input(v.lambda(), v.captured(), lambdas, sources)) return null;
+            k.value(v.exprs().size());
+            for (Expr e : v.exprs()) k.node(e);
+        }
+        k.value(havings.size());
+        for (Bound h : havings) {
+            if (!input(h.lambda(), h.captured(), lambdas, sources)) return null;
+            k.node(h.pred());
+        }
+        k.value(sorts.size());
+        for (SortBound sort : sorts) {
+            if (!input(sort.lambda(), sort.captured(), lambdas, sources)) return null;
+            k.value(sort.reversed()).value(sort.items().size());
+            for (SortItem item : sort.items()) k.node(item);
+        }
+        k.value(paged).value(distinct);
+        if (lambdas.isEmpty() || !ShapeKey.sameLoader(lambdas)) return null;
+        // two inputs with the same captured values (the same lambda object) read them once: the key tells which
+        List<Integer> same = null;
+        for (int i = 1; i < sources.size(); i++) {
+            for (int j = 0; j < i; j++) {
+                if (sources.get(j) == sources.get(i)) {
+                    if (same == null) {
+                        same = new ArrayList<>();
+                        for (int n = 0; n < sources.size(); n++) same.add(n);
+                    }
+                    same.set(i, same.get(j));
+                    break;
+                }
+            }
+        }
+        if (same != null) k.value(same);
+        return new Shape(k.build(), lambdas.get(0), sources);
+    }
+
+    /** Adds one input to the shape; {@code false} when it is not a cached lambda analysis. */
+    private static boolean input(Class<?> lambda, Object[] captured, List<Class<?>> lambdas, List<Object[]> sources) {
+        if (lambda == null) return false;
+        lambdas.add(lambda);
+        sources.add(captured);
+        return true;
+    }
+
+    /**
+     * Replays the kept templates of a shape, the oldest first. The first one whose decisions all agree gives the
+     * result. When none fits, this call is rendered and recorded: the trace is attached here, before any inner
+     * renderer is made, so the reads of subqueries are recorded too.
+     *
+     * <p>The call is rendered without a trace (not recorded) when its template could not be kept anyway: the shape
+     * already has {@link ShapeCache#MAX_TEMPLATES} templates, or it has none and the anchor class already has
+     * {@link ShapeCache#MAX_SHAPES} shapes ({@link ShapeCache#hasRoom}). Recording costs time, so such a call is as
+     * fast as a call without the cache.
+     *
+     * @param shape the shape, or null when this call is not cached
+     * @return the query from a template, or {@code null} to render
+     * @throws RuntimeException the error of a captured value, as rendering would throw it
+     */
+    private RenderedQuery replay(Shape shape) {
+        if (shape == null) return null;
+        List<RenderTemplate> kept = shapeCache.templates(shape.anchor(), shape.key());
+        for (RenderTemplate t : kept) {
+            Map<String, Object> parameters = t.replay(shape.sources(), evaluated, evaluator);
+            if (parameters != null) {
+                shapeCache.hit();
+                if (ShapeVerify.HQL_CACHE_VERIFY) {
+                    quiet = true;                           // the entry point renders again to check; keep it silent
+                } else {
+                    handedOver = true;                      // one renderer gives one statement, as handOver()
+                }
+                return new RenderedQuery(t.hql(), parameters);
+            }
+        }
+        shapeCache.miss();
+        boolean room = kept.isEmpty() ? shapeCache.hasRoom(shape.anchor()) : kept.size() < ShapeCache.MAX_TEMPLATES;
+        if (room) trace = new RenderTrace(shape.sources());   // no trace: keep() gives the rendering as it is
+        return null;
+    }
+
+    /**
+     * Keeps the rendering of a call as a template, unless a captured value went into the text (the trace is poisoned)
+     * or the recorded binds do not give exactly the parameters of the rendering.
+     *
+     * <p>In verify mode ({@link ShapeVerify}) it also checks the new template: it is replayed at once with the same
+     * captured values, without log messages and without computing a captured value again (the values come from
+     * {@link #evaluated}). A hit is checked by {@link ShapeVerify#verifyHit} instead.
+     *
+     * @param shape the shape, or null when this call is not cached
+     * @param q     the rendered query
+     * @return {@code q}
+     * @throws AssertionError in verify mode, when the template gives another query than the rendering
+     */
+    private RenderedQuery keep(Shape shape, RenderedQuery q) {
+        if (shape == null || trace == null || trace.poisoned() || !ctes.isEmpty()) return q;
+        List<RenderStep> steps = RenderTemplate.settle(trace.steps(), new ArrayList<>(q.parameters().keySet()));
+        if (steps == null) return q;
+        RenderTemplate t = new RenderTemplate(q.hql(), steps, trace.slots());
+        shapeCache.add(shape.anchor(), shape.key(), t);
+        if (ShapeVerify.HQL_CACHE_VERIFY) {
+            Map<String, Object> parameters;
+            try {
+                parameters = t.replay(shape.sources(), evaluated, evaluator, true);
+            } catch (RuntimeException e) {
+                throw new AssertionError("HQL shape cache: the new template throws where the rendering did not\n"
+                        + "  rendered HQL:        " + q.hql() + "\n"
+                        + "  rendered parameters: " + q.parameters(), e);
+            }
+            ShapeVerify.check(q, parameters == null ? null : new RenderedQuery(t.hql(), parameters));
+        }
+        return q;
     }
 
     /**
@@ -1019,13 +1285,15 @@ public final class HqlRenderer {
 
     private String scopedWhere(Class<?> root, List<Bound> wheres, DmlScope scope) {
         if (scope.limit() != null) {
-            HqlRenderer inner = new HqlRenderer(model, evaluator, params, "x", "k", evaluated);
+            HqlRenderer inner = new HqlRenderer(model, evaluator, params, "x", "k", evaluated, trace);
+            inner.quiet = quiet;
             String id = idOf(root);
             String nested = inner.render("x0." + id + " as id", root, wheres, scope.sorts(), true, false).hql() + " limit " + scope.limit();
             return "e0." + id + " in (select t.id from (" + nested + ") t)";
         }
         String where = dmlWhere(wheres);
         if (scope.id() == null) return where;
+        poison();                                         // the id is not a captured value: DML is not replayed
         String byId = "e0." + idOf(root) + " = " + bindRaw(scope.id());
         return where.isEmpty() ? byId : byId + " and " + bracketOr(where);
     }
@@ -1102,7 +1370,9 @@ public final class HqlRenderer {
                 : type == java.time.LocalDateTime.class ? java.time.LocalDateTime.now()
                 : type == java.sql.Timestamp.class ? new java.sql.Timestamp(System.currentTimeMillis())
                 : type == java.util.Date.class ? new java.util.Date() : null;
-        return now == null ? null : name + " = " + bindRaw(now);
+        if (now == null) return null;
+        poison();                                         // the time now is not a captured value: not replayed
+        return name + " = " + bindRaw(now);
     }
 
     /**
@@ -1239,7 +1509,8 @@ public final class HqlRenderer {
         Expr v = a.value();
         if (v instanceof Expr.Const c && c.isNull()) return "null";
         if (isHostLike(v) && !(v instanceof Expr.Const)) {
-            Object x = eval(v);
+            poison();                                     // DML is not replayed (shape cache stage 1)
+            Object x = decide(VALUE, v);                  // the trace is poisoned, so this is never replayed
             if (x == null) {
                 if (a.target().nonNull()) {
                     throw LqlMessage.ASSIGN_NULL_NOT_NULL.exception(String.join(".", a.target().path()));
@@ -1247,7 +1518,7 @@ public final class HqlRenderer {
                 return "null";
             }
             boolean association = a.target().association().get(a.target().association().size() - 1);
-            return association ? bindRaw(x) : bind(x, a.target().javaType());
+            return association ? bindRaw(x) : bindUntraced(x, a.target().javaType());
         }
         return value(v, a.target().javaType());
     }
@@ -1322,8 +1593,21 @@ public final class HqlRenderer {
      *
      * @param exprs    the normalized values
      * @param captured the captured values of the lambda
+     * @param lambda   the class of that lambda when {@code exprs} is the cached analysis of it, the same list on every
+     *                 call; {@code null} when the values are made again for each call, so the query is not cached
      */
-    public record ValueBound(List<Expr> exprs, Object[] captured) {
+    public record ValueBound(List<Expr> exprs, Object[] captured, Class<?> lambda) {
+        /**
+         * Makes values that no lambda class stands for.
+         *
+         * <p>Example: {@code new ValueBound(castColumns, captured)} for columns that got a cast.
+         *
+         * @param exprs    the normalized values
+         * @param captured the captured values
+         */
+        public ValueBound(List<Expr> exprs, Object[] captured) {
+            this(exprs, captured, null);
+        }
     }
 
     /**
@@ -1348,6 +1632,20 @@ public final class HqlRenderer {
      */
     public RenderedQuery values(Class<?> root, List<Bound> wheres, ValueBound select, ValueBound groupBy, List<Bound> havings,
                                 List<SortBound> sorts, boolean distinct, boolean paged) {
+        Shape shape = shape("values", root, wheres, sorts, paged, select, groupBy, havings, distinct);
+        RenderedQuery hit = replay(shape);
+        if (hit != null) {
+            // verify mode renders the call too and compares; the lambda is made only then
+            return ShapeVerify.HQL_CACHE_VERIFY
+                    ? ShapeVerify.verifyHit(hit, () -> renderValues(root, wheres, select, groupBy, havings, sorts, distinct, paged))
+                    : hit;
+        }
+        return keep(shape, renderValues(root, wheres, select, groupBy, havings, sorts, distinct, paged));
+    }
+
+    /** Renders {@link #values} without the shape cache. */
+    private RenderedQuery renderValues(Class<?> root, List<Bound> wheres, ValueBound select, ValueBound groupBy,
+                                       List<Bound> havings, List<SortBound> sorts, boolean distinct, boolean paged) {
         mainRootClass = root;
         List<String> parts = whereParts(wheres);
         leftJoins = true;
@@ -1450,7 +1748,8 @@ public final class HqlRenderer {
     private String subquery(Expr.Subquery q, String notInValue) {
         noteRead(q.entity());
         q.joins().forEach(j -> noteRead(j.entity()));
-        HqlRenderer inner = new HqlRenderer(model, evaluator, params, "s", "s" + q.root() + "j", evaluated);
+        HqlRenderer inner = new HqlRenderer(model, evaluator, params, "s", "s" + q.root() + "j", evaluated, trace);
+        inner.quiet = quiet;
         inner.parent = this;
         inner.ownRoot = q.root();
         inner.ownRootClass = q.entity();
@@ -1637,6 +1936,7 @@ public final class HqlRenderer {
      */
     private void addKeyset(List<OrderKey> keys, List<String> parts) {
         if (keyset == null) return;
+        poison();           // the place (values, their null-ness, before/after) is not a captured value: not replayed
         if (keys.isEmpty()) throw new IllegalStateException(LqlMessage.KEYSET_NO_ORDER.format());
         Object[] values = keyset.row() != null ? rowKeys(keys, keyset.row()) : keyset.keys();
         if (values.length != keys.size()) {
@@ -1646,7 +1946,7 @@ public final class HqlRenderer {
         List<String> params = new ArrayList<>();
         List<Direction> dirs = new ArrayList<>();
         for (int i = 0; i < keys.size(); i++) {
-            params.add(values[i] == null ? null : bind(values[i], keys.get(i).type()));
+            params.add(values[i] == null ? null : bindUntraced(values[i], keys.get(i).type()));
             dirs.add(keyset.before() ? keys.get(i).dir().reversed() : keys.get(i).dir());
         }
         String c = keysetFirst(keys, dirs, params);
@@ -1808,13 +2108,27 @@ public final class HqlRenderer {
      * @return the direction with the NULL position
      */
     private Direction direction(SortItem item) {
+        if (item.kind() == SortItem.Kind.SORT || item.arg() != null) return (Direction) decide(in -> direction(item, in[0]), item.arg());
+        return item.kind() == SortItem.Kind.ASC ? Direction.ASC : Direction.DESC;
+    }
+
+    /**
+     * Finds the direction of a key from its run-time value (S10): the direction itself for {@code sort(x, dir)}, or
+     * the NULL position for {@code asc(x, nullsFirst)} and {@code desc(x, nullsFirst)}.
+     *
+     * <p>Example: {@code desc(o.getPrice(), first)} with {@code first = true} gives {@link Direction#DESC_NULLS_FIRST}.
+     *
+     * @param item the key, with a run-time argument
+     * @param v    the value of the argument
+     * @return the direction with the NULL position
+     * @throws LambdaAnalysisException if the value is null
+     */
+    private static Direction direction(SortItem item, Object v) {
         if (item.kind() == SortItem.Kind.SORT) {
-            if (eval(item.arg()) instanceof Direction d) return d;
+            if (v instanceof Direction d) return d;
             throw LqlMessage.SORT_DIRECTION_NULL.exception(item);
         }
         boolean asc = item.kind() == SortItem.Kind.ASC;
-        if (item.arg() == null) return asc ? Direction.ASC : Direction.DESC;
-        Object v = eval(item.arg());
         boolean first = switch (v) {
             case org.lambdaql.query.Nulls n -> n == org.lambdaql.query.Nulls.FIRST;
             case Boolean b -> b;
@@ -1860,12 +2174,12 @@ public final class HqlRenderer {
     private Pred fold(Pred p) {
         return switch (p) {
             case Pred.Cmp c when isHostLike(c.left()) && isHostLike(c.right()) ->
-                    bool(javaCompare(c.op(), eval(c.left()), eval(c.right()), c.nullSafe()));
-            case Pred.IsNull n when isHostLike(n.operand()) -> bool(eval(n.operand()) == null);
+                    bool((Boolean) decide(in -> javaCompare(c.op(), in[0], in[1], c.nullSafe()), c.left(), c.right()));
+            case Pred.IsNull n when isHostLike(n.operand()) -> bool((Boolean) decide(IS_NULL, n.operand()));
             // a column that is never NULL (id, primitive, nullable = false), unless its root is left-joined
             case Pred.IsNull n when n.operand() instanceof Expr.Column c && c.nonNull() && !c.association().contains(true)
                     && !nullableRoot(c.root()) -> Pred.Bool.FALSE;
-            case Pred.Truth t when isHostLike(t.operand()) -> bool(truthValue(eval(t.operand()), t));
+            case Pred.Truth t when isHostLike(t.operand()) -> bool((Boolean) decide(in -> truthValue(in[0], t), t.operand()));
             case Pred.Not n -> {
                 Pred x = fold(n.operand());
                 yield x instanceof Pred.Bool b ? bool(!b.value()) : x == n.operand() ? n : new Pred.Not(x);
@@ -1970,23 +2284,34 @@ public final class HqlRenderer {
      */
     private String like(Pred.Like l) {
         String x = value(l.value(), null);
-        Object t = l.text() instanceof Expr.Const c ? c.value() : eval(l.text());
+        if (l.ignoreCase()) x = "lower(" + x + ")";
+        String rhs = l.text() instanceof Expr.Const c
+                ? literal(new Expr.Const(likePattern(l, c.value()), org.objectweb.asm.Type.getType(String.class)), String.class)
+                : bindHost(in -> likePattern(l, in[0]), l.text());
+        return x + (l.negated() ? " not like " : " like ") + rhs + " escape '!'";
+    }
+
+    /**
+     * Makes the pattern of a text match: {@code %}, {@code _} and {@code !} in the text are escaped with {@code !},
+     * the text is made lower case for {@code ignoreCase}, and {@code %} is added on the open sides.
+     *
+     * <p>Example: {@code startsWith(p)} with {@code p = "50%"} gives {@code 50!%%}.
+     *
+     * @param l the match
+     * @param t the text, from the lambda code or captured
+     * @return the pattern
+     * @throws LambdaAnalysisException if the text is null (Java would throw)
+     */
+    private static String likePattern(Pred.Like l, Object t) {
         if (t == null) throw LqlMessage.LIKE_TEXT_NULL.exception(l.toString());
         String text = t.toString();
-        if (l.ignoreCase()) {
-            x = "lower(" + x + ")";
-            text = text.toLowerCase(java.util.Locale.ROOT);
-        }
+        if (l.ignoreCase()) text = text.toLowerCase(java.util.Locale.ROOT);
         String esc = text.replace("!", "!!").replace("%", "!%").replace("_", "!_");
-        String pattern = switch (l.kind()) {
+        return switch (l.kind()) {
             case PREFIX -> esc + "%";
             case SUFFIX -> "%" + esc;
             case ANY -> "%" + esc + "%";
         };
-        String rhs = l.text() instanceof Expr.Const
-                ? literal(new Expr.Const(pattern, org.objectweb.asm.Type.getType(String.class)), String.class)
-                : bindRaw(pattern);
-        return x + (l.negated() ? " not like " : " like ") + rhs + " escape '!'";
     }
 
     private String join(List<Pred> items, String sep) {
@@ -2004,7 +2329,7 @@ public final class HqlRenderer {
 
     private String cmp(CmpOp op, Expr a, Expr b, boolean nullSafe) {
         if (isHostLike(a) && isHostLike(b)) {
-            return javaCompare(op, eval(a), eval(b), nullSafe) ? "1=1" : "1=0";
+            return (Boolean) decide(in -> javaCompare(op, in[0], in[1], nullSafe), a, b) ? "1=1" : "1=0";
         }
         String whole = wholeNumberCompare(op, a, b);
         if (whole != null) return whole;
@@ -2018,9 +2343,11 @@ public final class HqlRenderer {
             if (!nonNull(a) || !nonNull(b)) sqlMeaning(text);
             return text;
         }
-        if ((op == CmpOp.EQ || op == CmpOp.NE) && ((isHostLike(a) && eval(a) == null) || (isHostLike(b) && eval(b) == null))) {
+        // at most one side is a value here: two values were decided above
+        Expr host = isHostLike(a) ? a : isHostLike(b) ? b : null;
+        if ((op == CmpOp.EQ || op == CmpOp.NE) && host != null && (Boolean) decide(IS_NULL, host)) {
             String nulled = value(a, peerType(b)) + " " + op.symbol() + " " + value(b, peerType(a));
-            nullCaptured(nulled, (isHostLike(a) && autoUnboxed(a)) || (isHostLike(b) && autoUnboxed(b)));
+            nullCaptured(nulled, autoUnboxed(host));
             return nulled;
         }
         String text = value(a, peerType(b)) + " " + op.symbol() + " " + value(b, peerType(a));
@@ -2062,30 +2389,88 @@ public final class HqlRenderer {
             return null;
         }
         Class<?> type = col.javaType();
-        if (!HostEvaluator.integral(type) || !(eval(host) instanceof Number n) || HostEvaluator.exactWhole(n, type) != null) return null;
-        java.math.BigDecimal d = HostEvaluator.decimal(n);
-        if (d == null) return null;                           // NaN and the infinities are rejected by the bind path
+        if (!HostEvaluator.integral(type)) return null;
+        CmpOp colOp = op;
+        Whole whole = (Whole) decide(in -> whole(colOp, type, in[0]), host);
+        if (whole == Whole.NOT_APPLICABLE) return null;
         String x = value(col, null);
-        java.math.BigDecimal bound = switch (op) {
+        if (whole == Whole.NEVER) return "1=0";
+        if (whole == Whole.ALWAYS) return x + " is not null";
+        return x + " " + op.symbol() + " " + bindHost(in -> rounded(colOp, type, in[0]), host);
+    }
+
+    /** What {@link #wholeNumberCompare} does with a captured value. */
+    private enum Whole {
+        /** Not a number that is not a whole number of the column type: the usual comparison. */
+        NOT_APPLICABLE,
+        /** No row matches: {@code 1=0}. */
+        NEVER,
+        /** Every row with a value matches: {@code col is not null}. */
+        ALWAYS,
+        /** The rounded value is bound: {@code col op :pN}. */
+        ROUNDED
+    }
+
+    /**
+     * Decides how an integer column is compared with a captured value (ROADMAP D80), as described at
+     * {@link #wholeNumberCompare}.
+     *
+     * <p>Example: {@code col = 2.5} gives {@link Whole#NEVER}; {@code col >= 2.5} gives {@link Whole#ROUNDED}; {@code
+     * col >= 2} gives {@link Whole#NOT_APPLICABLE}.
+     *
+     * @param op   the operator, written as {@code col op value}
+     * @param type the Java type of the column, a whole-number type
+     * @param v    the captured value
+     * @return the case
+     */
+    private static Whole whole(CmpOp op, Class<?> type, Object v) {
+        if (!(v instanceof Number n) || HostEvaluator.exactWhole(n, type) != null) return Whole.NOT_APPLICABLE;
+        java.math.BigDecimal d = HostEvaluator.decimal(n);
+        if (d == null) return Whole.NOT_APPLICABLE;          // NaN and the infinities are rejected by the bind path
+        java.math.BigDecimal bound = roundedBound(op, d);
+        // = never matches a whole number; <> matches every value (a NULL column still does not match: SQL meaning)
+        if (bound == null) return op == CmpOp.EQ ? Whole.NEVER : Whole.ALWAYS;
+        java.math.BigDecimal[] range = HostEvaluator.range(type);
+        boolean below = range != null && bound.compareTo(range[0]) < 0, above = range != null && bound.compareTo(range[1]) > 0;
+        boolean greater = op == CmpOp.GT || op == CmpOp.GE;
+        boolean always = false, never = false;
+        if (below) { if (greater) always = true; else never = true; }
+        if (above) { if (greater) never = true; else always = true; }
+        return never ? Whole.NEVER : always ? Whole.ALWAYS : Whole.ROUNDED;
+    }
+
+    /**
+     * Rounds a value that is not a whole number in the direction that keeps the result of {@code col op value}:
+     * down for {@code >} and {@code <=}, up for {@code >=} and {@code <}.
+     *
+     * <p>Example: 2.5 with {@code >=} gives 3.
+     *
+     * @param op the operator, written as {@code col op value}
+     * @param d  the value
+     * @return the rounded value, or {@code null} for {@code =} and {@code <>}
+     */
+    private static java.math.BigDecimal roundedBound(CmpOp op, java.math.BigDecimal d) {
+        return switch (op) {
             case GT, LE -> d.setScale(0, java.math.RoundingMode.FLOOR);
             case GE, LT -> d.setScale(0, java.math.RoundingMode.CEILING);
             default -> null;
         };
-        boolean always = false, never = false;
-        if (bound == null) {
-            // = never matches a whole number; <> matches every value (a NULL column still does not match: SQL meaning)
-            if (op == CmpOp.EQ) never = true; else always = true;
-        } else {
-            java.math.BigDecimal[] range = HostEvaluator.range(type);
-            boolean below = range != null && bound.compareTo(range[0]) < 0, above = range != null && bound.compareTo(range[1]) > 0;
-            boolean greater = op == CmpOp.GT || op == CmpOp.GE;
-            if (below) { if (greater) always = true; else never = true; }
-            if (above) { if (greater) never = true; else always = true; }
-        }
-        if (never) return "1=0";
-        if (always) return x + " is not null";
-        Object param = type == java.math.BigInteger.class ? bound.toBigIntegerExact() : HostEvaluator.convert(bound, type);
-        return x + " " + op.symbol() + " " + bindRaw(param);
+    }
+
+    /**
+     * Makes the bound value of a comparison that {@link #whole} decided as {@link Whole#ROUNDED}: the rounded value as
+     * the column type.
+     *
+     * <p>Example: 2.5 with {@code >=} and an {@code int} column gives the {@code Integer} 3.
+     *
+     * @param op   the operator, written as {@code col op value}
+     * @param type the Java type of the column
+     * @param v    the captured value, a number that is not a whole number of {@code type}
+     * @return the value to bind ({@code BigInteger} for a {@code BigInteger} column)
+     */
+    private static Object rounded(CmpOp op, Class<?> type, Object v) {
+        java.math.BigDecimal bound = roundedBound(op, HostEvaluator.decimal((Number) v));
+        return type == java.math.BigInteger.class ? bound.toBigIntegerExact() : HostEvaluator.convert(bound, type);
     }
 
     /**
@@ -2111,9 +2496,27 @@ public final class HqlRenderer {
 
     /**
      * Logs a comparison with a null captured value (LQL-4045): at DEBUG when the null came through javac's automatic
-     * unboxing (the author did not write a method call on it), else at WARN (D48).
+     * unboxing (the author did not write a method call on it), else at WARN (D48). The trace records the message.
+     *
+     * <p>Example: {@code o.getName() == name} with {@code name = null} logs {@code e0.name = :p1} at WARN.
+     *
+     * @param text        the condition text
+     * @param autoUnboxed {@code true} when the null came through automatic unboxing
      */
-    private static void nullCaptured(String text, boolean autoUnboxed) {
+    private void nullCaptured(String text, boolean autoUnboxed) {
+        if (trace != null) trace.log(RenderStep.LogKind.NULL_CAPTURED, text, autoUnboxed);
+        if (!quiet) logNullCaptured(text, autoUnboxed);
+    }
+
+    /**
+     * Writes the message of {@link #nullCaptured} without recording it; a replayed {@link RenderTemplate} writes it too.
+     *
+     * <p>Example: {@code logNullCaptured("e0.name = :p1", false)} logs {@code [LQL-4045] ...} at WARN.
+     *
+     * @param text        the condition text
+     * @param autoUnboxed {@code true} to log at DEBUG instead of WARN
+     */
+    static void logNullCaptured(String text, boolean autoUnboxed) {
         if (autoUnboxed) {
             if (LOG.isDebugEnabled()) LOG.debug("{}", LqlMessage.NULL_CAPTURED_COMPARE.format(text));
         } else if (LOG.isWarnEnabled()) {
@@ -2128,21 +2531,41 @@ public final class HqlRenderer {
 
     private static final java.util.Set<String> MIXED_LOGGED = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
-    /** D48: entity values are compared with the SQL meaning; tell (DEBUG, once per condition text) when NULL rows drop out. */
-    private static void sqlMeaning(String condition) {
+    /**
+     * D48: entity values are compared with the SQL meaning; tell (DEBUG, once per condition text) when NULL rows drop
+     * out. The trace records the message.
+     *
+     * <p>Example: {@code o.getCustomer() != c} logs {@code e0.customer <> :p1}.
+     *
+     * @param condition the condition text
+     */
+    private void sqlMeaning(String condition) {
+        if (trace != null) trace.log(RenderStep.LogKind.SQL_MEANING, condition, false);
+        if (!quiet) logSqlMeaning(condition);
+    }
+
+    /**
+     * Writes the message of {@link #sqlMeaning} without recording it (DEBUG, once per text); a replayed
+     * {@link RenderTemplate} writes it too.
+     *
+     * <p>Example: {@code logSqlMeaning("e0.customer <> :p1")}.
+     *
+     * @param condition the condition text
+     */
+    static void logSqlMeaning(String condition) {
         if (LOG.isDebugEnabled() && MEANING_LOGGED.add(condition)) LOG.debug("{}", LqlMessage.SQL_NULL_MEANING.format(condition));
     }
 
     private String nullSafeWithValue(CmpOp op, Expr column, Expr host) {
-        Object v = eval(host);
+        boolean isNull = (Boolean) decide(IS_NULL, host);
         String col = value(column, null);
-        if (v == null) {
+        if (isNull) {
             // D48: the SQL meaning, = NULL / <> NULL match no row; the value is known only now, so warn when it runs
-            String text = col + " " + op.symbol() + " " + bindRaw(null);
+            String text = col + " " + op.symbol() + " " + bindHost(NULL_VALUE, host);
             nullCaptured(text, autoUnboxed(host));
             return text;
         }
-        String param = host instanceof Expr.Const c ? literal(c, peerType(column)) : bind(v, peerType(column));
+        String param = host instanceof Expr.Const c ? literal(c, peerType(column)) : bindCaptured(host, peerType(column));
         if (op == CmpOp.EQ) return col + " = " + param;
         // an entity value compared with a non-null value: the SQL meaning (D48), a NULL column does not match
         if (!nonNull(column)) sqlMeaning(col + " <> " + param);
@@ -2150,7 +2573,7 @@ public final class HqlRenderer {
     }
 
     private String isNull(Expr e, boolean positive) {
-        if (isHostLike(e)) return (eval(e) == null) == positive ? "1=1" : "1=0";
+        if (isHostLike(e)) return (Boolean) decide(IS_NULL, e) == positive ? "1=1" : "1=0";
         return value(e, null) + (positive ? " is null" : " is not null");
     }
 
@@ -2159,7 +2582,7 @@ public final class HqlRenderer {
             return (positive ? "exists " : "not exists ") + subquery(q, null);
         }
         if (isHostLike(e)) {
-            return truthValue(eval(e), new Pred.Truth(e)) == positive ? "1=1" : "1=0";
+            return (Boolean) decide(in -> truthValue(in[0], new Pred.Truth(e)), e) == positive ? "1=1" : "1=0";
         }
         String x = value(e, null);
         if (positive) return x + " = true";
@@ -2192,6 +2615,83 @@ public final class HqlRenderer {
         throw LqlMessage.INTERNAL_ERROR.exception("IN operand " + v.getClass().getName());
     }
 
+    /** What {@link #in} does with a captured list. */
+    private enum InCase {
+        /** The list is empty. */
+        EMPTY,
+        /** An integer column and no element is a whole number of its type: no element can match. */
+        ALL_DROPPED,
+        /** An integer column and some elements are not whole numbers of its type: those are left out. */
+        FILTERED,
+        /** Not a column, of a whole-number type, and some elements are not whole numbers: written as literals. */
+        LITERALS,
+        /** The elements are converted and bound as one list. */
+        PLAIN,
+        /**
+         * Neither a collection nor an array (any other {@code Iterable}, such as a Kotlin progression). It may be read
+         * only once, so it is read one time into a list and the trace is poisoned.
+         */
+        ITERABLE
+    }
+
+    /**
+     * Decides how a captured IN list is written. Checks the list first, as Java would fail. Any other
+     * {@code Iterable} is not read here ({@link InCase#ITERABLE}), because it may be read only once.
+     *
+     * <p>Example: {@code List.of(1, 2.5)} for an {@code int} column gives {@link InCase#FILTERED}.
+     *
+     * @param v      the captured collection, array or {@code Iterable}
+     * @param column {@code true} when the other side is a plain column
+     * @param peer   the Java type of the other side, or {@code null}
+     * @return the case
+     * @throws LambdaAnalysisException if the list is null or has a null element
+     */
+    private static InCase inCase(Object v, boolean column, Class<?> peer) {
+        if (v == null) throw LqlMessage.IN_COLLECTION_NULL.exception();
+        if (!(v instanceof Collection<?>) && !v.getClass().isArray()) return InCase.ITERABLE;
+        Collection<?> c = inValues(v);
+        if (c.stream().anyMatch(Objects::isNull)) {
+            throw LqlMessage.IN_COLLECTION_NULL_ELEMENT.exception();
+        }
+        if (c.isEmpty()) return InCase.EMPTY;
+        boolean fraction = HostEvaluator.integral(peer)
+                && c.stream().anyMatch(o -> o instanceof Number n && HostEvaluator.exactWhole(n, peer) == null);
+        if (!fraction) return InCase.PLAIN;
+        if (!column) return InCase.LITERALS;
+        return inKept(c, peer).isEmpty() ? InCase.ALL_DROPPED : InCase.FILTERED;
+    }
+
+    /**
+     * Makes the bound list of {@link InCase#FILTERED}: the elements that are whole numbers of the column type (or not
+     * numbers), converted to that type.
+     *
+     * <p>Example: {@code List.of(1, 2.5, 3L)} for an {@code int} column gives {@code [1, 3]}.
+     *
+     * @param v    the captured collection or array, without null elements
+     * @param peer the Java type of the column
+     * @return the kept elements
+     */
+    private static List<Object> inKept(Object v, Class<?> peer) {
+        List<Object> kept = new ArrayList<>();
+        for (Object o : inValues(v)) if (!(o instanceof Number n) || HostEvaluator.exactWhole(n, peer) != null) kept.add(HostEvaluator.convert(o, peer));
+        return kept;
+    }
+
+    /**
+     * Makes the bound list of {@link InCase#PLAIN}: every element converted to the type of the other side.
+     *
+     * <p>Example: {@code new int[] {1, 2}} for a {@code Long} column gives {@code [1L, 2L]}.
+     *
+     * @param v    the captured collection or array, without null elements
+     * @param peer the Java type of the other side, or {@code null}
+     * @return the converted elements
+     */
+    private static List<Object> inList(Object v, Class<?> peer) {
+        List<Object> list = new ArrayList<>();
+        for (Object o : inValues(v)) list.add(HostEvaluator.convert(o, peer));
+        return list;
+    }
+
     private String in(Expr value, Expr values, boolean positive) {
         if (values instanceof Expr.Subquery q) {
             String x = value(value, null);
@@ -2199,13 +2699,16 @@ public final class HqlRenderer {
             if (!positive) sqlMeaning(x + " not in (subquery)");
             return x + (positive ? " in " : " not in ") + subquery(q, null);
         }
-        Object v = eval(values);
-        if (v == null) throw LqlMessage.IN_COLLECTION_NULL.exception();
-        Collection<?> c = inValues(v);
-        if (c.stream().anyMatch(Objects::isNull)) {
-            throw LqlMessage.IN_COLLECTION_NULL_ELEMENT.exception();
+        Class<?> peer = peerType(value);
+        boolean column = value instanceof Expr.Column;
+        InCase k = (InCase) decide(in -> inCase(in[0], column, peer), values);
+        Collection<?> once = null;          // an Iterable that is not a collection, read one time
+        if (k == InCase.ITERABLE) {
+            poison();                                     // read outside the traced steps
+            once = (Collection<?>) decide(in -> inValues(in[0]), values);    // poisoned: never replayed
+            k = inCase(once, column, peer);
         }
-        if (c.isEmpty()) {
+        if (k == InCase.EMPTY) {
             if (positive) return "1=0";
             // "not in" is meant only for rows that have the association, for an empty list too (the same rows as with a
             // list that matches nothing); a path with Kotlin ?. has no such check
@@ -2213,30 +2716,25 @@ public final class HqlRenderer {
             return step == null ? "1=1" : value(step, null) + " is not null";
         }
         String x = value(value, null);
-        List<Object> list = new ArrayList<>();
-        Class<?> peer = peerType(value);
         // an integer column and elements that are not whole numbers of its type (2.5, 1e20): those can never match,
         // so they are left out and the rest is bound as one list (ROADMAP D80; the database gives the same rows)
-        if (value instanceof Expr.Column && HostEvaluator.integral(peer)
-                && c.stream().anyMatch(o -> o instanceof Number n && HostEvaluator.exactWhole(n, peer) == null)) {
-            List<Object> kept = new ArrayList<>();
-            for (Object o : c) if (!(o instanceof Number n) || HostEvaluator.exactWhole(n, peer) != null) kept.add(HostEvaluator.convert(o, peer));
-            if (kept.isEmpty()) return positive ? "1=0" : x + " is not null";    // NOT IN: a NULL value still does not match
+        if (k == InCase.ALL_DROPPED) return positive ? "1=0" : x + " is not null";    // NOT IN: a NULL value still does not match
+        if (k == InCase.FILTERED) {
             if (!positive && !nonNull(value)) sqlMeaning(x + " not in (...)");
-            return x + (positive ? " in (" : " not in (") + bindRaw(kept) + ")";
+            String param = once != null ? bindRaw(inKept(once, peer)) : bindHost(in -> inKept(in[0], peer), values);
+            return x + (positive ? " in (" : " not in (") + param + ")";
         }
-        boolean exact = HostEvaluator.integral(peer)
-                && c.stream().anyMatch(o -> o instanceof Number n && HostEvaluator.exactWhole(n, peer) == null);
-        if (exact) {
+        if (k == InCase.LITERALS) {
+            poison();                                     // the values go into the text
+            Collection<?> c = once != null ? once : (Collection<?>) decide(in -> inValues(in[0]), values);    // poisoned: never replayed
             List<String> literals = new ArrayList<>();
-            for (Object o : c) literals.add(o instanceof Number n ? decimalLiteral(n) : bind(o, peer));
+            for (Object o : c) literals.add(o instanceof Number n ? decimalLiteral(n) : bindUntraced(o, peer));
             String text = String.join(", ", literals);
             if (positive) return x + " in (" + text + ")";
             if (!nonNull(value)) sqlMeaning(x + " not in (...)");
             return x + " not in (" + text + ")";
         }
-        for (Object o : c) list.add(HostEvaluator.convert(o, peer));
-        String param = bindRaw(list);
+        String param = once != null ? bindRaw(inList(once, peer)) : bindHost(in -> inList(in[0], peer), values);
         if (positive) return x + " in (" + param + ")";
         // D48: the SQL meaning; a NULL value is not "not in" the list
         if (!nonNull(value)) sqlMeaning(x + " not in (...)");
@@ -2250,14 +2748,13 @@ public final class HqlRenderer {
             case Expr.Column c -> path(c);
             case Expr.Root r -> aliasOf(r.root());                       // an entity in a select: select e1 (D70)
             case Expr.Host h -> {
-                Object v = eval(h);
-                if (v == null) {
+                if ((Boolean) decide(IS_NULL, h)) {
                     // D48: a null captured value is bound as NULL (SQL meaning: no row matches); known only now
-                    String p = bindRaw(null);
+                    String p = bindHost(NULL_VALUE, h);
                     nullCaptured(h.expr() + " -> " + p, h.autoUnboxed());
                     yield p;
                 }
-                yield bind(v, peer);
+                yield bindCaptured(h, peer);
             }
             case Expr.Const c -> literal(c, peer);
             // the parts of a calculation keep their own Java types: status / 2.0 compared with an int column stays / 2.0
@@ -2311,12 +2808,22 @@ public final class HqlRenderer {
      */
     private String operand(Expr e) {
         if (!(e instanceof Expr.Host h) || h.javaType() != java.math.BigDecimal.class) return value(e, null);
-        if (eval(h) instanceof java.math.BigDecimal d) {
-            java.math.BigDecimal bare = d.stripTrailingZeros();
-            if (bare.scale() > DECIMALS || bare.precision() - bare.scale() > 38 - DECIMALS) return decimalLiteral(d);
+        if (!(Boolean) decide(FITS_DECIMAL, h)) {
+            poison();                                     // the value goes into the text
+            return (String) decide(in -> decimalLiteral((java.math.BigDecimal) in[0]), h);     // poisoned: never replayed
         }
         return "cast(" + value(h, null) + " as BigDecimal(38," + DECIMALS + "))";
     }
+
+    /**
+     * Checks that a captured value of a calculation can be bound as {@code BigDecimal(38,10)} without cutting digits:
+     * it is not a {@code BigDecimal} (null), or it has at most 10 decimals and 28 digits before the point.
+     */
+    private static final RenderStep.Decision FITS_DECIMAL = in -> {
+        if (!(in[0] instanceof java.math.BigDecimal d)) return true;
+        java.math.BigDecimal bare = d.stripTrailingZeros();
+        return bare.scale() <= DECIMALS && bare.precision() - bare.scale() <= 38 - DECIMALS;
+    };
 
     /**
      * Writes a constant from the lambda code as an HQL literal.
@@ -2346,7 +2853,14 @@ public final class HqlRenderer {
             case java.math.BigDecimal bd -> bd.toPlainString() + "BD";
             case Character ch -> quote(String.valueOf(ch));
             case Enum<?> en -> en.getDeclaringClass().getName() + "." + en.name();
-            default -> bind(x, peer);
+            default -> {
+                // no literal form (NaN, a date): bound. The value comes from the lambda code, so it is the same on
+                // every call; the check and the conversion run again when the trace is replayed
+                Object y = bindable(model, x, peer);
+                if (HostEvaluator.integral(peer) && y instanceof Number n && !peer.isInstance(y)) yield decimalLiteral(n);
+                EntityModel m = model;
+                yield bindHost(in -> bindable(m, x, peer));
+            }
         };
     }
 
@@ -2404,15 +2918,80 @@ public final class HqlRenderer {
 
     // ------------------------------------------------------------------ helpers
 
-    private String bind(Object v, Class<?> type) {
-        // an entity is compared by its id (D82); Hibernate cannot bind one that was never saved
-        if (model.hasNoId(v)) throw LqlMessage.ENTITY_NOT_SAVED.exception(v.getClass().getSimpleName());
-        Object x = HostEvaluator.convert(v, type);
-        // 2.5 or 1e20 for a whole-number type that is not a plain column comparison (a comparison with a column is
-        // rounded and bound by wholeNumberCompare, D80): written as a decimal literal, so the database compares the
-        // value itself. Hibernate types the parameter as the column type and would refuse or cut it (D48 B8).
+    /**
+     * Binds a captured value that is not null, converted to the type of the other side.
+     * 2.5 or 1e20 for a whole-number type that is not a plain column comparison (a comparison with a column is
+     * rounded and bound by wholeNumberCompare, D80) is written as a decimal literal, so the database compares the
+     * value itself. Hibernate types the parameter as the column type and would refuse or cut it (D48 B8).
+     * A literal puts the value into the text, so the trace is poisoned.
+     *
+     * <p>Example: {@code o.getId() == id} with {@code id = 7} and a {@code Long} id binds {@code 7L} as {@code :p1}.
+     *
+     * @param host the captured value
+     * @param type the Java type of the other side, or {@code null}
+     * @return {@code :pN}, or a decimal literal such as {@code 2.5BD}
+     * @throws LambdaAnalysisException if the value is an entity that was never saved (D82)
+     */
+    private String bindCaptured(Expr host, Class<?> type) {
+        EntityModel m = model;
+        if (HostEvaluator.integral(type) && (Boolean) decide(in -> notOfType(m, in[0], type), host)) {
+            poison();                                     // the value goes into the text
+            return (String) decide(in -> decimalLiteral((Number) bindable(m, in[0], type)), host);     // poisoned: never replayed
+        }
+        return bindHost(in -> bindable(m, in[0], type), host);
+    }
+
+    /**
+     * Binds a value that is not read through {@link #decide} or {@link #bindHost} (keyset values, DML rows, the
+     * elements of an IN list written as literals), like {@link #bindCaptured}. The trace cannot replay it, so it is
+     * poisoned.
+     *
+     * <p>Example: the keyset value 150.0 for a {@code Double} key binds {@code :p1}.
+     *
+     * @param v    the value, not null
+     * @param type the Java type of the other side, or {@code null}
+     * @return {@code :pN}, or a decimal literal such as {@code 2.5BD}
+     * @throws LambdaAnalysisException if the value is an entity that was never saved (D82)
+     */
+    private String bindUntraced(Object v, Class<?> type) {
+        poison();
+        Object x = bindable(model, v, type);
         if (HostEvaluator.integral(type) && x instanceof Number n && !type.isInstance(x)) return decimalLiteral(n);
         return bindRaw(x);
+    }
+
+    /**
+     * Checks and converts a value to bind: an entity is compared by its id (D82), and Hibernate cannot bind one that
+     * was never saved.
+     *
+     * <p>Example: {@code bindable(model, 7, Long.class)} gives {@code 7L}.
+     *
+     * @param model entity information
+     * @param v     the value, not null
+     * @param type  the Java type of the other side, or {@code null}
+     * @return the converted value
+     * @throws LambdaAnalysisException if the value is an entity that was never saved
+     */
+    private static Object bindable(EntityModel model, Object v, Class<?> type) {
+        if (model.hasNoId(v)) throw LqlMessage.ENTITY_NOT_SAVED.exception(v.getClass().getSimpleName());
+        return HostEvaluator.convert(v, type);
+    }
+
+    /**
+     * Tells whether a value for a whole-number type is, after conversion, a number of another type (2.5, 1e20): then it
+     * is written as a decimal literal instead of bound.
+     *
+     * <p>Example: 2.5 for {@code Integer} gives {@code true}; 2 gives {@code false}.
+     *
+     * @param model entity information
+     * @param v     the value, not null
+     * @param type  a whole-number Java type
+     * @return {@code true} for a literal
+     * @throws LambdaAnalysisException if the value is an entity that was never saved (D82)
+     */
+    private static boolean notOfType(EntityModel model, Object v, Class<?> type) {
+        Object x = bindable(model, v, type);
+        return x instanceof Number && !type.isInstance(x);
     }
 
     /** A number as an HQL decimal literal, for example {@code 2.5BD} (D48 B8). */
@@ -2420,24 +2999,103 @@ public final class HqlRenderer {
         return java.util.Objects.requireNonNull(HostEvaluator.decimal(n)).toPlainString() + "BD";
     }
 
+    /**
+     * Adds a bind parameter. It records nothing: a caller other than {@link #bindHost} must poison the trace first.
+     *
+     * <p>Example: the first call gives {@code :p1}.
+     *
+     * @param v the value, may be null
+     * @return {@code :pN}
+     */
     private String bindRaw(Object v) {
         String name = "p" + (params.size() + 1);
         params.put(name, v);
         return ":" + name;
     }
 
+    /** A decision: the value is null. */
+    private static final RenderStep.Decision IS_NULL = in -> in[0] == null;
+
+    /** A decision whose outcome is the value itself; used only after {@link #poison()} to put a value into the text. */
+    private static final RenderStep.Decision VALUE = in -> in[0];
+
+    /** A conversion that binds NULL (for a null captured value, D48). */
+    private static final RenderStep.Conversion NULL_VALUE = in -> null;
+
+    /**
+     * Reads captured values and makes a decision from them. This and {@link #bindHost} are the only places that read
+     * captured values, so the trace sees every value the text depends on. The caller must branch on the returned
+     * outcome, not on the values, so a replay that calls the same {@code fn} gets the same answer.
+     *
+     * <p>Example: {@code (Boolean) decide(IS_NULL, host)} tells whether {@code host} is null.
+     *
+     * @param fn the decision; it must use only fixed information (operators, types, nodes, {@code model}), never
+     *           captured values or parameter numbers of this call
+     * @param in the places to read, in the order of {@code fn}'s input array
+     * @return what {@code fn} returned
+     * @throws LambdaAnalysisException if a value cannot be computed, or {@code fn} throws it
+     */
+    private Object decide(RenderStep.Decision fn, Expr... in) {
+        Object[] values = new Object[in.length];
+        int[] slots = trace == null ? null : new int[in.length];
+        for (int i = 0; i < in.length; i++) {
+            if (slots != null) slots[i] = trace.slot(captured, in[i]);
+            values[i] = read(in[i]);
+        }
+        Object outcome = fn.decide(values);
+        if (slots != null) trace.decide(fn, slots, outcome);
+        return outcome;
+    }
+
+    /**
+     * Reads captured values, converts them to one value and binds it as a parameter. Only {@code :pN} goes into the
+     * text, so the same text fits every value.
+     *
+     * <p>Example: {@code bindHost(in -> likePattern(l, in[0]), l.text())} binds {@code Ki%} for {@code startsWith(p)}.
+     *
+     * @param fn the conversion; it must use only fixed information (operators, types, nodes, {@code model}), never
+     *           captured values or parameter numbers of this call
+     * @param in the places to read, in the order of {@code fn}'s input array (none for a value from the lambda code)
+     * @return {@code :pN}
+     * @throws LambdaAnalysisException if a value cannot be computed, or {@code fn} throws it
+     */
+    private String bindHost(RenderStep.Conversion fn, Expr... in) {
+        Object[] values = new Object[in.length];
+        int[] slots = trace == null ? null : new int[in.length];
+        for (int i = 0; i < in.length; i++) {
+            if (slots != null) slots[i] = trace.slot(captured, in[i]);
+            values[i] = read(in[i]);
+        }
+        String param = bindRaw(fn.convert(values));
+        if (slots != null) trace.bind(param.substring(1), fn, slots);
+        return param;
+    }
+
+    /**
+     * Marks this rendering as not replayable, because a captured value goes into the text (a literal) or a value is
+     * read or bound outside {@link #decide} and {@link #bindHost}. Does nothing without a trace.
+     *
+     * <p>Example: a {@code BigDecimal} with 12 decimals in a calculation is written as a literal and poisons the trace.
+     */
+    private void poison() {
+        if (trace != null) trace.poison();
+    }
+
     /**
      * Computes a captured value once per rendering, however often the renderer needs it: {@code n.incrementAndGet()} in a
      * condition runs one time, as in Java. The key is the place in the lambda (the node itself) and the captured values
-     * of that lambda object, so each row of a batch insert has its own values.
+     * of that lambda object, so each row of a batch insert has its own values. Only {@link #decide} and
+     * {@link #bindHost} call this.
      *
      * @param e an expression without entity parts
      * @return the value, may be null
      */
-    private Object eval(Expr e) {
+    private Object read(Expr e) {
         if (e instanceof Expr.Const) return evaluator.eval(e, captured);
         Object known = evaluated.get(captured, e);
         if (known != EvalMemo.NONE) return known;
+        if (quiet) throw new AssertionError("HQL shape cache: the rendering reads a captured value that the template"
+                + " did not read, so it would be computed again: " + e);
         Object v = evaluator.eval(e, captured);
         evaluated.put(captured, e, v);
         return v;

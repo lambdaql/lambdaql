@@ -105,6 +105,14 @@ where (o1_0.status=1 or c1_0.name='Kim') and o1_0.price>?
 lambdaQL은 람다 표현식마다 분석 결과를 캐시하므로 바이트 opcode는 한 번만 읽고 분석합니다.   
 새 JVM의 첫 호출은 람다 표현식 분석 때문에 JPQL보다 약 26ms 더 걸리지만, 그 이후 쿼리마다 더해지는 비용은 약 0.5~3µs로 매우 적습니다(H2 실측, [벤치마크](../../design/BENCHMARK.md)).
 
+조회 쿼리는 HQL 텍스트와 파라미터 배치도 캐시합니다.
+같은 형태의 다음 호출은 캡처 값만 계산해 파라미터를 채웁니다.
+캡처 값에 따라 HQL이 달라지는 경우(`null` 비교, 빈 IN 목록 등)는 HQL을 따로 만듭니다.
+
+update, delete, insert, keyset 페이징, 파생 테이블, CTE, `union`에는 이 캐시를 쓰지 않습니다.
+정렬에서는 외부 정렬(경로 문자열로 만든 `SortSpec`, Spring `Sort`)과 `orderBy(key, Direction)`에 이 캐시를 쓰지 않습니다.
+람다 표현식으로 만든 `SortSpec`은 캐시합니다.
+JVM 시스템 속성 `-Dlambdaql.hqlCache=false`를 주면 이 캐시가 꺼집니다(기본값은 켜짐).
 
 lambdaQL에 전달하는 Kotlin 람다 표현식 리터럴은 Java 람다 표현식과 같은 종류의 직렬화 가능한 람다 표현식으로 컴파일됩니다.
 그래서 하나의 엔진으로 두 언어를 모두 읽을 수 있습니다.

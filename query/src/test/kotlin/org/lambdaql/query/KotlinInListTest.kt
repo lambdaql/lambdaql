@@ -96,6 +96,42 @@ class KotlinInListTest {
         assertEquals(kotlinIds { it.status in shortArrayOf(1, 3) }, ids(shorts.toList()))
     }
 
+    /**
+     * An `Iterable` that can be read only once, like `Iterable { iterator }` or `stream::iterator`.
+     * A second read fails, so the test finds a renderer that reads the values more than once.
+     */
+    private class OnceIterable<T>(private val values: List<T>) : Iterable<T> {
+        private var used = false
+
+        override fun iterator(): Iterator<T> {
+            check(!used) { "read twice" }
+            used = true
+            return values.iterator()
+        }
+    }
+
+    @Test
+    fun iterableReadOnce() {
+        // each query renders once, so each gets its own Iterable
+        val plainOnce = OnceIterable(listOf(1, 3))
+        val plain = qb.from(Order::class.java).where { it.cnt in plainOnce }.toHql()
+        val plainList = qb.from(Order::class.java).where { it.cnt in listOf(1, 3) }.toHql()
+        assertEquals(plainList.hql(), plain.hql())
+        assertEquals(plainList.parameters(), plain.parameters())
+        val rowsOnce = OnceIterable(listOf(1, 3))
+        assertEquals(kotlinIds { it.cnt in listOf(1, 3) }, ids(qb.from(Order::class.java).where { it.cnt in rowsOnce }.toList()))
+
+        // an integer column and an element that is not a whole number: 2.5 is left out, 1 and 3 are bound
+        val wholeOnce = OnceIterable<Number>(listOf(1, 2.5, 3))
+        val whole = qb.from(Order::class.java).where { it.cnt in wholeOnce }.toHql()
+        val wholeList = qb.from(Order::class.java).where { it.cnt in listOf<Number>(1, 2.5, 3) }.toHql()
+        assertEquals("select e0 from Order e0 where e0.cnt in (:p1)", whole.hql())
+        assertEquals(wholeList.hql(), whole.hql())
+        assertEquals(wholeList.parameters(), whole.parameters())
+        val wholeRowsOnce = OnceIterable<Number>(listOf(1, 2.5, 3))
+        assertEquals(kotlinIds { it.cnt in listOf(1, 3) }, ids(qb.from(Order::class.java).where { it.cnt in wholeRowsOnce }.toList()))
+    }
+
     /** Minimal Spring context: the datasource chosen by application-test.yaml and the test entities. */
     @EnableAutoConfiguration
     @AutoConfigurationPackage(basePackages = ["org.lambdaql.query"])

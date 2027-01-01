@@ -173,6 +173,17 @@ public class OrderedSelectQuery<T> {
     }
 
     /**
+     * Builds the HQL like {@link #toHql()}, without the HQL shape cache: every call renders. For tests that compare
+     * the cached result with a plain render. Not public API.
+     *
+     * @return the HQL and its parameters
+     */
+    RenderedQuery toHqlWithoutCache() {
+        return renderer().withShapeCache(null).withKeyset(keyset)
+                .select(entityClass, wheres, sorts, isPaged());
+    }
+
+    /**
      * Runs the query and returns the rows in order.
      *
      * <p>Example (from the test <a href="https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/SortQueryTest.java">SortQueryTest</a>):
@@ -287,6 +298,11 @@ public class OrderedSelectQuery<T> {
 
     private List<HqlRenderer.JoinBound> joins = List.of();
 
+    /** The sort keys, one entry per sort lambda. Not public API. */
+    List<HqlRenderer.SortBound> sorts() {
+        return sorts;
+    }
+
     /** Sets the entity joins of a join query; the joined entities are roots 1, 2 ... Not public API. */
     OrderedSelectQuery<T> withJoins(List<HqlRenderer.JoinBound> joins) {
         this.joins = List.copyOf(joins);
@@ -323,7 +339,7 @@ public class OrderedSelectQuery<T> {
         // used only by the entity select, whose rows are main entities only (D87 5.3)
         fetchPlan.requireMainEntity(roots());
         return new HqlRenderer(context.model(), entityClass.getClassLoader()).withJoins(joins).withDistinct(distinct)
-                .withFetch(fetchPlan.toOne());
+                .withFetch(fetchPlan.toOne()).withShapeCache(context.shapeCache());
     }
 
     // ------------------------------------------------------------------ query hints (ROADMAP D86)

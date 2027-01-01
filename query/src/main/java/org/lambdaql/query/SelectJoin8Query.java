@@ -176,7 +176,7 @@ public class SelectJoin8Query<T, U, V, W, X, Y, Z, A> {
         } else {
             var ref = QueryContext.read(condition);
             this.joinBounds.add(new HqlRenderer.JoinBound(entity, left,
-                    new HqlRenderer.Bound(base.context().analyzeWhere(ref, roots()), ref.capturedArgs()), source));
+                    new HqlRenderer.Bound(base.context().analyzeWhere(ref, roots()), ref.capturedArgs(), ref.lambdaClass()), source));
         }
         base.withJoins(joinBounds);
     }
@@ -216,7 +216,7 @@ public class SelectJoin8Query<T, U, V, W, X, Y, Z, A> {
      */
     public SelectJoin8Query<T, U, V, W, X, Y, Z, A> where(Where<T, U, V, W, X, Y, Z, A> condition) {
         var ref = QueryContext.read(condition);
-        base.addWhere(new HqlRenderer.Bound(base.context().analyzeWhere(ref, roots()), ref.capturedArgs()));
+        base.addWhere(new HqlRenderer.Bound(base.context().analyzeWhere(ref, roots()), ref.capturedArgs(), ref.lambdaClass()));
         return this;
     }
 
@@ -320,7 +320,7 @@ public class SelectJoin8Query<T, U, V, W, X, Y, Z, A> {
         var items = base.context().analyzeSortBy(ref, roots());
         if (base.isDistinct()) SelectJoinQuery.distinctKeys(items);
         OrderedJoin8Query<T, U, V, W, X, Y, Z, A> q = new OrderedJoin8Query<>(base.entityClass(), base.context(), base.wheres(),
-                List.of(new HqlRenderer.SortBound(items, ref.capturedArgs())), joinBounds, roots());
+                List.of(new HqlRenderer.SortBound(items, ref.capturedArgs(), false, ref.lambdaClass())), joinBounds, roots());
         q.withHints(base.hints());
         q.withFetch(base.fetchPlan());
         q.withDistinct(base.isDistinct());

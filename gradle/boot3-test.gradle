@@ -41,6 +41,8 @@ def testBoot3 = tasks.register('testBoot3', Test) {
 	systemProperty 'lql.db', System.getProperty('lql.db', 'h2')
 	systemProperty 'lql.sql.update', System.getProperty('lql.sql.update', 'false')
 	if (project.ext.has('boot3SqlDir')) systemProperty 'lql.sql.dir', project.ext.boot3SqlDir
+	// verify mode of the HQL shape cache: every cached query is also rendered and compared (spec 7.1)
+	systemProperty 'lambdaql.hqlCache.verify', 'true'
 	// one database schema is shared, so this task never runs at the same time as the other test tasks
 	mustRunAfter tasks.test
 	doFirst {
