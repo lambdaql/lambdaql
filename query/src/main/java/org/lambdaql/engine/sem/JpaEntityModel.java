@@ -24,6 +24,13 @@ public final class JpaEntityModel implements EntityModel {
     private final Map<String, Optional<Property>> cache = new ConcurrentHashMap<>();
 
     /**
+     * The answer of {@link #isEntity(Class)} by class. The metamodel answers "not an entity" with an exception, and
+     * every bound value is checked on every query (D82), so asking it again each time cost about 0.7 µs per value
+     * (benchmark, 2027-01-01).
+     */
+    private final Map<Class<?>, Boolean> entities = new ConcurrentHashMap<>();
+
+    /**
      * Creates a model that reads the given metamodel.
      *
      * @param metamodel the JPA metamodel, from {@code EntityManagerFactory.getMetamodel()}
@@ -32,15 +39,25 @@ public final class JpaEntityModel implements EntityModel {
         this.metamodel = metamodel;
     }
 
-    /** {@inheritDoc} */
+    /**
+     * {@inheritDoc}
+     *
+     * <p>The answer is kept per class, so the metamodel is asked once per class.
+     */
     @Override
     public boolean isEntity(Class<?> type) {
+        Boolean known = entities.get(type);
+        if (known != null) return known;
+        boolean entity;
         try {
             metamodel.entity(type);
-            return true;
+            entity = true;
         } catch (IllegalArgumentException e) {
-            return false;
+            entity = false;
         }
+        // putIfAbsent runs no lookup under the map lock, so a virtual thread is not held there
+        entities.putIfAbsent(type, entity);
+        return entity;
     }
 
     /** {@inheritDoc} */
