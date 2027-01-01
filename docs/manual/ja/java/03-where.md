@@ -227,6 +227,68 @@ assertEquals("select e0 from Order e0 where :p1 <= e0.updateAt and e0.updateAt <
 
 コード例: [`TimeCompareTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/TimeCompareTest.java)（`is-after`、`between`）
 
+<a id="351-date-functions"></a>
+### 3.5.1 日付と時刻の関数
+
+エンティティの `LocalDate`、`LocalDateTime` の値に対するメソッドは、HQL の標準関数になります。
+`where`、`select`、`groupBy`、`orderBy`、`set` で使えます。
+
+<!-- region: DateFunctionTest.java#date-where -->
+```java
+SelectQuery<Order> q = qb.from(Order.class).where(o -> o.getUpdateAt().getYear() == 2026 && o.getUpdateAt().getMonthValue() >= 2);
+assertEquals("select e0 from Order e0 where year(e0.updateAt) = 2026 and month(e0.updateAt) >= 2", q.toHql().hql());
+```
+
+| Java | HQL |
+|---|---|
+| `getYear()` | `year(x)` |
+| `getMonthValue()` | `month(x)` |
+| `getDayOfMonth()` | `day(x)` |
+| `getHour()`、`getMinute()` | `hour(x)`、`minute(x)` |
+| `getSecond()` | `cast(floor(second(x)) as Integer)` |
+| `toLocalDate()` | `cast(trunc(x, day) as LocalDate)` |
+| `plusDays(n)` | `timestampadd(day, n, x)` |
+| `minusDays(n)` | `timestampadd(day, -n, x)` |
+
+`plus` と `minus` は `Weeks`、`Days`、`Hours`、`Minutes`、`Seconds` をサポートします。
+`Months` と `Years` は `LocalDate` でのみサポートします。`LocalDateTime` では `toLocalDate().plusMonths(n)` と書きます。
+
+月ごとの集計では、同じ値を `groupBy` のキーと `select` に書きます。
+
+<!-- region: DateFunctionTest.java#date-group -->
+```java
+ValueQuery<Month> q = qb.from(Order.class)
+        .where(o -> o.getUpdateAt() != null)
+        .groupBy(o -> List.of(o.getUpdateAt().getYear(), o.getUpdateAt().getMonthValue()))
+        .select(o -> new Month(o.getUpdateAt().getYear(), o.getUpdateAt().getMonthValue(), Agg.count()));
+assertEquals("select year(e0.updateAt), month(e0.updateAt), count(*) from Order e0 where e0.updateAt is not null"
+        + " group by year(e0.updateAt), month(e0.updateAt)", q.toHql().hql());
+```
+
+<!-- region: DateFunctionTest.java#to-local-date -->
+```java
+SelectQuery<Order> q = qb.from(Order.class).where(o -> o.getUpdateAt().toLocalDate().equals(day));
+assertEquals("select e0 from Order e0 where cast(trunc(e0.updateAt, day) as LocalDate) = :p1", q.toHql().hql());
+```
+
+<!-- region: DateFunctionTest.java#plus-days -->
+```java
+// orders whose 30 days are over
+SelectQuery<Order> q = qb.from(Order.class).where(o -> o.getUpdateAt().plusDays(30).isBefore(now));
+assertEquals("select e0 from Order e0 where timestampadd(day, 30, e0.updateAt) < :p1", q.toHql().hql());
+```
+
+- `x` が NULL の場合、Java では `NullPointerException` が発生しますが、SQL の関数の結果は NULL です。その行は条件に一致しません。
+- `OffsetDateTime`、`ZonedDateTime`、`Instant` はタイムゾーンによって結果が変わるため、サポートしません（`LQL-3008`）。
+- `LocalDateTime` の `plusMonths` と `plusYears`（`minus` を含む）はサポートしません（`LQL-3008`）。Oracle 向けの Hibernate の SQL が時刻を `00:00` に変えるためです（実測）。比較では、値の側で月を計算します。
+- `toLocalTime()`、`getDayOfWeek()`、`getDayOfYear()`、`getNano()` はサポートしません（`LQL-3008`）。
+
+**インデックス。** `where` でカラムに日付の関数を適用すると、そのカラムの通常のインデックスは使えません。
+lambdaQL は `LQL-5001` を `WARN` レベルで記録し、`SargableMode.STRICT` では解析が失敗します（`LQL-3066`）。
+年や月で行を選ぶときは範囲の条件（`!o.getUpdateAt().isBefore(from) && o.getUpdateAt().isBefore(to)`）を、日数を加えるときは値の側の計算（`o.getUpdateAt().isBefore(now.minusDays(30))`）をおすすめします。
+
+コード例: [`DateFunctionTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/DateFunctionTest.java)（`date-where`、`date-group`、`to-local-date`、`plus-days`）。
+
 <a id="36-numbers"></a>
 ## 3.6 数値
 
@@ -264,6 +326,60 @@ assertEquals(Map.of("p1", 3), captured.parameters());          // cnt >= 2.5 is 
 キャプチャした `NaN` や `Infinity` の値は、クエリの実行時に拒否されます。
 
 コード例: [`SqlMeaningTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/SqlMeaningTest.java)（`whole-number`）
+
+<a id="361-bigdecimal"></a>
+### 3.6.1 `BigDecimal` の計算
+
+`BigDecimal` の計算メソッドは SQL の演算子になります。
+
+<!-- region: BigDecimalTest.java#decimal-where -->
+```java
+BigDecimal fee = new BigDecimal("0.5"), limit = new BigDecimal("20.5");
+// BigDecimal methods become SQL operators; compareTo is the comparison. The cast keeps all decimals of fee
+SelectQuery<Ledger> q = qb.from(Ledger.class).where(l -> l.getAmount().add(fee).compareTo(limit) >= 0);
+assertEquals("select e0 from Ledger e0 where (e0.amount + cast(:p1 as BigDecimal(38,10))) >= :p2", q.toHql().hql());
+```
+
+| Java | HQL |
+|---|---|
+| `a.add(b)`、`a.subtract(b)`、`a.multiply(b)` | `a + b`、`a - b`、`a * b` |
+| `a.negate()` | `-a` |
+| `BigDecimal.valueOf(n)`（`int`、`long`） | `cast(n as BigDecimal)`。もう一方が小数の場合は `n` |
+| `a.doubleValue()` | `cast(a as Double)` |
+
+金額と数量の積は、`select`、`orderBy`、集約、`set` で使えます。
+
+<!-- region: BigDecimalTest.java#decimal-select -->
+```java
+// a whole-number column becomes a BigDecimal with BigDecimal.valueOf
+ValueQuery<Line> q = qb.from(Ledger.class)
+        .orderBy(l -> desc(l.getAmount().multiply(BigDecimal.valueOf(l.getCnt()))))
+        .select(l -> new Line(l.getId(), l.getAmount().multiply(BigDecimal.valueOf(l.getCnt()))));
+assertEquals("select e0.id, (e0.amount * e0.cnt) from Ledger e0 order by (e0.amount * e0.cnt) desc nulls last", q.toHql().hql());
+```
+
+<!-- region: BigDecimalTest.java#decimal-sum -->
+```java
+ValueQuery<Money> sum = qb.from(Ledger.class)
+        .select(l -> new Money(Agg.sum(l.getAmount().multiply(BigDecimal.valueOf(l.getCnt())))));
+assertEquals("select sum((e0.amount * e0.cnt)) from Ledger e0", sum.toHql().hql());
+```
+
+<!-- region: BigDecimalTest.java#decimal-update -->
+```java
+BigDecimal rate = new BigDecimal("1.1");
+ExecutableUpdate<Ledger> u = qb.update(Ledger.class)
+        .set(l -> l.setAmount(l.getAmount().multiply(rate)))
+        .where(l -> l.getCnt() >= 2);
+assertEquals("update Ledger e0 set e0.amount = (e0.amount * cast(:p1 as BigDecimal(38,10))) where e0.cnt >= 2", u.toHql().hql());
+```
+
+- 計算に使うキャプチャした値は `cast(:p1 as BigDecimal(38,10))` と書きます。型を指定しないと、データベースが値を隣のカラムの桁数に丸めることがあります。`numeric(12,2)` のカラムの隣の `1.001` が `1.00` になる場合です。
+- 小数の桁数が 10 を超えるか、整数の桁数が 28 を超えるキャプチャした値は、値をそのままリテラルとして書きます。この場合、値ごとに SQL 文が変わります。
+- 結果の小数の桁数（scale）はデータベースが決めます。結果を比較するときは `compareTo` を使います。
+- `divide`、`setScale`、`intValue()`、`BigDecimal.valueOf(double)` はサポートしません（`LQL-3008`）。`divide` の結果は、桁数と丸めのルールがデータベースごとに異なります。
+
+コード例: [`BigDecimalTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/BigDecimalTest.java)（`decimal-where`、`decimal-select`、`decimal-sum`、`decimal-update`）。
 
 <a id="37-strings"></a>
 ## 3.7 文字列

@@ -15,6 +15,7 @@
 - 値クエリの `distinct`、ページング、結果メソッド
 - 他のエンティティとの明示的な結合（`join`、`leftJoin`、`crossJoin`）
 - FROM 句のサブクエリ（派生テーブル）と CTE（`with`）
+- ウィンドウ関数（`rank`、`row_number`、累計）と `UNION`
 
 <a id="contents"></a>
 ## 目次
@@ -29,8 +30,10 @@
 - [6.8 明示的な結合](#68-explicit-joins)
 - [6.9 派生テーブル（FROM の中のサブクエリ）](#69-derived-table-subquery-in-from)
 - [6.10 CTE（`with`）](#610-cte-with)
-- [6.11 ルール J1〜J8](#611-rules-j1-to-j8)
-- [6.12 サポートしないもの](#612-not-in-v01)
+- [6.11 ウィンドウ関数（`Win`）](#611-window-functions)
+- [6.12 `UNION`](#612-union)
+- [6.13 ルール J1〜J8](#613-rules-j1-to-j8)
+- [6.14 サポートしないもの](#614-not-supported)
 
 ---
 
@@ -224,7 +227,7 @@ where o1_0.status=1
 | `count` | `0` |
 
 これは通常の SQL の動作です。
-NULL がプリミティブのコンストラクター引数（`double`、`long`）に入ると、lambdaQL は `IllegalStateException` を投げます。メッセージには、該当する引数と、ラッパー型（`Double`、`Long`）を使うようにという案内が含まれます。例は [6.11](#611-rules-j1-to-j8) にあります。
+NULL がプリミティブのコンストラクター引数（`double`、`long`）に入ると、lambdaQL は `IllegalStateException` を投げます。メッセージには、該当する引数と、ラッパー型（`Double`、`Long`）を使うようにという案内が含まれます。例は [6.13](#613-rules-j1-to-j8) にあります。
 
 コード例: [`ProjectionTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/ProjectionTest.java)（`total`）。
 
@@ -314,7 +317,7 @@ ValueQuery<CustomerCount> q = qb.from(Order.class)
 
 たとえば、`groupBy(o -> o.getCustomer().getId())` の後に、グループのキーでない `o.getStatus()` を `select` に書くと、`TranslationException`（`LQL-3035`）が発生します。
 
-例は [6.11](#611-rules-j1-to-j8) にあります。
+例は [6.13](#613-rules-j1-to-j8) にあります。
 
 <a id="keys-chosen-by-a-condition"></a>
 ### 条件で選ぶキー（`case when`）
@@ -715,6 +718,30 @@ long distinctOrders = qb.from(Order.class)
         .count();
 ```
 
+<a id="group-a-join"></a>
+### 結合結果のグループ化
+
+結合クエリでも `groupBy`、`having`、`select` を使えます。ラムダ式は、結合した順にすべてのエンティティを受け取ります。
+キーの形とルールは、エンティティ 1 つのグループ化（[6.5](#65-group-by)）と同じです。
+
+<!-- region: JoinQueryTest.java#join-group -->
+```java
+ValueQuery<CustomerSum> q = qb.from(Order.class)
+        .join(Customer.class, (o, c) -> o.getCustomer() == c)
+        .where((o, c) -> o.isActive())
+        .groupBy((o, c) -> c.getName())
+        .having((o, c) -> Agg.sum(o.getPrice()) > 100)
+        .select((o, c) -> new CustomerSum(c.getName(), Agg.count(), Agg.sum(o.getPrice())));
+assertEquals("select e1.name, count(*), sum(e0.price) from Order e0 join Customer e1 on e0.customer = e1"
+        + " where e0.active = true group by e1.name having sum(e0.price) > 100.0", q.toHql().hql());
+```
+
+- 集約は、結合した後の SQL の行を数えます。項目が 2 つある注文を `Item` と結合すると、`Agg.count()` は 2 になり、`Agg.sum(注文の金額)` には同じ金額が 2 回加算されます。エンティティを 1 回ずつ数えるときは `Agg.countDistinct(...)` を使います。金額の合計は、`exists` サブクエリで結合を置き換えるか、[6.9](#69-derived-table-subquery-in-from) の派生テーブルで先に集計します。
+- `leftJoin` で相手のない行のキーは NULL で、それらの行は 1 つのグループになります。
+- `distinct()` の後では `groupBy` を使えません（`LQL-3079`）。グループごとの行はすでに 1 つです。
+
+コード例: [`JoinQueryTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/JoinQueryTest.java)（`join-group`）。
+
 <a id="join-a-derived-table-or-cte"></a>
 ### 派生テーブルと CTE の結合
 
@@ -773,7 +800,7 @@ assertEquals("with t as (select d0.customer.id as customerId, sum(d0.price) as t
 
 | 呼び出しの後 | メソッド |
 |---|---|
-| `join`、`leftJoin`、`crossJoin` | `where`、`join` / `leftJoin` / `crossJoin`（エンティティ 10 個まで、派生テーブルと CTE を含む）、`distinct`、`orderBy`、`select`、`limit`、`toList`、`toSet`、`first`、`count`、`exists`、`toHql` |
+| `join`、`leftJoin`、`crossJoin` | `where`、`join` / `leftJoin` / `crossJoin`（エンティティ 10 個まで、派生テーブルと CTE を含む）、`distinct`、`groupBy`、`orderBy`、`select`、`limit`、`toList`、`toSet`、`first`、`count`、`exists`、`toHql` |
 | `orderBy((o, c) -> ...)` | `select`、`limit`、`offset`、`toList`、`first`、その他のソート済みクエリのメソッド（[4. ソートとページング](04-order-paging.md)） |
 
 サブクエリの中の結合は [5. サブクエリ](05-subquery.md#joins-inside-a-subquery) を参照してください。
@@ -863,6 +890,8 @@ assertEquals("LQL-3064", assertThrows(LambdaQLException.class,
 
 エンティティの `@SQLRestriction` と `@SoftDelete` の条件は、エンティティの結合の `on` と派生テーブルの中にも Hibernate が付けます（MariaDB 10.11、Oracle 23.26 で実測）。lambdaQL はこの条件を別に扱いません。
 
+行の型のコンポーネント名がデータベースの予約語（`rank`、`year`、`order` など）の場合は、カラム名の末尾に `_` を付けます（`rank_`）。結果のオブジェクトとラムダ式には影響しません。
+
 コード例: [`DerivedQueryTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/DerivedQueryTest.java)（`derived`、`select`、`inner-limit`、`rules`）。
 
 ---
@@ -900,8 +929,179 @@ MariaDB と Oracle は本物の `with` を実行します。カラムのリス�
 
 ---
 
-<a id="611-rules-j1-to-j8"></a>
-## 6.11 ルール J1〜J8
+<a id="611-window-functions"></a>
+## 6.11 ウィンドウ関数（`Win`）
+
+ウィンドウ関数は、行をまとめずに、順位、通し番号、累計、全体の合計を各行の横に取得します。
+`Win` で範囲を決め、最後に関数を呼びます。
+
+<!-- region: WindowFunctionTest.java#rank -->
+```java
+// the place of each order among the orders of its customer
+ValueQuery<Ranked> q = qb.from(Order.class)
+        .orderBy(o -> asc(o.getId()))
+        .select(o -> new Ranked(o.getId(), o.getCustomer().getId(), o.getPrice(),
+                Win.partitionBy(o.getCustomer().getId()).orderBy(desc(o.getPrice())).rank(),
+                Win.partitionBy(o.getCustomer().getId()).orderBy(desc(o.getPrice())).denseRank()));
+assertEquals("select e0.id, e0.customer.id, e0.price,"
+        + " rank() over (partition by e0.customer.id order by e0.price desc),"
+        + " dense_rank() over (partition by e0.customer.id order by e0.price desc)"
+        + " from Order e0 order by e0.id asc", q.toHql().hql());
+```
+
+通し番号は `rowNumber()` で求めます。
+
+<!-- region: WindowFunctionTest.java#row-number -->
+```java
+// no partition: one number over all orders. The id makes the order of equal prices fixed
+ValueQuery<Numbered> q = qb.from(Order.class)
+        .orderBy(o -> asc(o.getId()))
+        .select(o -> new Numbered(o.getId(), Win.orderBy(desc(o.getPrice()).asc(o.getId())).rowNumber()));
+assertEquals("select e0.id, row_number() over (order by e0.price desc, e0.id asc) from Order e0 order by e0.id asc", q.toHql().hql());
+```
+
+ソートがある `sum` は累計です。
+
+<!-- region: WindowFunctionTest.java#running -->
+```java
+// a running total: with an order, the sum ends at the row itself
+ValueQuery<Running> q = qb.from(Order.class)
+        .orderBy(o -> asc(o.getId()))
+        .select(o -> new Running(o.getId(), Win.partitionBy(o.getCustomer().getId()).orderBy(asc(o.getId())).sum(o.getPrice())));
+assertEquals("select e0.id, sum(e0.price) over (partition by e0.customer.id order by e0.id asc) from Order e0 order by e0.id asc", q.toHql().hql());
+```
+
+`Win.all()` はすべての行を 1 つの範囲にします。
+
+<!-- region: WindowFunctionTest.java#share -->
+```java
+// Win.all(): the values of all rows next to each row
+ValueQuery<Share> q = qb.from(Order.class)
+        .orderBy(o -> asc(o.getId()))
+        .select(o -> new Share(o.getId(), Win.all().count(), Win.all().sum(o.getPrice()), Win.all().avg(o.getPrice()),
+                Win.all().min(o.getPrice()), Win.all().max(o.getPrice())));
+assertEquals("select e0.id, count(*) over (), sum(e0.price) over (), avg(e0.price) over (), min(e0.price) over (),"
+        + " max(e0.price) over () from Order e0 order by e0.id asc", q.toHql().hql());
+```
+
+| 範囲 | SQL |
+|---|---|
+| `Win.partitionBy(a, b)` | `over (partition by a, b)` |
+| `Win.partitionBy(a).orderBy(desc(b).asc(c))` | `over (partition by a order by b desc, c asc)` |
+| `Win.orderBy(desc(b))` | `over (order by b desc)` |
+| `Win.all()` | `over ()` |
+
+| 関数 | 結果 |
+|---|---|
+| `rowNumber()` | 通し番号（1, 2, 3）。ソートの値が同じ行の順序は決まらないので、最後のキーに id を追加します。 |
+| `rank()` | 順位。同じ値は同じ順位で、次の順位を飛ばします（1, 1, 3）。 |
+| `denseRank()` | 順位。同じ値は同じ順位で、次の順位を飛ばしません（1, 1, 2）。 |
+| `count()`、`count(x)`、`sum(x)`、`avg(x)`、`min(x)`、`max(x)` | 範囲の集約 |
+
+`rowNumber()`、`rank()`、`denseRank()` は、`orderBy` がある範囲でだけ呼び出せます。`orderBy` がなければコンパイルエラーになります。
+ソートキーの書き方と NULL の位置は、[4. ソートとページング](04-order-paging.md) と同じです。
+
+**グループごとの上位 N 件。** 通し番号を record で取得してから、`qb.from(...)` でその行を絞り込みます。
+
+<!-- region: WindowFunctionTest.java#top-n -->
+```java
+// the two highest orders of each customer: number the rows, then query those rows
+ValueQuery<Ranked> rows = qb.from(Order.class)
+        .where(o -> o.getCustomer() != null)
+        .select(o -> new Ranked(o.getId(), o.getCustomer().getId(), o.getPrice(),
+                Win.partitionBy(o.getCustomer().getId()).orderBy(desc(o.getPrice()).asc(o.getId())).rowNumber(), 0));
+DerivedQuery<Ranked> top = qb.from(rows).where(r -> r.rank() <= 2);
+```
+
+**集計した行の順位。** 先にグループ化してから、その結果にウィンドウ関数を使います。
+
+<!-- region: WindowFunctionTest.java#after-group -->
+```java
+// rank the grouped rows: group first, then use Win on the result
+ValueQuery<Total> totals = qb.from(Order.class)
+        .where(o -> o.getCustomer() != null)
+        .groupBy(o -> o.getCustomer().getId())
+        .select(o -> new Total(o.getCustomer().getId(), Agg.sum(o.getPrice())));
+ValueQuery<Place> places = qb.from(totals)
+        .select(t -> new Place(t.customerId(), Win.orderBy(desc(t.total())).rank()));
+```
+
+**ルール**
+
+- ウィンドウ関数は `select` の値としてだけ使います。`where`、`having`、`groupBy`、クエリの `orderBy`、`set` で使うと `LQL-3080` が発生します。結果で行を絞り込んだりソートしたりするには、上の例のように `qb.from(...)` を使います。
+- `groupBy` や `Agg` と同じ `select` では使えません（`LQL-3081`）。
+- ソートがある集約の範囲は最初の行から現在の行までで、ソートの値が同じ行をすべて含みます。1 行ずつ加算する累計が必要な場合は、最後のキーに id を追加します。
+- 範囲の大きさの指定（`rows between`）、`lag`、`lead`、`ntile` はサポートしません。
+
+コード例: [`WindowFunctionTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/WindowFunctionTest.java)（`rank`、`row-number`、`running`、`share`、`top-n`、`after-group`、`rules`）。
+
+---
+
+<a id="612-union"></a>
+## 6.12 `UNION`
+
+`unionAll` は 2 つの値クエリの行を結合します。
+すべてのクエリは、同じ行の型を同じコンストラクターで作る必要があります（`LQL-3082`）。
+
+<!-- region: UnionQueryTest.java#union-all -->
+```java
+// orders over a price and all customers in one list
+UnionQuery<Entry> q = qb.from(Order.class).where(o -> o.getPrice() > min)
+        .select(o -> new Entry("order", o.getId(), o.getDescription()))
+        .unionAll(qb.from(Customer.class).select(c -> new Entry("customer", (long) c.getId(), c.getName())));
+// Customer.id is an int column: the cast gives both queries the same type
+assertEquals("select 'order', cast(d0.id as Long), d0.description from Order d0 where d0.price > :p1"
+        + " union all select 'customer', cast(d0.id as Long), d0.name from Customer d0", q.toHql().hql());
+```
+
+- `unionAll` は重複した行を残し（`union all`）、`union` は重複した行を 1 回だけ返します（`union`）。重複がないか、重複してもかまわない場合は `unionAll` を使います。`union` では、データベースがすべての行を比較します。
+- 3 つ以上は `a.unionAll(b).unionAll(c)` のようにつなげて書きます。
+- 結果の順序は決まりません。ソート、条件、ページングは `qb.from(union)` で適用します。`qb.with(union)` で CTE を作って結合することもできます。
+- クエリごとにカラムの数値型が異なる場合や一方が `null` の場合は、行の型に合わせて `cast` を追加します。
+- エンティティは結合できません（`LQL-3071`）。必要な値を record で取得します。
+
+<!-- region: UnionQueryTest.java#union-order -->
+```java
+// sort, filter and page the rows of both queries
+UnionQuery<Amount> amounts = qb.from(Order.class).where(o -> o.getStatus() == 1)
+        .select(o -> new Amount(o.getCustomer().getId(), o.getPrice()))
+        .unionAll(qb.from(Order.class).where(o -> o.getStatus() == 2)
+                .select(o -> new Amount(o.getCustomer().getId(), o.getPrice() * 2)));
+DerivedQuery<Amount> q = qb.from(amounts)
+        .where(a -> a.amount() >= 100)
+        .orderBy(a -> desc(a.amount()))
+        .limit(2);
+```
+
+<!-- region: UnionQueryTest.java#union-three -->
+```java
+// the same rows twice: union all keeps them, union writes each row once
+ValueQuery<Amount> all = qb.from(Order.class).select(o -> new Amount(o.getCustomer().getId(), o.getPrice()));
+assertEquals(12, all.unionAll(all).unionAll(all).toList().size());
+assertEquals(3, all.union(all).toList().size());
+```
+
+<!-- region: UnionQueryTest.java#union-cte -->
+```java
+// a union as a CTE, joined to the customers
+Cte<Amount> amounts = qb.with(qb.from(Order.class).where(o -> o.getStatus() == 1)
+        .select(o -> new Amount(o.getCustomer().getId(), o.getPrice()))
+        .unionAll(qb.from(Order.class).where(o -> o.getStatus() == 2)
+                .select(o -> new Amount(o.getCustomer().getId(), 1.0))));
+List<String> names = qb.from(Customer.class)
+        .join(amounts, (c, a) -> a.customerId().equals(c.getId()))
+        .where((c, a) -> a.amount() > 40)
+        .orderBy((c, a) -> asc(c.getName()))
+        .select((c, a) -> c.getName())
+        .toList();
+```
+
+コード例: [`UnionQueryTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/UnionQueryTest.java)（`union-all`、`union-order`、`union-three`、`union-cte`）。
+
+---
+
+<a id="613-rules-j1-to-j8"></a>
+## 6.13 ルール J1〜J8
 
 | # | ルール | 状態 |
 |---|---|---|
@@ -940,15 +1140,17 @@ assertThrows(IllegalStateException.class, () -> qb.from(Order.class)
 
 ---
 
-<a id="612-not-in-v01"></a>
-## 6.12 サポートしないもの
+<a id="614-not-supported"></a>
+## 6.14 サポートしないもの
 
 | 項目 | 状態 |
 |---|---|
 | 集約の結果や select のエイリアスでのソート（例: `orderBy(s -> desc(s.total()))`）、グループクエリの `orderBy` | サポートしない |
-| ユーザー定義の集約関数とウィンドウ関数 | サポートしない |
+| ユーザー定義の集約関数 | サポートしない |
 | insert の結合、11 個以上のエンティティ、サブクエリの中の 3 つ以上のエンティティ | サポートしない |
 | update、delete の結合 | 追加しない。関連のパスか `sub` を使う |
+| 派生テーブル、CTE、`union` の結果の `groupBy` | サポートしない |
+| `intersect`、`except` | サポートしない |
 | DML の中の派生テーブルと CTE | サポートしない |
 
 この章のエラーは、コードの付いた `TranslationException` です。誤ったグループのキーは `LQL-3035`、`where` の中の `Agg` は `LQL-3005`、`distinct` で select していないソートキーは `LQL-3046`、派生テーブルや CTE の行の型は `LQL-3064` です。[11. エラーと言語](../11-errors-and-languages.md) を参照してください。

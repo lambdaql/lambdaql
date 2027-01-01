@@ -1,9 +1,6 @@
 <a id="11-errors-and-languages"></a>
 # 11. エラーと言語
 
-> [!IMPORTANT]
-> このページは韓国語版のマニュアルより古い内容です。最新のルールは[韓国語のページ](../ko/11-errors-and-languages.md)を参照してください。
-
 [マニュアルのホーム](README.md) | トラック: [Java](java/README.md) | [Kotlin](kotlin/README.md) | 前: 10. ルールと制限（[Java](java/10-rules-and-limits.md) | [Kotlin](kotlin/10-rules-and-limits.md)） | 次: 12. Spring Data JPA（[Java](java/12-spring-data-jpa.md) | [Kotlin](kotlin/12-spring-data-jpa.md)）
 
 このページは両方の言語向けです。コードは **Java** と **Kotlin** のセクションに分けて載せています。
@@ -28,8 +25,8 @@ assertEquals("[LQL-4014] limit은 0 이상이어야 합니다: -1", LqlMessage.L
 |---|---|---|---|
 | `LQL-1xxx` | 入力とラムダ式の読み込み | `LQL-1001`〜`LQL-1013` | `LambdaAnalysisException` |
 | `LQL-2xxx` | バイトコードのデコード | `LQL-2001`〜`LQL-2025` | `UnsupportedLambdaShapeException` |
-| `LQL-3xxx` | 意味の解釈と Java で計算する値 | `LQL-3001`〜`LQL-3078` | `TranslationException`（`LQL-3066` はサブクラスの `NonSargableException`） |
-| `LQL-4xxx` | レンダリング、バインド、実行 | `LQL-4001`〜`LQL-4066`、`LQL-4999`（内部エラー） | `LambdaQLException` そのもの、または JDK/JPA の標準例外（[例外](#exceptions) を参照）。`LQL-4045` は `WARN` ログ（同じ基本型へのアンボクシングだけがある比較は `DEBUG`） |
+| `LQL-3xxx` | 意味の解釈と Java で計算する値 | `LQL-3001`〜`LQL-3085` | `TranslationException`（`LQL-3066` はサブクラスの `NonSargableException`） |
+| `LQL-4xxx` | レンダリング、バインド、実行 | `LQL-4001`〜`LQL-4068`、`LQL-4999`（内部エラー） | `LambdaQLException` そのもの、または JDK/JPA の標準例外（[例外](#exceptions) を参照）。`LQL-4045` は `WARN` ログ（同じ基本型へのアンボクシングだけがある比較は `DEBUG`） |
 | `LQL-5xxx` | 警告（ログに出力） | `LQL-5001`〜`LQL-5013` | –（ログ 1 行。レベルは `WARN`。`LQL-5004`〜`LQL-5006`、`LQL-5008` と、デフォルトのソートモードの `LQL-5003` は `INFO`、`LQL-5009`〜`LQL-5011`、`LQL-5013` は `DEBUG`） |
 
 実際のコードの例:
@@ -54,6 +51,13 @@ assertEquals("[LQL-4014] limit은 0 이상이어야 합니다: -1", LqlMessage.L
 | `LQL-3076` | `TranslationException` | グループの結果にはエンティティがないため、fetch は効果がありません。このクエリから fetch を削除してください: {0} |
 | `LQL-3077` | `TranslationException` | Java では {1} へのキャストは小数部を切り捨てますが、丸め方はデータベースごとに異なります: {0}。範囲で比較する（o.getPrice() >= 5 && o.getPrice() < 6）、データベース関数を宣言する（@SqlFunction）、または値を読み込んだ後に Java で変換してください。 |
 | `LQL-3078` | `TranslationException` | 派生テーブルや CTE の select は {0} の標準コンストラクター（すべてのレコードコンポーネントを順番に受け取るもの）を呼び出す必要があります。別のコンストラクターでは値が別の列に入ることがあります。 |
+| `LQL-3079` | `TranslationException` | groupBy の前の distinct() は、結合で増えた行を減らしません。先に行がグループ化されるためです。distinct() を削除するか、Agg.countDistinct(o.getId()) でエンティティを 1 回ずつ数えてください。 |
+| `LQL-3080` | `TranslationException` | ウィンドウ関数は select の値としてだけ使えます。条件、ソートキー、グループキー、別のウィンドウ関数の中では使えません: Win.{0}。record に select してから、その行を検索してください: qb.from(rows).where(r -> r.rank() <= 3)。 |
+| `LQL-3081` | `TranslationException` | ウィンドウ関数（Win）は groupBy や Agg と同じ select で使えません。先にグループ化してから、その行に Win を使ってください: qb.from(grouped).select(r -> ...)。 |
+| `LQL-3082` | `TranslationException` | union のクエリはすべて、同じコンストラクターで同じ行の型を作る必要があります: {0}、{1} |
+| `LQL-3083` | `TranslationException` | lazy({0}) はこの関連を遅延させますが、fetch({1}) はこの関連を必要とします。どちらかを削除してください。 |
+| `LQL-3084` | `TranslationException` | lazy のパスは基準エンティティ（ラムダの最初の引数）から始める必要があります。クエリが EAGER の関連を読むのは基準エンティティだけです: {0} |
+| `LQL-3085` | `TranslationException` | lazy(...) は基準エンティティを返すクエリにだけ適用されます。エンティティを含む select には使えません。lazyOthers() と fetch(...) を使うか、lazy(...) を削除してください。 |
 | `LQL-4009` | `LambdaQLException` | null の値は <、<=、>、>= で比較できません（Java では NullPointerException）: {0} |
 | `LQL-4014` | `IllegalArgumentException` | limit は 0 以上でなければなりません: {0} |
 | `LQL-4025` | `NonUniqueResultException` | one() の条件に合う行が 2 行以上あります。条件を絞るか first() を使ってください: {0} |
@@ -84,6 +88,8 @@ assertEquals("[LQL-4014] limit은 0 이상이어야 합니다: -1", LqlMessage.L
 | `LQL-4064` | `IllegalStateException` | このビルダーが使うトランザクションマネージャーは、ビルダーの永続性ユニットを管理していません。その永続性ユニットのトランザクションマネージャーをビルダーに渡してください。 |
 | `LQL-4065` | `IllegalStateException` | lazyOthers() はエンティティグラフのヒント {0} と一緒には使えません。lazyOthers() と fetch(...) を使うか、lazyOthers() なしでグラフのヒントを渡してください。 |
 | `LQL-4066` | `LambdaQLException` | 結合条件が、結合中のエンティティの関連を通して {0} を読み取っています。その関連を別のエンティティとして先に結合するか、id で比較してください。 |
+| `LQL-4067` | `IllegalStateException` | lazy(...) と lazyOthers() は一緒に使えません。lazyOthers() は fetch した関連だけを読み、lazy(...) は指定した関連以外をすべて読みます。 |
+| `LQL-4068` | `IllegalStateException` | lazy(...) はエンティティグラフのヒント {0} と一緒には使えません。ヒントを削除するか、ヒントなしで lazy(...) を使ってください。 |
 | `LQL-5001` | –（`WARN` ログ） | 関数 {0} が列 {1} に適用されているため、列の通常のインデックスを使えず、全件スキャンになることがあります。列を値と比較する形に変えるか、（Oracle、PostgreSQL）同じ式の関数ベースのインデックスを作ってください: {2} |
 | `LQL-5002` | –（`WARN` ログ） | limit のないサブクエリのソートは結果に影響しないため削除しました（Q4）: {0} |
 | `LQL-5003` | –（`INFO` または `WARN` ログ） | 外部からのソートが {0} のソート規則にありません: {1}。今は実行しますが、SortMode.STRICT では拒否されます。 |
@@ -131,7 +137,7 @@ lambdaQL の例外はすべて `org.lambdaql.exception.LambdaQLException` を継
 | 例外 | 例 | コード |
 |---|---|---|
 | `IllegalArgumentException` | `limit(-1)`。keyset の値の個数がソートキーと違う。行から読めないソートキー。ソートプロパティの値がないスクロール位置。`fetchSize(0)` | `LQL-4014`、`LQL-4050`、`LQL-4051`、`LQL-4053`、`LQL-4055` |
-| `IllegalStateException` | プリミティブのコンストラクター引数に入る NULL。ラムダ式の外で呼んだ `Agg.sum(...)`。ソートのラムダ式の外で呼んだ `By` のソート関数（`desc(...)` など）。行数より要素が少ない `toSet()`。`orderBy` のない keyset ページング。派生テーブルと CTE のクエリの `before`。終了した、または閉じたトランザクションハンドルの使用。読み取り専用トランザクションの update、insert、delete。トランザクションハンドルを開けない構成（JTA の永続化ユニットのローカルモード、1 つに決められない Spring のトランザクションマネージャー、ビルダーの永続化ユニットを管理しないトランザクションマネージャー）。Spring モードのハンドルの別スレッドでの使用、現在のトランザクションではないハンドルの使用、逆順ではないクローズ。entity graph のヒントと一緒に使った `lazyOthers()` | `LQL-4021`、`LQL-4032`、`LQL-4046`、`LQL-4019`、`LQL-4049`、`LQL-4052`、`LQL-4057`〜`LQL-4065` |
+| `IllegalStateException` | プリミティブのコンストラクター引数に入る NULL。ラムダ式の外で呼んだ `Agg.sum(...)`。ソートのラムダ式の外で呼んだ `By` のソート関数（`desc(...)` など）。行数より要素が少ない `toSet()`。`orderBy` のない keyset ページング。派生テーブルと CTE のクエリの `before`。終了した、または閉じたトランザクションハンドルの使用。読み取り専用トランザクションの update、insert、delete。トランザクションハンドルを開けない構成（JTA の永続化ユニットのローカルモード、1 つに決められない Spring のトランザクションマネージャー、ビルダーの永続化ユニットを管理しないトランザクションマネージャー）。Spring モードのハンドルの別スレッドでの使用、現在のトランザクションではないハンドルの使用、逆順ではないクローズ。entity graph のヒントと一緒に使った `lazyOthers()`。一緒に使った `lazy(path)` と `lazyOthers()`。entity graph のヒントと一緒に使った `lazy(path)` | `LQL-4021`、`LQL-4032`、`LQL-4046`、`LQL-4019`、`LQL-4049`、`LQL-4052`、`LQL-4057`〜`LQL-4065`、`LQL-4067`、`LQL-4068` |
 | `UnsupportedOperationException` | Spring の `Sort` の `ignoreCase()`。`findBy` の `as`、`project` | `LQL-4033`、`LQL-4054` |
 | `jakarta.persistence.NonUniqueResultException` | `one()` の結果が 2 行以上。`executeOne()` の条件に合う行が 2 行以上 | `LQL-4025`、`LQL-4023` |
 | `jakarta.persistence.TransactionRequiredException` | トランザクションなしの update、insert、delete。Spring の共有 `EntityManager` を使い、トランザクションの外で呼んだ `toStream()` | `LQL-4024`、`LQL-4056` |

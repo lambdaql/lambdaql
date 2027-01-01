@@ -105,6 +105,14 @@ Lambda 表达式看起来像普通的 Java 或 Kotlin 代码。
 lambdaQL 按 Lambda 表达式缓存分析结果，因此字节码 opcode 只读取和分析一次。  
 新 JVM 的首次调用因分析 Lambda 表达式比 JPQL 多花约 26ms，此后每次查询增加的开销约为 0.5~3µs，非常小（H2 实测，[基准测试](../../design/BENCHMARK.md)）。
 
+查询语句还会缓存 HQL 文本和参数布局。
+相同形态的下一次调用只计算捕获值并填入参数。
+HQL 随捕获值变化的情况（`null` 比较、空的 IN 列表等）会单独生成 HQL。
+
+update、delete、insert、keyset 分页、派生表、CTE、`union` 不使用该缓存。
+排序方面，外部排序（用路径字符串创建的 `SortSpec`、Spring `Sort`）和 `orderBy(key, Direction)` 不使用该缓存。
+用 Lambda 表达式创建的 `SortSpec` 会被缓存。
+设置 JVM 系统属性 `-Dlambdaql.hqlCache=false` 可关闭该缓存（默认开启）。
 
 传给 lambdaQL 的 Kotlin Lambda 表达式字面量，会被编译为与 Java Lambda 表达式同类的可序列化 Lambda 表达式。
 因此一个引擎可以同时读取两种语言。

@@ -15,6 +15,7 @@
 - 值查询的 `distinct`、分页和结果方法
 - 与其他实体的显式连接（`join`、`leftJoin`、`crossJoin`）
 - FROM 子句中的子查询（派生表）和 CTE（`with`）
+- 窗口函数（`rank`、`row_number`、累计值）和 `UNION`
 
 <a id="contents"></a>
 ## 目录
@@ -29,8 +30,10 @@
 - [6.8 显式连接](#68-explicit-joins)
 - [6.9 派生表（FROM 中的子查询）](#69-derived-table-subquery-in-from)
 - [6.10 CTE（`with`）](#610-cte-with)
-- [6.11 规则 J1 至 J8](#611-rules-j1-to-j8)
-- [6.12 不支持的内容](#612-not-in-v01)
+- [6.11 窗口函数（`Win`）](#611-window-functions)
+- [6.12 `UNION`](#612-union)
+- [6.13 规则 J1 至 J8](#613-rules-j1-to-j8)
+- [6.14 不支持的内容](#614-not-supported)
 
 ---
 
@@ -224,7 +227,7 @@ where o1_0.status=1
 | `count` | `0` |
 
 这是正常的 SQL 行为。
-NULL 进入基本类型构造函数参数（`double`、`long`）时，lambdaQL 抛出 `IllegalStateException`。消息中会指出该参数，并提示使用包装类型（`Double`、`Long`）。示例见 [6.11](#611-rules-j1-to-j8)。
+NULL 进入基本类型构造函数参数（`double`、`long`）时，lambdaQL 抛出 `IllegalStateException`。消息中会指出该参数，并提示使用包装类型（`Double`、`Long`）。示例见 [6.13](#613-rules-j1-to-j8)。
 
 示例代码：[`ProjectionTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/ProjectionTest.java)（`total`）。
 
@@ -314,7 +317,7 @@ ValueQuery<CustomerCount> q = qb.from(Order.class)
 
 例如，在 `groupBy(o -> o.getCustomer().getId())` 之后，把不是分组键的 `o.getStatus()` 写进 `select`，会产生 `TranslationException`（`LQL-3035`）。
 
-示例见 [6.11](#611-rules-j1-to-j8)。
+示例见 [6.13](#613-rules-j1-to-j8)。
 
 <a id="keys-chosen-by-a-condition"></a>
 ### 按条件选择的键（`case when`）
@@ -715,6 +718,30 @@ long distinctOrders = qb.from(Order.class)
         .count();
 ```
 
+<a id="group-a-join"></a>
+### 对连接结果分组
+
+连接查询也可以使用 `groupBy`、`having`、`select`。Lambda 表达式按连接顺序接收所有实体。
+键的形式和规则与单个实体的分组（[6.5](#65-group-by)）相同。
+
+<!-- region: JoinQueryTest.java#join-group -->
+```java
+ValueQuery<CustomerSum> q = qb.from(Order.class)
+        .join(Customer.class, (o, c) -> o.getCustomer() == c)
+        .where((o, c) -> o.isActive())
+        .groupBy((o, c) -> c.getName())
+        .having((o, c) -> Agg.sum(o.getPrice()) > 100)
+        .select((o, c) -> new CustomerSum(c.getName(), Agg.count(), Agg.sum(o.getPrice())));
+assertEquals("select e1.name, count(*), sum(e0.price) from Order e0 join Customer e1 on e0.customer = e1"
+        + " where e0.active = true group by e1.name having sum(e0.price) > 100.0", q.toHql().hql());
+```
+
+- 聚合计算的是连接之后的 SQL 行。把有两个条目的订单与 `Item` 连接时，`Agg.count()` 为 2，`Agg.sum(订单金额)` 会把同一金额加两次。每个实体只计一次时使用 `Agg.countDistinct(...)`。金额合计请用 `exists` 子查询代替连接，或先用 [6.9](#69-derived-table-subquery-in-from) 的派生表聚合。
+- `leftJoin` 中没有匹配的行，键为 NULL，这些行归为一组。
+- `distinct()` 之后不能使用 `groupBy`（`LQL-3079`）。每组本来就只有一行。
+
+示例代码：[`JoinQueryTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/JoinQueryTest.java)（`join-group`）。
+
 <a id="join-a-derived-table-or-cte"></a>
 ### 派生表与 CTE 的连接
 
@@ -773,7 +800,7 @@ assertEquals("with t as (select d0.customer.id as customerId, sum(d0.price) as t
 
 | 调用之后 | 方法 |
 |---|---|
-| `join`、`leftJoin`、`crossJoin` | `where`、`join` / `leftJoin` / `crossJoin`（最多 10 个实体，包括派生表和 CTE）、`distinct`、`orderBy`、`select`、`limit`、`toList`、`toSet`、`first`、`count`、`exists`、`toHql` |
+| `join`、`leftJoin`、`crossJoin` | `where`、`join` / `leftJoin` / `crossJoin`（最多 10 个实体，包括派生表和 CTE）、`distinct`、`groupBy`、`orderBy`、`select`、`limit`、`toList`、`toSet`、`first`、`count`、`exists`、`toHql` |
 | `orderBy((o, c) -> ...)` | `select`、`limit`、`offset`、`toList`、`first` 及其他已排序查询的方法（[4. 排序与分页](04-order-paging.md)） |
 
 子查询中的连接见 [5. 子查询](05-subquery.md#joins-inside-a-subquery)。
@@ -863,6 +890,8 @@ assertEquals("LQL-3064", assertThrows(LambdaQLException.class,
 
 实体的 `@SQLRestriction` 和 `@SoftDelete` 条件，Hibernate 也会附加到实体连接的 `on` 和派生表内部（已在 MariaDB 10.11、Oracle 23.26 上实测）。lambdaQL 不单独处理这些条件。
 
+行类型的组件名是数据库保留字（`rank`、`year`、`order` 等）时，在列名末尾加上 `_`（`rank_`）。对结果对象和 Lambda 表达式没有影响。
+
 示例代码：[`DerivedQueryTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/DerivedQueryTest.java)（`derived`、`select`、`inner-limit`、`rules`）。
 
 ---
@@ -900,8 +929,179 @@ MariaDB 和 Oracle 执行真正的 `with`。列列表由 Hibernate 直接写出�
 
 ---
 
-<a id="611-rules-j1-to-j8"></a>
-## 6.11 规则 J1 至 J8
+<a id="611-window-functions"></a>
+## 6.11 窗口函数（`Win`）
+
+窗口函数不对行分组，而是在每一行旁边查询排名、序号、累计值和总计。
+用 `Win` 确定范围，最后调用函数。
+
+<!-- region: WindowFunctionTest.java#rank -->
+```java
+// the place of each order among the orders of its customer
+ValueQuery<Ranked> q = qb.from(Order.class)
+        .orderBy(o -> asc(o.getId()))
+        .select(o -> new Ranked(o.getId(), o.getCustomer().getId(), o.getPrice(),
+                Win.partitionBy(o.getCustomer().getId()).orderBy(desc(o.getPrice())).rank(),
+                Win.partitionBy(o.getCustomer().getId()).orderBy(desc(o.getPrice())).denseRank()));
+assertEquals("select e0.id, e0.customer.id, e0.price,"
+        + " rank() over (partition by e0.customer.id order by e0.price desc),"
+        + " dense_rank() over (partition by e0.customer.id order by e0.price desc)"
+        + " from Order e0 order by e0.id asc", q.toHql().hql());
+```
+
+序号用 `rowNumber()` 求得。
+
+<!-- region: WindowFunctionTest.java#row-number -->
+```java
+// no partition: one number over all orders. The id makes the order of equal prices fixed
+ValueQuery<Numbered> q = qb.from(Order.class)
+        .orderBy(o -> asc(o.getId()))
+        .select(o -> new Numbered(o.getId(), Win.orderBy(desc(o.getPrice()).asc(o.getId())).rowNumber()));
+assertEquals("select e0.id, row_number() over (order by e0.price desc, e0.id asc) from Order e0 order by e0.id asc", q.toHql().hql());
+```
+
+带排序的 `sum` 是累计值。
+
+<!-- region: WindowFunctionTest.java#running -->
+```java
+// a running total: with an order, the sum ends at the row itself
+ValueQuery<Running> q = qb.from(Order.class)
+        .orderBy(o -> asc(o.getId()))
+        .select(o -> new Running(o.getId(), Win.partitionBy(o.getCustomer().getId()).orderBy(asc(o.getId())).sum(o.getPrice())));
+assertEquals("select e0.id, sum(e0.price) over (partition by e0.customer.id order by e0.id asc) from Order e0 order by e0.id asc", q.toHql().hql());
+```
+
+`Win.all()` 把所有行作为一个范围。
+
+<!-- region: WindowFunctionTest.java#share -->
+```java
+// Win.all(): the values of all rows next to each row
+ValueQuery<Share> q = qb.from(Order.class)
+        .orderBy(o -> asc(o.getId()))
+        .select(o -> new Share(o.getId(), Win.all().count(), Win.all().sum(o.getPrice()), Win.all().avg(o.getPrice()),
+                Win.all().min(o.getPrice()), Win.all().max(o.getPrice())));
+assertEquals("select e0.id, count(*) over (), sum(e0.price) over (), avg(e0.price) over (), min(e0.price) over (),"
+        + " max(e0.price) over () from Order e0 order by e0.id asc", q.toHql().hql());
+```
+
+| 范围 | SQL |
+|---|---|
+| `Win.partitionBy(a, b)` | `over (partition by a, b)` |
+| `Win.partitionBy(a).orderBy(desc(b).asc(c))` | `over (partition by a order by b desc, c asc)` |
+| `Win.orderBy(desc(b))` | `over (order by b desc)` |
+| `Win.all()` | `over ()` |
+
+| 函数 | 结果 |
+|---|---|
+| `rowNumber()` | 序号（1, 2, 3）。排序值相同的行顺序不确定，因此请把 id 作为最后一个键。 |
+| `rank()` | 排名。相同的值排名相同，并跳过后续名次（1, 1, 3）。 |
+| `denseRank()` | 排名。相同的值排名相同，不跳过后续名次（1, 1, 2）。 |
+| `count()`, `count(x)`, `sum(x)`, `avg(x)`, `min(x)`, `max(x)` | 范围内的聚合 |
+
+`rowNumber()`、`rank()`、`denseRank()` 只能在带 `orderBy` 的范围上调用。没有 `orderBy` 时会产生编译错误。
+排序键的写法和 NULL 的位置与 [4. 排序与分页](04-order-paging.md)相同。
+
+**每组取前 N 个。**把序号查询到 record 中，再用 `qb.from(...)` 筛选这些行。
+
+<!-- region: WindowFunctionTest.java#top-n -->
+```java
+// the two highest orders of each customer: number the rows, then query those rows
+ValueQuery<Ranked> rows = qb.from(Order.class)
+        .where(o -> o.getCustomer() != null)
+        .select(o -> new Ranked(o.getId(), o.getCustomer().getId(), o.getPrice(),
+                Win.partitionBy(o.getCustomer().getId()).orderBy(desc(o.getPrice()).asc(o.getId())).rowNumber(), 0));
+DerivedQuery<Ranked> top = qb.from(rows).where(r -> r.rank() <= 2);
+```
+
+**对聚合后的行排名。**先分组，再对其结果使用窗口函数。
+
+<!-- region: WindowFunctionTest.java#after-group -->
+```java
+// rank the grouped rows: group first, then use Win on the result
+ValueQuery<Total> totals = qb.from(Order.class)
+        .where(o -> o.getCustomer() != null)
+        .groupBy(o -> o.getCustomer().getId())
+        .select(o -> new Total(o.getCustomer().getId(), Agg.sum(o.getPrice())));
+ValueQuery<Place> places = qb.from(totals)
+        .select(t -> new Place(t.customerId(), Win.orderBy(desc(t.total())).rank()));
+```
+
+**规则**
+
+- 窗口函数只能作为 `select` 的值使用。用在 `where`、`having`、`groupBy`、查询的 `orderBy`、`set` 中会产生 `LQL-3080`。要按结果筛选或排序行，请像上面的示例那样使用 `qb.from(...)`。
+- 不能与 `groupBy` 或 `Agg` 用在同一个 `select` 中（`LQL-3081`）。
+- 带排序的聚合，范围从第一行到当前行，并包括排序值相同的所有行。需要逐行累加的累计值时，请把 id 作为最后一个键。
+- 不支持指定范围大小（`rows between`）、`lag`、`lead`、`ntile`。
+
+示例代码：[`WindowFunctionTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/WindowFunctionTest.java)（`rank`、`row-number`、`running`、`share`、`top-n`、`after-group`、`rules`）。
+
+---
+
+<a id="612-union"></a>
+## 6.12 `UNION`
+
+`unionAll` 把两个值查询的行合并起来。
+所有查询必须用同一个构造函数创建相同的行类型（`LQL-3082`）。
+
+<!-- region: UnionQueryTest.java#union-all -->
+```java
+// orders over a price and all customers in one list
+UnionQuery<Entry> q = qb.from(Order.class).where(o -> o.getPrice() > min)
+        .select(o -> new Entry("order", o.getId(), o.getDescription()))
+        .unionAll(qb.from(Customer.class).select(c -> new Entry("customer", (long) c.getId(), c.getName())));
+// Customer.id is an int column: the cast gives both queries the same type
+assertEquals("select 'order', cast(d0.id as Long), d0.description from Order d0 where d0.price > :p1"
+        + " union all select 'customer', cast(d0.id as Long), d0.name from Customer d0", q.toHql().hql());
+```
+
+- `unionAll` 保留重复的行（`union all`），`union` 对重复的行只返回一次（`union`）。没有重复或不在意重复时请使用 `unionAll`。`union` 需要数据库比较所有行。
+- 三个及以上时写成 `a.unionAll(b).unionAll(c)`。
+- 结果的顺序不确定。排序、条件、分页通过 `qb.from(union)` 应用。也可以用 `qb.with(union)` 创建 CTE 后进行连接。
+- 各查询的列数值类型不同，或某一侧为 `null` 时，按行类型添加 `cast`。
+- 不能合并实体（`LQL-3071`）。请把需要的值查询到 record 中。
+
+<!-- region: UnionQueryTest.java#union-order -->
+```java
+// sort, filter and page the rows of both queries
+UnionQuery<Amount> amounts = qb.from(Order.class).where(o -> o.getStatus() == 1)
+        .select(o -> new Amount(o.getCustomer().getId(), o.getPrice()))
+        .unionAll(qb.from(Order.class).where(o -> o.getStatus() == 2)
+                .select(o -> new Amount(o.getCustomer().getId(), o.getPrice() * 2)));
+DerivedQuery<Amount> q = qb.from(amounts)
+        .where(a -> a.amount() >= 100)
+        .orderBy(a -> desc(a.amount()))
+        .limit(2);
+```
+
+<!-- region: UnionQueryTest.java#union-three -->
+```java
+// the same rows twice: union all keeps them, union writes each row once
+ValueQuery<Amount> all = qb.from(Order.class).select(o -> new Amount(o.getCustomer().getId(), o.getPrice()));
+assertEquals(12, all.unionAll(all).unionAll(all).toList().size());
+assertEquals(3, all.union(all).toList().size());
+```
+
+<!-- region: UnionQueryTest.java#union-cte -->
+```java
+// a union as a CTE, joined to the customers
+Cte<Amount> amounts = qb.with(qb.from(Order.class).where(o -> o.getStatus() == 1)
+        .select(o -> new Amount(o.getCustomer().getId(), o.getPrice()))
+        .unionAll(qb.from(Order.class).where(o -> o.getStatus() == 2)
+                .select(o -> new Amount(o.getCustomer().getId(), 1.0))));
+List<String> names = qb.from(Customer.class)
+        .join(amounts, (c, a) -> a.customerId().equals(c.getId()))
+        .where((c, a) -> a.amount() > 40)
+        .orderBy((c, a) -> asc(c.getName()))
+        .select((c, a) -> c.getName())
+        .toList();
+```
+
+示例代码：[`UnionQueryTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/UnionQueryTest.java)（`union-all`、`union-order`、`union-three`、`union-cte`）。
+
+---
+
+<a id="613-rules-j1-to-j8"></a>
+## 6.13 规则 J1 至 J8
 
 | # | 规则 | 状态 |
 |---|---|---|
@@ -940,15 +1140,17 @@ assertThrows(IllegalStateException.class, () -> qb.from(Order.class)
 
 ---
 
-<a id="612-not-in-v01"></a>
-## 6.12 不支持的内容
+<a id="614-not-supported"></a>
+## 6.14 不支持的内容
 
 | 项目 | 状态 |
 |---|---|
 | 按聚合结果或 select 别名排序（例如 `orderBy(s -> desc(s.total()))`）、分组查询的 `orderBy` | 不支持 |
-| 用户自定义聚合函数和窗口函数 | 不支持 |
+| 用户自定义聚合函数 | 不支持 |
 | insert 中的连接、11 个以上实体、子查询中 3 个以上实体 | 不支持 |
 | update、delete 中的连接 | 不添加。使用关联路径或 `sub` |
+| 派生表、CTE、`union` 结果上的 `groupBy` | 不支持 |
+| `intersect`、`except` | 不支持 |
 | DML 中的派生表和 CTE | 不支持 |
 
 本章的错误是带代码的 `TranslationException`。错误的分组键为 `LQL-3035`，`where` 中的 `Agg` 为 `LQL-3005`，`distinct` 中未 select 的排序键为 `LQL-3046`，派生表或 CTE 的行类型为 `LQL-3064`。见 [11. 错误与语言](../11-errors-and-languages.md)。

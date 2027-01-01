@@ -1,9 +1,6 @@
 <a id="4-sorting-and-paging-java"></a>
 # 4. ソートとページング（Java）
 
-> [!IMPORTANT]
-> このページは韓国語版のマニュアルより古い内容です。最新のルールは[韓国語のページ](../../ko/java/04-order-paging.md)を参照してください。
-
 [Java トラック](README.md) | [マニュアルのホーム](../README.md) | 前: [3. 条件（`where`）](03-where.md) | 次: [5. サブクエリ](05-subquery.md) | [このページの Kotlin 版](../kotlin/04-order-paging.md)
 
 共通ページ: [1. 概要](../01-overview.md) · [11. エラーと言語](../11-errors-and-languages.md)
@@ -928,7 +925,7 @@ assertEquals("LQL-4041", e.code());
 | `SortMode` | ルールが受け付けない名前の扱い |
 |---|---|
 | `OFF` | ソートを実行します。検査しません |
-| `INFO` | ソートを実行し、エンティティと名前ごとに 1 回、`LQL-5003` を `INFO` レベルで記録します。**デフォルトです:** 登録したポリシーがなければ `INFO` を使い、ルールは `@Sortable` からだけ取得します |
+| `INFO` | ソートを実行し、エンティティと名前ごとに 1 回、`LQL-5003` を `INFO` レベルで記録します。記録する名前は、ポリシーごとに最大 1,000 個です。**デフォルトです:** 登録したポリシーがなければ `INFO` を使い、ルールは `@Sortable` からだけ取得します |
 | `WARN` | `INFO` と同じで、ログのレベルだけが `WARN` です |
 | `STRICT` | `SortNotAllowedException`（`LQL-4040`）で拒否します。ルールも `@Sortable` フィールドもないエンティティは、すべての名前を拒否します |
 
@@ -1317,7 +1314,7 @@ List<Crate> crates = qb.from(Crate.class)
 
 逆方向の `@OneToOne(mappedBy)` は、バイトコード拡張（bytecode enhancement）なしでは遅延ロードに変えられません。
 そのままにすると行ごとに select が実行されるので（N+1）、`lazyOthers()` はこの関連をグラフに入れて 1 つの結合で読みます（実測: 3 件で SQL が 4 つから 1 つに減少）。
-`@OneToOne(mappedBy)` アノテーションで判別するので、`orm.xml` だけでマッピングした逆方向の一対一、サブクラスや埋め込みの中の逆方向の一対一、`fetch` で読んだエンティティの逆方向の一対一は結合されず、行ごとに select が実行されます。バイトコード拡張を使うビルドでは、実際に遅延できる逆方向の一対一も結合されます。
+逆方向の一対一は Hibernate のマッピングモデルから判別するので、`orm.xml` でマッピングした逆方向の一対一も結合されます。サブクラスや埋め込みの中の逆方向の一対一、`fetch` で読んだエンティティの逆方向の一対一は結合されず、行ごとに select が実行されます。バイトコード拡張を使うビルドでは、実際に遅延できる逆方向の一対一も結合されます。
 
 ### 注意事項
 
@@ -1335,6 +1332,85 @@ List<Crate> crates = qb.from(Crate.class)
 2 つの方法は、どちらのグラフに従うかがあいまいなので、一緒には使えません。残す関連は `fetch` で指定します。
 
 コード例: [`LazyOthersTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/LazyOthersTest.java)（`lazy-others`、`lazy-others-fetch`）。
+
+<a id="415-lazy-path"></a>
+## 4.15 指定した EAGER だけを遅延（`lazy(path)`）
+
+`lazy(path)` は、指定した関連だけをこのクエリで遅延ロードにし、EAGER でマッピングした残りの関連は `lazy` がない場合と同じように読みます。
+[4.14](#414-lazy-others) の `lazyOthers()` が指定した関連だけを読むのに対して、`lazy(path)` は指定した関連だけを読みません。
+
+例の `Pallet` は、区域（`zone`）、輸送拠点（`carrier`）、ラベル（`label`）を EAGER で持ちます。
+区域はさらに拠点（`site`）と棚のリスト（`bins`、`@OneToMany(fetch = EAGER)`）を EAGER で持ちます。
+
+<!-- region: LazyPathTest.java#lazy-path -->
+```java
+// the carrier stays lazy; the zone with its site and bins, and the label are read as mapped
+List<Pallet> pallets = qb.from(Pallet.class)
+        .lazy(p -> p.getCarrier())
+        .orderBy(p -> asc(p.getId()))
+        .toList();
+```
+
+### 読む関連と SQL の数
+
+`Pallet` 3 件の場合です（H2、Hibernate 7.4 と 6.6 で実測）。
+
+| クエリ | 遅延する関連 | SQL の数 |
+|---|---|---|
+| `from(Pallet.class).toList()` | なし | 7 |
+| `.lazy(p -> p.getCarrier())` | 輸送拠点 | 2（本クエリと棚のリストのクエリ） |
+| `.lazy(p -> p.getZone().getSite())` | 区域の拠点 | 2 |
+| `.lazy(p -> p.getZone().getBins())` | 棚のリスト | 1 |
+
+- パスのルールは `fetch` と同じです。途中は to-one の関連で、終わりは to-one の関連かコレクションです。
+- 長いパス（`p -> p.getZone().getSite()`）は、パスの終わりの関連だけを遅延します。パスの途中の区域は読みます。
+- パスが複数ある場合は、`lazy` をもう一度呼びます。
+
+### 読み方
+
+- クエリを実行するときに、本クエリへ JPA のヒント `jakarta.persistence.fetchgraph` を渡します。
+- グラフには、指定していない EAGER の to-one 関連を入れ、そのエンティティの EAGER の to-one 関連もサブグラフとして続けて入れます。この関連は本クエリの結合で読みます。
+- 指定していない EAGER のコレクションはグラフに入れず、`fetch` のコレクションと同じようにコレクションのクエリで読みます（[4.13](#fetch-entity-manager) を参照）。
+  - そのため、`limit` と `offset` はこのエンティティの行数を数えます。
+  - コレクションをグラフに入れると、Hibernate 6.6 は SQL に行の制限をかけず、メモリ上でページングします（実測）。
+- 関連が EAGER かどうかは、Hibernate のマッピングモデルから読みます。`orm.xml` のマッピングも反映されます。
+- エンティティの結果（`toList()`、`first()`、`one()`、ページ、`toStream()`）と、結合クエリの結果のエンティティに適用されます。
+- `toStream()` は、EAGER のコレクションがある場合、コレクションの `fetch` と同じように行を先に読んでからストリームで返します。
+- 値だけを選ぶ `select` には効果がありません。エンティティを含む `select` には使えません（`LQL-3085`）。
+- 結合クエリでは、基準エンティティ（ラムダの最初の引数）から始まるパスだけを受け付けます。
+- `where`、`orderBy`、`join` の前後と `select` の前のどこで呼んでも、クエリ全体に適用されます。ヒントと同じように、前の段階と同じクエリオブジェクトを変更します。
+
+### `lazy` がない場合と異なる関連
+
+次の関連は、`lazy` で指定しなくても遅延します。
+
+| 関連 | 例 |
+|---|---|
+| パスですでに通ったエンティティ型にもう一度出会う関連（循環） | 同じ型の上位の地域（`Region.parent`） |
+| コレクションの要素の EAGER コレクション | 棚（`Bin`）が EAGER のコレクションを持つ場合の、そのコレクション |
+| 埋め込み値の中の EAGER の関連、サブクラスだけにある EAGER の関連 | - |
+
+- 循環で止めなければ、グラフは際限なく深くなります。`lazy` がない場合、Hibernate はこのような関連を、SQL を追加で送って連鎖の終わりまで読みます（実測）。
+- 逆方向の `@OneToOne(mappedBy)` は、バイトコード拡張なしでは遅延できません。そのため、`lazy` で指定しても結合で読み、そのエンティティの関連だけを遅延します。循環する地点の逆方向の一対一も結合で読みます。
+
+### 注意点
+
+- 遅延した関連を、トランザクションや `EntityManager` を閉じた後に読むと、Hibernate の `LazyInitializationException` が発生します。
+- カラムは減りません。バイトコード拡張がなければ、エンティティのすべてのカラムを読みます。
+- すでに永続コンテキストにあるエンティティは、読み込まれた状態のままです。
+
+### エラー
+
+| 場合 | コード | 時点 |
+|---|---|---|
+| パスのルール違反（関連ではない終わり、getter の連鎖ではない式、コレクションの先のパス） | `LQL-3072`〜`LQL-3074`（`TranslationException`） | `lazy` の呼び出し |
+| 結合クエリで、結合したエンティティから始まるパス | `LQL-3084`（`TranslationException`） | `lazy` の呼び出し |
+| `lazyOthers()` と一緒に使う | `LQL-4067`（`IllegalStateException`） | 2 回目の呼び出し |
+| `fetch` のパスが `lazy` のパスと同じか、`lazy` のパスを通る | `LQL-3083`（`TranslationException`） | 実行。SQL を送る前 |
+| エンティティを含む `select` | `LQL-3085`（`TranslationException`） | 実行。SQL を送る前 |
+| entity graph のヒント（`jakarta.persistence.fetchgraph`、`loadgraph`、`javax` の名前を含む）と一緒に使う | `LQL-4068`（`IllegalStateException`） | 実行。SQL を送る前 |
+
+コード例: [`LazyPathTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/LazyPathTest.java)（`lazy-path`）。
 
 ---
 

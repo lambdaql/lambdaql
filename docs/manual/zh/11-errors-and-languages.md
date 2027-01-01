@@ -1,9 +1,6 @@
 <a id="11-errors-and-languages"></a>
 # 11. 错误与语言
 
-> [!IMPORTANT]
-> 本页比韩文手册旧。最新规则请参见[韩文页面](../ko/11-errors-and-languages.md)。
-
 [手册首页](README.md) | 路线：[Java](java/README.md) | [Kotlin](kotlin/README.md) | 上一章：10. 规则与限制（[Java](java/10-rules-and-limits.md) | [Kotlin](kotlin/10-rules-and-limits.md)） | 下一章：12. Spring Data JPA（[Java](java/12-spring-data-jpa.md) | [Kotlin](kotlin/12-spring-data-jpa.md)）
 
 本页适用于两种语言。代码分别展示在 **Java** 和 **Kotlin** 两个小节中。
@@ -28,8 +25,8 @@ assertEquals("[LQL-4014] limit은 0 이상이어야 합니다: -1", LqlMessage.L
 |---|---|---|---|
 | `LQL-1xxx` | 输入与 Lambda 表达式加载 | `LQL-1001`~`LQL-1013` | `LambdaAnalysisException` |
 | `LQL-2xxx` | 字节码 opcode 解码 | `LQL-2001`~`LQL-2025` | `UnsupportedLambdaShapeException` |
-| `LQL-3xxx` | 语义解析与在 Java 中计算的值 | `LQL-3001`~`LQL-3078` | `TranslationException`（`LQL-3066` 是子类 `NonSargableException`） |
-| `LQL-4xxx` | 渲染、绑定、执行 | `LQL-4001`~`LQL-4066`、`LQL-4999`（内部错误） | `LambdaQLException` 本身，或 JDK/JPA 标准异常（见[异常](#exceptions)）。`LQL-4045` 是 `WARN` 日志（只有拆箱为自身基本类型的比较为 `DEBUG`） |
+| `LQL-3xxx` | 语义解析与在 Java 中计算的值 | `LQL-3001`~`LQL-3085` | `TranslationException`（`LQL-3066` 是子类 `NonSargableException`） |
+| `LQL-4xxx` | 渲染、绑定、执行 | `LQL-4001`~`LQL-4068`、`LQL-4999`（内部错误） | `LambdaQLException` 本身，或 JDK/JPA 标准异常（见[异常](#exceptions)）。`LQL-4045` 是 `WARN` 日志（只有拆箱为自身基本类型的比较为 `DEBUG`） |
 | `LQL-5xxx` | 警告（记录在日志中） | `LQL-5001`~`LQL-5013` | –（一行日志。级别为 `WARN`，`LQL-5004`~`LQL-5006`、`LQL-5008` 以及默认排序模式下的 `LQL-5003` 为 `INFO`，`LQL-5009`~`LQL-5011`、`LQL-5013` 为 `DEBUG`） |
 
 实际错误码的示例：
@@ -54,6 +51,13 @@ assertEquals("[LQL-4014] limit은 0 이상이어야 합니다: -1", LqlMessage.L
 | `LQL-3076` | `TranslationException` | 分组结果中没有实体，fetch 不会生效。请从此查询中删除 fetch：{0} |
 | `LQL-3077` | `TranslationException` | 在 Java 中转换为 {1} 会舍去小数部分，但各数据库的舍入方式不同：{0}。请用范围比较（o.getPrice() >= 5 && o.getPrice() < 6）、声明数据库函数（@SqlFunction），或读取值后在 Java 中转换。 |
 | `LQL-3078` | `TranslationException` | 派生表或 CTE 的 select 必须调用 {0} 的主构造函数（按顺序接收所有 record 组件）。其他构造函数可能会把值放入其他列。 |
+| `LQL-3079` | `TranslationException` | groupBy 之前的 distinct() 不会减少连接产生的重复行，因为会先对行分组。请删除 distinct()，或用 Agg.countDistinct(o.getId()) 对每个实体只计数一次。 |
+| `LQL-3080` | `TranslationException` | 窗口函数只能作为 select 的值使用，不能用在条件、排序键、分组键或其他窗口函数中：Win.{0}。请先 select 到 record，再查询这些行：qb.from(rows).where(r -> r.rank() <= 3)。 |
+| `LQL-3081` | `TranslationException` | 窗口函数（Win）不能与 groupBy 或 Agg 用在同一个 select 中。请先分组，再对分组后的行使用 Win：qb.from(grouped).select(r -> ...)。 |
+| `LQL-3082` | `TranslationException` | union 的各个查询必须用同一个构造函数创建相同的行类型：{0}、{1} |
+| `LQL-3083` | `TranslationException` | lazy({0}) 使该关联延迟加载，但 fetch({1}) 需要该关联。请删除其中之一。 |
+| `LQL-3084` | `TranslationException` | lazy 路径必须从主实体（Lambda 的第一个参数）开始，因为查询只读取主实体的 EAGER 关联：{0} |
+| `LQL-3085` | `TranslationException` | lazy(...) 只适用于返回主实体的查询，不能用于包含实体的 select。请使用 lazyOthers() 和 fetch(...)，或删除 lazy(...)。 |
 | `LQL-4009` | `LambdaQLException` | null 值不能用 <、<=、>、>= 比较（Java 中会抛出 NullPointerException）：{0} |
 | `LQL-4014` | `IllegalArgumentException` | limit 必须大于或等于 0：{0} |
 | `LQL-4025` | `NonUniqueResultException` | 符合 one() 条件的行有两行或以上。请缩小条件或使用 first()：{0} |
@@ -84,6 +88,8 @@ assertEquals("[LQL-4014] limit은 0 이상이어야 합니다: -1", LqlMessage.L
 | `LQL-4064` | `IllegalStateException` | 此构建器使用的事务管理器不管理其持久化单元。请将该持久化单元对应的事务管理器传给构建器。 |
 | `LQL-4065` | `IllegalStateException` | lazyOthers() 不能与实体图提示 {0} 一起使用。请使用 lazyOthers() 和 fetch(...)，或在不使用 lazyOthers() 的情况下提供图提示。 |
 | `LQL-4066` | `LambdaQLException` | 连接条件通过正在连接的实体的关联读取 {0}。请先把该关联作为单独的实体连接，或比较其 id。 |
+| `LQL-4067` | `IllegalStateException` | lazy(...) 和 lazyOthers() 不能一起使用。lazyOthers() 只读取 fetch 的关联，lazy(...) 读取除指定关联以外的所有关联。 |
+| `LQL-4068` | `IllegalStateException` | lazy(...) 不能与实体图提示 {0} 一起使用。请删除该提示，或在不使用该提示的情况下使用 lazy(...)。 |
 | `LQL-5001` | –（`WARN` 日志） | 函数 {0} 作用在列 {1} 上，因此无法使用该列的普通索引，查询可能全表扫描。请改为把列与值比较，或（Oracle、PostgreSQL）创建相同表达式的基于函数的索引：{2} |
 | `LQL-5002` | –（`WARN` 日志） | 没有 limit 的子查询排序不影响结果，已被移除：{0} |
 | `LQL-5003` | –（`INFO` 或 `WARN` 日志） | 外部排序不在 {0} 的排序规则中：{1}。现在会执行，但在 SortMode.STRICT 下会被拒绝。 |
@@ -131,7 +137,7 @@ assertEquals("[LQL-4014] limit은 0 이상이어야 합니다: -1", LqlMessage.L
 | 异常 | 示例 | 错误码 |
 |---|---|---|
 | `IllegalArgumentException` | `limit(-1)`。keyset 值的个数与排序键不同。无法从行中读取的排序键。没有排序属性值的滚动位置。`fetchSize(0)` | `LQL-4014`、`LQL-4050`、`LQL-4051`、`LQL-4053`、`LQL-4055` |
-| `IllegalStateException` | 传给 primitive 构造函数参数的 NULL 值。在 Lambda 表达式之外调用的 `Agg.sum(...)`。在排序 Lambda 表达式之外调用的 `By` 排序函数（`desc(...)` 等）。元素数少于行数的 `toSet()`。没有 `orderBy` 的 keyset 分页。派生表和 CTE 查询的 `before`。使用已结束或已关闭的事务句柄。只读事务中的 update、insert、delete。无法打开事务句柄的配置（JTA 持久化单元上的本地模式、无法确定唯一的 Spring 事务管理器、不管理构建器持久化单元的事务管理器）。在其他线程中使用 Spring 模式句柄、使用不是当前事务的句柄、不按相反顺序关闭。与实体图提示一起使用的 `lazyOthers()` | `LQL-4021`、`LQL-4032`、`LQL-4046`、`LQL-4019`、`LQL-4049`、`LQL-4052`、`LQL-4057`~`LQL-4065` |
+| `IllegalStateException` | 传给 primitive 构造函数参数的 NULL 值。在 Lambda 表达式之外调用的 `Agg.sum(...)`。在排序 Lambda 表达式之外调用的 `By` 排序函数（`desc(...)` 等）。元素数少于行数的 `toSet()`。没有 `orderBy` 的 keyset 分页。派生表和 CTE 查询的 `before`。使用已结束或已关闭的事务句柄。只读事务中的 update、insert、delete。无法打开事务句柄的配置（JTA 持久化单元上的本地模式、无法确定唯一的 Spring 事务管理器、不管理构建器持久化单元的事务管理器）。在其他线程中使用 Spring 模式句柄、使用不是当前事务的句柄、不按相反顺序关闭。与实体图提示一起使用的 `lazyOthers()`。一起使用的 `lazy(path)` 与 `lazyOthers()`。与实体图提示一起使用的 `lazy(path)` | `LQL-4021`、`LQL-4032`、`LQL-4046`、`LQL-4019`、`LQL-4049`、`LQL-4052`、`LQL-4057`~`LQL-4065`、`LQL-4067`、`LQL-4068` |
 | `UnsupportedOperationException` | Spring `Sort` 的 `ignoreCase()`。`findBy` 的 `as`、`project` | `LQL-4033`、`LQL-4054` |
 | `jakarta.persistence.NonUniqueResultException` | `one()` 的结果有 2 行以上。符合 `executeOne()` 条件的行有 2 行以上 | `LQL-4025`、`LQL-4023` |
 | `jakarta.persistence.TransactionRequiredException` | 没有事务的 update、insert、delete。用 Spring 共享 `EntityManager` 在事务外调用的 `toStream()` | `LQL-4024`、`LQL-4056` |

@@ -15,6 +15,7 @@
 - 值查询的 `distinct`、分页和结果函数
 - 与其他实体的显式 join（`join`、`leftJoin`、`crossJoin`）
 - FROM 子句中的子查询（派生表）和 CTE（`with`）
+- 窗口函数（`rank`、`row_number`、累计值）和 `UNION`
 
 <a id="contents"></a>
 ## 目录
@@ -29,8 +30,10 @@
 - [6.8 显式 join](#68-explicit-joins)
 - [6.9 派生表（FROM 中的子查询）](#69-derived-table-subquery-in-from)
 - [6.10 CTE（`with`）](#610-cte-with)
-- [6.11 规则 J1 至 J8](#611-rules-j1-to-j8)
-- [6.12 v0.1 中不包含的内容](#612-not-in-v01)
+- [6.11 窗口函数（`Win`）](#611-window-functions)
+- [6.12 `UNION`](#612-union)
+- [6.13 规则 J1 至 J8](#613-rules-j1-to-j8)
+- [6.14 不支持的内容](#614-not-supported)
 
 ---
 
@@ -370,7 +373,7 @@ val e = assertThrows(LambdaQLException::class.java) {
 assertEquals("LQL-3035", e.code())
 ```
 
-错误在调用 `select` 时发生。其他规则检查见 [6.11](#611-rules-j1-to-j8)。
+错误在调用 `select` 时发生。其他规则检查见 [6.13](#613-rules-j1-to-j8)。
 
 <a id="keys-chosen-by-a-condition"></a>
 ### 按条件选择的键（`case when`）
@@ -453,7 +456,7 @@ from orders o1_0
 order by o1_0.price desc
 ```
 
-- 使用 `distinct()` 时，每个排序键都必须是 select 的值。否则 lambdaQL 会在分析时抛出 `TranslationException`（`LQL-3046`）（见 [6.11](#611-rules-j1-to-j8)）。
+- 使用 `distinct()` 时，每个排序键都必须是 select 的值。否则 lambdaQL 会在分析时抛出 `TranslationException`（`LQL-3046`）（见 [6.13](#613-rules-j1-to-j8)）。
 - 值查询上的 `toSet()` 总是使用 `select distinct`。这里出现重复值是正常的，所以不做数量检查（与实体上的 `toSet()` 不同，见 [2. 入门](02-getting-started.md#toset)）。
 - 把 `@Lob` 列用作 `distinct` 或 `groupBy` 键时，Oracle 会拒绝（ORA-22848、ORA-22849）。H2 和 MariaDB 会执行。lambdaQL 不修改查询，以 `DEBUG` 级别记录 `LQL-5010`（见 [4.5](04-order-paging.md#45-what-a-sort-key-can-be)）。
 
@@ -719,6 +722,29 @@ val q = qb.from(Order::class.java)
 assertEquals("select distinct e0 from Order e0 join Item e1 on e1.order.id = e0.id where e1.qty > 0", q.toHql().hql())
 ```
 
+<a id="group-a-join"></a>
+### 对 join 结果分组
+
+join查询也可以使用 `groupBy`、`having`、`select`。Lambda 表达式按 join 顺序接收所有实体。
+键的形式和规则与单个实体的分组（[6.5](#65-group-by)）相同。
+
+<!-- region: KotlinCalculationTest.kt#join-group -->
+```kotlin
+val q = qb.from(Order::class.java)
+    .join(Customer::class.java) { o, c -> o.customer == c }
+    .groupBy { _, c -> c.name }
+    .having { o, _ -> Agg.sum(o.price) > 100 }
+    .select { o, c -> CustomerSum(c.name, Agg.count(), Agg.sum(o.price)) }
+assertEquals("select e1.name, count(*), sum(e0.price) from Order e0 join Customer e1 on e0.customer = e1" +
+    " group by e1.name having sum(e0.price) > 100.0", q.toHql().hql())
+```
+
+- 聚合计算的是 join 之后的 SQL 行。把有两个条目的订单与 `Item` join时，`Agg.count()` 为 2，`Agg.sum(订单金额)` 会把同一金额加两次。每个实体只计一次时使用 `Agg.countDistinct(...)`。金额合计请用 `exists` 子查询代替join，或先用 [6.9](#69-derived-table-subquery-in-from) 的派生表聚合。
+- `leftJoin` 中没有匹配的行，键为 NULL，这些行归为一组。
+- `distinct()` 之后不能使用 `groupBy`（`LQL-3079`）。每组本来就只有一行。
+
+示例代码：[`KotlinCalculationTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinCalculationTest.kt)（`join-group`）。
+
 <a id="join-a-derived-table-or-cte"></a>
 ### 派生表与 CTE 的 join
 
@@ -785,7 +811,7 @@ assertEquals("with t as (select d0.customer.id as customerId, count(*) as cnt, s
 
 | 调用之后 | 函数 |
 |---|---|
-| `join`、`leftJoin`、`crossJoin` | `where`、`join` / `leftJoin` / `crossJoin`（最多 10 个实体，包括派生表和 CTE）、`distinct`、`orderBy`、`select`、`limit`、`toList`、`toSet`、`first`、`count`、`exists`、`toHql` |
+| `join`、`leftJoin`、`crossJoin` | `where`、`join` / `leftJoin` / `crossJoin`（最多 10 个实体，包括派生表和 CTE）、`distinct`、`groupBy`、`orderBy`、`select`、`limit`、`toList`、`toSet`、`first`、`count`、`exists`、`toHql` |
 | `orderBy { o, c -> ... }` | `select`、`limit`、`offset`、`toList`、`first`，以及排序后查询的其他函数（[4. 排序与分页](04-order-paging.md)） |
 
 子查询内的 join 见 [5. 子查询](05-subquery.md#joins-inside-a-subquery)。
@@ -867,6 +893,8 @@ assertEquals("LQL-3064", e.code())
 
 实体的 `@SQLRestriction` 和 `@SoftDelete` 条件，Hibernate 也会加到实体 join 的 `on` 和派生表内部（在 MariaDB 10.11、Oracle 23.26 上实测）。lambdaQL 不单独处理这些条件。
 
+行类型的组件名是数据库保留字（`rank`、`year`、`order` 等）时，在列名末尾加上 `_`（`rank_`）。对结果对象和 Lambda 表达式没有影响。
+
 示例代码：[`ManualKotlinSelectTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinSelectTest.kt)（`derived-types`、`derived`、`derived-limit`、`derived-row-type`）。
 
 ---
@@ -906,8 +934,77 @@ MariaDB 和 Oracle 执行真正的 `with`。列清单由 Hibernate 自己写出�
 
 ---
 
-<a id="611-rules-j1-to-j8"></a>
-## 6.11 规则 J1 至 J8
+<a id="611-window-functions"></a>
+## 6.11 窗口函数（`Win`）
+
+窗口函数不对行分组，而是在每一行旁边查询排名、序号、累计值和总计。
+用 `Win` 确定范围，最后调用函数。
+
+<!-- region: KotlinCalculationTest.kt#window -->
+```kotlin
+// the place of each order among the orders of its customer
+val rows = qb.from(Order::class.java)
+    .select { Ranked(it.id, it.customer?.name, Win.partitionBy(it.customer?.id).orderBy(desc(it.price).asc(it.id)).rank()) }
+assertEquals("select e0.id, j1.name, rank() over (partition by e0.customer.id order by e0.price desc, e0.id asc)" +
+    " from Order e0 left join e0.customer j1", rows.toHql().hql())
+// the highest order of each customer
+val top = qb.from(rows).where { it.rank == 1L }
+```
+
+| 范围 | SQL |
+|---|---|
+| `Win.partitionBy(a, b)` | `over (partition by a, b)` |
+| `Win.partitionBy(a).orderBy(desc(b).asc(c))` | `over (partition by a order by b desc, c asc)` |
+| `Win.orderBy(desc(b))` | `over (order by b desc)` |
+| `Win.all()` | `over ()` |
+
+| 函数 | 结果 |
+|---|---|
+| `rowNumber()` | 序号（1, 2, 3）。排序值相同的行顺序不确定，因此请把 id 作为最后一个键。 |
+| `rank()` | 排名。相同的值排名相同，并跳过后续名次（1, 1, 3）。 |
+| `denseRank()` | 排名。相同的值排名相同，不跳过后续名次（1, 1, 2）。 |
+| `count()`, `count(x)`, `sum(x)`, `avg(x)`, `min(x)`, `max(x)` | 范围内的聚合 |
+
+`rowNumber()`、`rank()`、`denseRank()` 只能在带 `orderBy` 的范围上调用。没有 `orderBy` 时会产生编译错误。
+排序键的写法和 NULL 的位置与 [4. 排序与分页](04-order-paging.md)相同。
+
+**规则**
+
+- 窗口函数只能作为 `select` 的值使用。用在 `where`、`having`、`groupBy`、查询的 `orderBy`、`set` 中会产生 `LQL-3080`。要按结果筛选或排序行，请像上面的示例那样使用 `qb.from(...)`。
+- 不能与 `groupBy` 或 `Agg` 用在同一个 `select` 中（`LQL-3081`）。
+- 带排序的聚合，范围从第一行到当前行，并包括排序值相同的所有行。需要逐行累加的累计值时，请把 id 作为最后一个键。
+- 不支持指定范围大小（`rows between`）、`lag`、`lead`、`ntile`。
+
+示例代码：[`KotlinCalculationTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinCalculationTest.kt)（`window`）。
+
+---
+
+<a id="612-union"></a>
+## 6.12 `UNION`
+
+`unionAll` 把两个值查询的行合并起来。
+所有查询必须用同一个构造函数创建相同的行类型（`LQL-3082`）。
+
+<!-- region: KotlinCalculationTest.kt#union -->
+```kotlin
+// orders and customers in one sorted list
+val rows = qb.from(Order::class.java).select { Entry("order", it.id, it.description) }
+    .unionAll(qb.from(Customer::class.java).select { Entry("customer", it.id.toLong(), it.name) })
+val sorted = qb.from(rows).where { it.text != null }.orderBy { asc(it.kind).desc(it.id) }
+```
+
+- `unionAll` 保留重复的行（`union all`），`union` 对重复的行只返回一次（`union`）。没有重复或不在意重复时请使用 `unionAll`。`union` 需要数据库比较所有行。
+- 三个及以上时写成 `a.unionAll(b).unionAll(c)`。
+- 结果的顺序不确定。排序、条件、分页通过 `qb.from(union)` 应用。也可以用 `qb.with(union)` 创建 CTE 后进行join。
+- 各查询的列数值类型不同，或某一侧为 `null` 时，按行类型添加 `cast`。
+- 不能合并实体（`LQL-3071`）。请把需要的值查询到 data class 中。
+
+示例代码：[`KotlinCalculationTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinCalculationTest.kt)（`union`）。
+
+---
+
+<a id="613-rules-j1-to-j8"></a>
+## 6.13 规则 J1 至 J8
 
 | # | 规则 | 状态 |
 |---|---|---|
@@ -942,17 +1039,19 @@ assertThrows(IllegalStateException::class.java) {
 
 ---
 
-<a id="612-not-in-v01"></a>
-## 6.12 v0.1 中不包含的内容
+<a id="614-not-supported"></a>
+## 6.14 不支持的内容
 
 本章的功能中没有以下内容。
 
 | 项目 | 备注 |
 |---|---|
 | 按聚合结果或 select 别名排序（例如 `orderBy { s -> desc(s.total) }`），以及分组查询上的 `orderBy` | |
-| 用户自定义聚合函数和窗口函数 | |
+| 用户自定义聚合函数 | |
 | insert 中的 join，11 个或更多实体，子查询内三个或更多实体 | |
 | update、delete 中的 join | 决定不添加。使用关联路径或 `sub` |
+| 派生表、CTE、`union` 结果上的 `groupBy` | |
+| `intersect`、`except` | |
 | DML 中的派生表和 CTE | |
 
 本章的错误是带错误码的 `TranslationException`：错误的分组键为 `LQL-3035`，`where` 中的 `Agg` 为 `LQL-3005`，使用 `distinct` 时未 select 的排序键为 `LQL-3046`，派生表或 CTE 的行类型为 `LQL-3064`。见 [11. 错误与语言](../11-errors-and-languages.md)。

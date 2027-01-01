@@ -250,7 +250,7 @@ More differences:
 |---|---|---|---|
 | `BigDecimal` equality | `equals` compares the scale (`1.0` and `1.00` is false) | `=` compares the value | Value equality |
 | Integer division | `5 / 2` is `2` | MariaDB gives `2.5` | Depends on the database. Avoid integer `/` with a column |
-| `BigDecimal` division and function results | Java scale rules | The database sets the scale (for example, for function results H2 gives 1, MariaDB and Oracle give 0) | Documented |
+| `BigDecimal` calculations and function results | Java scale rules | The database sets the scale (for example, for function results H2 gives 1, MariaDB and Oracle give 0) | Documented |
 | Unicode case-insensitivity (`ſ`, `İ`) | Java rules | Database collation | Follows the database |
 | String length | UTF-16 units | H2 uses UTF-16 units, MariaDB uses code points | Documented |
 | Comparing text joined with a number (`(o.getDescription() + "-" + o.getCnt()).equals("a-5")`) | Compared as it is | MariaDB fails with `Illegal mix of collations` when the column and the connection have different collations | Set `connectionCollation` in the JDBC URL to the collation of the column (for example, `connectionCollation=utf8mb4_unicode_ci`) |
@@ -372,12 +372,13 @@ For most forms in this list, lambdaQL throws a clear error.
 | Not supported | Write this instead |
 |---|---|
 | Java `String` methods that have no SQL function of the same meaning (`strip`, `matches`, `charAt` and others, `LQL-3008`). For the supported methods, see [3.7.1](03-where.md#371-string-functions) | – |
-| Date functions (`YEAR(col) == 2024`) | A range: `o.getUpdateAt() >= from && o.getUpdateAt() < to` |
+| `getDayOfWeek()`, `getDayOfYear()`, `getNano()`, `toLocalTime()`, adding months or years to a `LocalDateTime`, date functions on types with a time zone (`LQL-3008`). For the supported functions, see [3.5.1](03-where.md#351-date-functions) | A DB function (`@SqlFunction`) |
+| `divide`, `setScale` and `intValue()` of `BigDecimal` (`LQL-3008`). For the supported calculations, see [3.6.1](03-where.md#361-bigdecimal) | Read the values and calculate in Java, or use a DB function (`@SqlFunction`) |
 | `@SqlFunction` that returns a generic type (`<X> X nvl(X, X)`), an entity, a collection or `void` | One of: `Double`, `Integer`, `Long`, `BigDecimal`, `String`, `LocalDate`, `LocalDateTime`, `Boolean` |
 | `@SqlFunction` with the same name as a Hibernate built-in function (`COALESCE`, `ROUND`, `SYSDATE`, ...) | Use a prefix or a schema name (`PUBLIC.SQ_FN`) |
 | Functional interface constants or mixins used as DB functions | Interface `static` methods |
 | Your own static methods on entity values without `@SqlFunction` | DB functions with `@SqlFunction`, or conditions built from columns |
-| User aggregate functions or window functions | – |
+| User aggregate functions | – |
 | Calling `Agg.*` outside a query lambda expression or in `where` | Use it in `select` / `having` |
 | Calling a sort function of `By` outside a sort lambda expression (`IllegalStateException`, `LQL-4046`) | Use it inside the lambda expression of `orderBy`, `SortSpec.of` or `then` |
 

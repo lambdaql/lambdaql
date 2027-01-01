@@ -261,7 +261,7 @@ Other differences:
 |---|---|---|---|
 | `BigDecimal` equality | `==` also compares the scale (`1.0` and `1.00` are false) | `=` compares the value | Value equality |
 | Integer division | `5 / 2` is `2` | MariaDB gives `2.5` | Depends on the DB |
-| `BigDecimal` division and function results | Kotlin scale rules (`HALF_EVEN`) | The DB decides the scale (for example, for function results H2 gives 1, MariaDB and Oracle give 0) | Documented |
+| `BigDecimal` calculations and function results | Kotlin scale rules | The DB decides the scale (for example, for function results H2 gives 1, MariaDB and Oracle give 0) | Documented |
 | Unicode case-insensitive matching (`ſ`, `İ`) | Kotlin rules | DB collation | Follows the DB |
 | String length | UTF-16 units | H2 uses UTF-16 units, MariaDB uses code points | Documented |
 | Comparing text joined with a number (`"${it.description}-${it.cnt}" == "a-5"`) | Compared as it is | MariaDB fails with `Illegal mix of collations` when the column and the connection have different collations | Set `connectionCollation` in the JDBC URL to the collation of the column (for example, `connectionCollation=utf8mb4_unicode_ci`) |
@@ -388,13 +388,13 @@ lambdaQL throws a clear error for every form in this list.
 | Not supported | Write instead |
 |---|---|
 | String functions that have no SQL function of the same meaning (`padStart`, `split`, `LQL-3008`). For the supported functions, see [3.7.1](03-where.md#371-string-functions) | Compare directly |
-| `coerceAtLeast`, `toLocalDate` and other stdlib functions on columns | Compare directly, or use a DB function (`@SqlFunction`) |
-| Date functions (`YEAR(col) == 2024`) | A range: `it.updateAt!! >= from && it.updateAt!! < to` |
+| `coerceAtLeast` and other stdlib functions on columns | Compare directly, or use a DB function (`@SqlFunction`) |
+| `dayOfWeek`, `dayOfYear`, `nano`, `toLocalTime()`, adding months or years to a `LocalDateTime`, date functions on types with a time zone (`LQL-3008`). For the supported functions, see [3.5.1](03-where.md#351-date-functions) | A DB function (`@SqlFunction`) |
 | A `@SqlFunction` that returns a generic type (`fun <X> nvl(a: X, b: X): X`), an entity, a collection or `Unit` | One of: `Double`, `Integer` (`Int`), `Long`, `BigDecimal`, `String`, `LocalDate`, `LocalDateTime`, `Boolean` |
 | A `@SqlFunction` with the same name as a Hibernate built-in function (`COALESCE`, `ROUND`, `SYSDATE`, ...) | Use a prefix or a schema name (`PUBLIC.SQ_FN`) |
 | A `@SqlFunction` with default arguments, `inline` or `vararg` | A normal function with fixed parameters |
 | Extension functions, functional interface constants, function type properties as DB functions | Interface `companion object` + `@JvmStatic` |
-| User-defined aggregate functions or window functions | – |
+| User-defined aggregate functions | – |
 | Calling `Agg.*` outside a query lambda or in `where` | Use it in `select` / `having` |
 
 <a id="sort-and-paging"></a>

@@ -261,7 +261,7 @@ Java 専用のルール R4（エンティティの値に対する `equals`）と
 |---|---|---|---|
 | `BigDecimal` の等価性 | `==` はスケールまで比較（`1.0` と `1.00` は false） | `=` は値を比較 | 値の等価性 |
 | 整数の割り算 | `5 / 2` は `2` | MariaDB は `2.5` | DB によって違う |
-| `BigDecimal` の割り算と関数の結果 | Kotlin のスケールのルール（`HALF_EVEN`） | スケールは DB が決める（例: 関数の結果に対して H2 は 1、MariaDB と Oracle は 0） | 文書化 |
+| `BigDecimal` の計算と関数の結果 | Kotlin のスケールのルール | スケールは DB が決める（例: 関数の結果に対して H2 は 1、MariaDB と Oracle は 0） | 文書化 |
 | Unicode の大文字と小文字の無視（`ſ`、`İ`） | Kotlin のルール | DB の照合順序 | DB に従う |
 | 文字列の長さ | UTF-16 の単位 | H2 は UTF-16 の単位、MariaDB はコードポイント | 文書化 |
 | 文字列と数値をつないだ値の比較（`"${it.description}-${it.cnt}" == "a-5"`） | そのまま比較 | MariaDB は、カラムと接続の照合順序が違うと `Illegal mix of collations` エラー | JDBC URL の `connectionCollation` をカラムの照合順序に合わせてください（例: `connectionCollation=utf8mb4_unicode_ci`） |
@@ -388,13 +388,13 @@ lambdaQL は、このリストのすべての形について明確なエラー�
 | サポートしていない | 代わりの書き方 |
 |---|---|
 | 同じ意味の SQL 関数がない文字列関数（`padStart`、`split`、`LQL-3008`）。サポートする関数は [3.7.1](03-where.md#371-string-functions) | 直接比較する |
-| カラムに対する `coerceAtLeast`、`toLocalDate` とその他の stdlib の関数 | 直接比較するか、DB 関数（`@SqlFunction`） |
-| 日付の関数（`YEAR(col) == 2024`） | 範囲: `it.updateAt!! >= from && it.updateAt!! < to` |
+| カラムに対する `coerceAtLeast` とその他の stdlib の関数 | 直接比較するか、DB 関数（`@SqlFunction`） |
+| `dayOfWeek`、`dayOfYear`、`nano`、`toLocalTime()`、`LocalDateTime` の月・年の加算、タイムゾーンを持つ型の日付関数（`LQL-3008`）。サポートする関数は [3.5.1](03-where.md#351-date-functions) | DB 関数（`@SqlFunction`） |
 | ジェネリックな戻り値の型（`fun <X> nvl(a: X, b: X): X`）、エンティティ、コレクション、`Unit` を返す `@SqlFunction` | 次のどれか: `Double`、`Integer`（`Int`）、`Long`、`BigDecimal`、`String`、`LocalDate`、`LocalDateTime`、`Boolean` |
 | Hibernate の組み込み関数と同じ名前の `@SqlFunction`（`COALESCE`、`ROUND`、`SYSDATE`、...） | 接頭辞かスキーマ名を使う（`PUBLIC.SQ_FN`） |
 | デフォルト引数、`inline`、`vararg` のある `@SqlFunction` | パラメーターが固定の普通の関数 |
 | DB 関数としての拡張関数、関数型インターフェースの定数、関数型のプロパティ | インターフェースの `companion object` + `@JvmStatic` |
-| ユーザー定義の集約関数やウィンドウ関数 | – |
+| ユーザー定義の集約関数 | – |
 | クエリのラムダ式の外や `where` の中での `Agg.*` の呼び出し | `select` / `having` で使う |
 
 <a id="sort-and-paging"></a>

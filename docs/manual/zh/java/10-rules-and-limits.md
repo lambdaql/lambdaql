@@ -250,7 +250,7 @@ lambdaQL 记录 **WARN**（`LQL-5001`）。例外：在 Oracle 上存在相同�
 |---|---|---|---|
 | `BigDecimal` 相等比较 | `equals` 比较标度（`1.0` 与 `1.00` 为 false） | `=` 比较值 | 值相等 |
 | 整数除法 | `5 / 2` 为 `2` | MariaDB 为 `2.5` | 取决于数据库。请避免含列的整数 `/` |
-| `BigDecimal` 除法与函数结果 | Java 标度规则 | 由数据库决定标度（例如对函数结果，H2 为 1，MariaDB 和 Oracle 为 0） | 已写入文档 |
+| `BigDecimal` 计算与函数结果 | Java 标度规则 | 由数据库决定标度（例如对函数结果，H2 为 1，MariaDB 和 Oracle 为 0） | 已写入文档 |
 | Unicode 忽略大小写（`ſ`、`İ`） | Java 规则 | 数据库排序规则 | 遵循数据库 |
 | 字符串长度 | UTF-16 单元 | H2 为 UTF-16 单元，MariaDB 为码点 | 已写入文档 |
 | 字符串与数字拼接后的值的比较（`(o.getDescription() + "-" + o.getCnt()).equals("a-5")`） | 按原样比较 | MariaDB 在列与连接的 collation 不同时报 `Illegal mix of collations` 错误 | 请让 JDBC URL 的 `connectionCollation` 与列的 collation 一致（例如 `connectionCollation=utf8mb4_unicode_ci`） |
@@ -372,12 +372,13 @@ H2 没有 OUT 参数，因此请在 MariaDB 或 Oracle 上确认存储过程功�
 | 不支持 | 替代写法 |
 |---|---|
 | 没有同等含义 SQL 函数的 Java `String` 方法（`strip`、`matches`、`charAt` 等，`LQL-3008`）。支持的方法见 [3.7.1](03-where.md#371-string-functions) | – |
-| 日期函数（`YEAR(col) == 2024`） | 范围：`o.getUpdateAt() >= from && o.getUpdateAt() < to` |
+| `getDayOfWeek()`、`getDayOfYear()`、`getNano()`、`toLocalTime()`、对 `LocalDateTime` 加月/年、带时区类型的日期函数（`LQL-3008`）。支持的函数见 [3.5.1](03-where.md#351-date-functions) | 数据库函数（`@SqlFunction`） |
+| `BigDecimal` 的 `divide`、`setScale`、`intValue()`（`LQL-3008`）。支持的计算见 [3.6.1](03-where.md#361-bigdecimal) | 查询值后在 Java 中计算，或使用数据库函数（`@SqlFunction`） |
 | 返回泛型类型（`<X> X nvl(X, X)`）、实体、集合、`void` 的 `@SqlFunction` | 以下之一：`Double`、`Integer`、`Long`、`BigDecimal`、`String`、`LocalDate`、`LocalDateTime`、`Boolean` |
 | 与 Hibernate 内置函数（`COALESCE`、`ROUND`、`SYSDATE` 等）同名的 `@SqlFunction` | 使用前缀或 schema 名（`PUBLIC.SQ_FN`） |
 | 作为数据库函数使用的函数式接口常量、mixin | 接口 `static` 方法 |
 | 不带 `@SqlFunction`、作用于实体值的自定义静态方法 | 带 `@SqlFunction` 的数据库函数，或用列写的条件 |
-| 用户自定义聚合函数或窗口函数 | – |
+| 用户自定义聚合函数 | – |
 | 在查询 Lambda 之外或在 `where` 中调用 `Agg.*` | 在 `select` / `having` 中使用 |
 | 在排序 Lambda 之外调用 `By` 的排序函数（`IllegalStateException`，`LQL-4046`） | 在 `orderBy`、`SortSpec.of`、`then` 的 Lambda 中使用 |
 

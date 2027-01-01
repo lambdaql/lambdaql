@@ -198,6 +198,47 @@ nullable なカラムとの比較は **SQL の意味** に従います。
 
 コード例: [`KotlinTimeCompareTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinTimeCompareTest.kt)（`is-after`）
 
+<a id="351-date-functions"></a>
+### 3.5.1 日付と時刻の関数
+
+エンティティの `LocalDate`、`LocalDateTime` の値に対するメソッドは、HQL の標準関数になります。
+`where`、`select`、`groupBy`、`orderBy`、`set` で使えます。
+
+<!-- region: KotlinCalculationTest.kt#date -->
+```kotlin
+val q = qb.from(Order::class.java)
+    .where { it.updateAt!!.year == 2026 }
+    .groupBy { it.updateAt!!.year to it.updateAt!!.monthValue }
+    .select { Month(it.updateAt!!.year, it.updateAt!!.monthValue, Agg.count()) }
+assertEquals("select year(e0.updateAt), month(e0.updateAt), count(*) from Order e0 where year(e0.updateAt) = 2026" +
+    " group by year(e0.updateAt), month(e0.updateAt)", q.toHql().hql())
+```
+
+| Kotlin | HQL |
+|---|---|
+| `year` | `year(x)` |
+| `monthValue` | `month(x)` |
+| `dayOfMonth` | `day(x)` |
+| `hour`、`minute` | `hour(x)`、`minute(x)` |
+| `second` | `cast(floor(second(x)) as Integer)` |
+| `toLocalDate()` | `cast(trunc(x, day) as LocalDate)` |
+| `plusDays(n)` | `timestampadd(day, n, x)` |
+| `minusDays(n)` | `timestampadd(day, -n, x)` |
+
+`plus` と `minus` は `Weeks`、`Days`、`Hours`、`Minutes`、`Seconds` をサポートします。
+`Months` と `Years` は `LocalDate` でのみサポートします。`LocalDateTime` では `toLocalDate().plusMonths(n)` と書きます。
+
+- `x` が NULL の場合、Kotlin では `NullPointerException` が発生しますが、SQL の関数の結果は NULL です。その行は条件に一致しません。
+- `OffsetDateTime`、`ZonedDateTime`、`Instant` はタイムゾーンによって結果が変わるため、サポートしません（`LQL-3008`）。
+- `LocalDateTime` の `plusMonths` と `plusYears`（`minus` を含む）はサポートしません（`LQL-3008`）。Oracle 向けの Hibernate の SQL が時刻を `00:00` に変えるためです（実測）。比較では、値の側で月を計算します。
+- `toLocalTime()`、`dayOfWeek`、`dayOfYear`、`nano` はサポートしません（`LQL-3008`）。
+
+**インデックス。** `where` でカラムに日付の関数を適用すると、そのカラムの通常のインデックスは使えません。
+lambdaQL は `LQL-5001` を `WARN` レベルで記録し、`SargableMode.STRICT` では解析が失敗します（`LQL-3066`）。
+年や月で行を選ぶときは範囲の条件（`it.updateAt!! >= from && it.updateAt!! < to`）を、日数を加えるときは値の側の計算（`it.updateAt!! < now.minusDays(30)`）をおすすめします。
+
+コード例: [`KotlinCalculationTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinCalculationTest.kt)（`date`）。
+
 <a id="36-numbers"></a>
 ## 3.6 数値
 
@@ -235,6 +276,36 @@ assertEquals(mapOf("p1" to 3), captured.toHql().parameters())          // cnt >=
 キャプチャした `NaN` や `Infinity` の値は、クエリの実行時に拒否されます。
 
 コード例: [`ManualKotlinWhereTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinWhereTest.kt)（`whole-number`）
+
+<a id="361-bigdecimal"></a>
+### 3.6.1 `BigDecimal` の計算
+
+`BigDecimal` の演算子は SQL の演算子になります。
+
+<!-- region: KotlinCalculationTest.kt#decimal -->
+```kotlin
+val rate = BigDecimal("1.001")
+// the operators + - * and unary - on BigDecimal become SQL operators
+val q = qb.from(Ledger::class.java)
+    .where { it.amount!! * rate - BigDecimal.ONE > BigDecimal("19") }
+    .select { Line(it.id, it.amount!! * it.cnt!!.toBigDecimal()) }
+assertEquals("select e0.id, (e0.amount * e0.cnt) from Ledger e0" +
+    " where ((e0.amount * cast(:p1 as BigDecimal(38,10))) - cast(:p2 as BigDecimal(38,10))) > :p3", q.toHql().hql())
+```
+
+| Kotlin | HQL |
+|---|---|
+| `a + b`、`a - b`、`a * b` | `a + b`、`a - b`、`a * b` |
+| `-a` | `-a` |
+| `n.toBigDecimal()`（`Int`、`Long`） | `cast(n as BigDecimal)`。もう一方が小数の場合は `n` |
+| `a.toDouble()` | `cast(a as Double)` |
+
+- 計算に使うキャプチャした値は `cast(:p1 as BigDecimal(38,10))` と書きます。型を指定しないと、データベースが値を隣のカラムの桁数に丸めることがあります。`numeric(12,2)` のカラムの隣の `1.001` が `1.00` になる場合です。
+- 小数の桁数が 10 を超えるか、整数の桁数が 28 を超えるキャプチャした値は、値をそのままリテラルとして書きます。この場合、値ごとに SQL 文が変わります。
+- 結果の小数の桁数（scale）はデータベースが決めます。結果を比較するときは `compareTo` を使います。
+- `/`、`%`、`setScale`、`toInt()`、`Double.toBigDecimal()` はサポートしません（`LQL-3008`）。
+
+コード例: [`KotlinCalculationTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinCalculationTest.kt)（`decimal`）。
 
 <a id="37-strings"></a>
 ## 3.7 文字列

@@ -15,6 +15,7 @@ This chapter explains how to choose **what** a query returns.
 - `distinct`, paging and result methods of value queries
 - Explicit joins with other entities (`join`, `leftJoin`, `crossJoin`)
 - Subqueries in the FROM clause (derived tables) and CTE (`with`)
+- Window functions (`rank`, `row_number`, running totals) and `UNION`
 
 <a id="contents"></a>
 ## Contents
@@ -29,8 +30,10 @@ This chapter explains how to choose **what** a query returns.
 - [6.8 Explicit joins](#68-explicit-joins)
 - [6.9 Derived table (subquery in FROM)](#69-derived-table-subquery-in-from)
 - [6.10 CTE (`with`)](#610-cte-with)
-- [6.11 Rules J1 to J8](#611-rules-j1-to-j8)
-- [6.12 What is not supported](#612-not-in-v01)
+- [6.11 Window functions (`Win`)](#611-window-functions)
+- [6.12 `UNION`](#612-union)
+- [6.13 Rules J1 to J8](#613-rules-j1-to-j8)
+- [6.14 What is not supported](#614-not-supported)
 
 ---
 
@@ -224,7 +227,7 @@ This query always returns one row. You can read this row with `q.one()`.
 | `count` | `0` |
 
 This is normal SQL behavior.
-If NULL goes into a primitive constructor argument (`double`, `long`), lambdaQL throws `IllegalStateException`. The message names the argument and tells you to use the wrapper type (`Double`, `Long`). The example is in [6.11](#611-rules-j1-to-j8).
+If NULL goes into a primitive constructor argument (`double`, `long`), lambdaQL throws `IllegalStateException`. The message names the argument and tells you to use the wrapper type (`Double`, `Long`). The example is in [6.13](#613-rules-j1-to-j8).
 
 Example code: [`ProjectionTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/ProjectionTest.java) (`total`).
 
@@ -314,7 +317,7 @@ If the query has an aggregate, every value in `select` and `having` that is **no
 
 For example, if you write `o.getStatus()`, which is not a group key, in `select` after `groupBy(o -> o.getCustomer().getId())`, you get a `TranslationException` (`LQL-3035`).
 
-The example is in [6.11](#611-rules-j1-to-j8).
+The example is in [6.13](#613-rules-j1-to-j8).
 
 <a id="keys-chosen-by-a-condition"></a>
 ### Keys chosen by a condition (`case when`)
@@ -715,6 +718,30 @@ long distinctOrders = qb.from(Order.class)
         .count();
 ```
 
+<a id="group-a-join"></a>
+### Grouping a join result
+
+A join query also has `groupBy`, `having` and `select`. The lambda expressions receive all entities in the order you joined them.
+The forms and rules of keys are the same as for grouping one entity ([6.5](#65-group-by)).
+
+<!-- region: JoinQueryTest.java#join-group -->
+```java
+ValueQuery<CustomerSum> q = qb.from(Order.class)
+        .join(Customer.class, (o, c) -> o.getCustomer() == c)
+        .where((o, c) -> o.isActive())
+        .groupBy((o, c) -> c.getName())
+        .having((o, c) -> Agg.sum(o.getPrice()) > 100)
+        .select((o, c) -> new CustomerSum(c.getName(), Agg.count(), Agg.sum(o.getPrice())));
+assertEquals("select e1.name, count(*), sum(e0.price) from Order e0 join Customer e1 on e0.customer = e1"
+        + " where e0.active = true group by e1.name having sum(e0.price) > 100.0", q.toHql().hql());
+```
+
+- Aggregates count the SQL rows after the join. If you join an order that has two items with `Item`, `Agg.count()` is 2, and `Agg.sum(order amount)` adds the same amount twice. To count each entity once, use `Agg.countDistinct(...)`. For a sum of amounts, replace the join with an `exists` subquery, or aggregate first with a derived table of [6.9](#69-derived-table-subquery-in-from).
+- In a `leftJoin`, the key of a row without a match is NULL, and those rows form one group.
+- You cannot use `groupBy` after `distinct()` (`LQL-3079`). Each group already has one row.
+
+Example code: [`JoinQueryTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/JoinQueryTest.java) (`join-group`).
+
 <a id="join-a-derived-table-or-cte"></a>
 ### Joining a derived table or CTE
 
@@ -773,7 +800,7 @@ assertEquals("with t as (select d0.customer.id as customerId, sum(d0.price) as t
 
 | After | Methods |
 |---|---|
-| `join`, `leftJoin`, `crossJoin` | `where`, `join` / `leftJoin` / `crossJoin` (up to 10 entities, including derived tables and CTEs), `distinct`, `orderBy`, `select`, `limit`, `toList`, `toSet`, `first`, `count`, `exists`, `toHql` |
+| `join`, `leftJoin`, `crossJoin` | `where`, `join` / `leftJoin` / `crossJoin` (up to 10 entities, including derived tables and CTEs), `distinct`, `groupBy`, `orderBy`, `select`, `limit`, `toList`, `toSet`, `first`, `count`, `exists`, `toHql` |
 | `orderBy((o, c) -> ...)` | `select`, `limit`, `offset`, `toList`, `first` and the other sorted query methods ([4. Sorting and paging](04-order-paging.md)) |
 
 For joins inside a subquery, see [5. Subqueries](05-subquery.md#joins-inside-a-subquery).
@@ -863,6 +890,8 @@ Not supported: joins between derived tables, and derived tables in update, delet
 
 Hibernate also adds the `@SQLRestriction` and `@SoftDelete` conditions of an entity to the `on` of entity joins and inside derived tables (measured on MariaDB 10.11 and Oracle 23.26). lambdaQL does not handle these conditions separately.
 
+If a component name of the row type is a reserved word of the database (`rank`, `year`, `order` and so on), `_` is added to the end of the column name (`rank_`). The result objects and lambda expressions are not affected.
+
 Example code: [`DerivedQueryTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/DerivedQueryTest.java) (`derived`, `select`, `inner-limit`, `rules`).
 
 ---
@@ -900,8 +929,179 @@ Example code: [`DerivedQueryTest.java`](https://github.com/lambdaql/lambdaql/blo
 
 ---
 
-<a id="611-rules-j1-to-j8"></a>
-## 6.11 Rules J1 to J8
+<a id="611-window-functions"></a>
+## 6.11 Window functions (`Win`)
+
+A window function reads a rank, a row number, a running total or an overall total next to each row, without grouping the rows.
+Set the window with `Win`, and call the function last.
+
+<!-- region: WindowFunctionTest.java#rank -->
+```java
+// the place of each order among the orders of its customer
+ValueQuery<Ranked> q = qb.from(Order.class)
+        .orderBy(o -> asc(o.getId()))
+        .select(o -> new Ranked(o.getId(), o.getCustomer().getId(), o.getPrice(),
+                Win.partitionBy(o.getCustomer().getId()).orderBy(desc(o.getPrice())).rank(),
+                Win.partitionBy(o.getCustomer().getId()).orderBy(desc(o.getPrice())).denseRank()));
+assertEquals("select e0.id, e0.customer.id, e0.price,"
+        + " rank() over (partition by e0.customer.id order by e0.price desc),"
+        + " dense_rank() over (partition by e0.customer.id order by e0.price desc)"
+        + " from Order e0 order by e0.id asc", q.toHql().hql());
+```
+
+Use `rowNumber()` to get a row number.
+
+<!-- region: WindowFunctionTest.java#row-number -->
+```java
+// no partition: one number over all orders. The id makes the order of equal prices fixed
+ValueQuery<Numbered> q = qb.from(Order.class)
+        .orderBy(o -> asc(o.getId()))
+        .select(o -> new Numbered(o.getId(), Win.orderBy(desc(o.getPrice()).asc(o.getId())).rowNumber()));
+assertEquals("select e0.id, row_number() over (order by e0.price desc, e0.id asc) from Order e0 order by e0.id asc", q.toHql().hql());
+```
+
+A `sum` with an order is a running total.
+
+<!-- region: WindowFunctionTest.java#running -->
+```java
+// a running total: with an order, the sum ends at the row itself
+ValueQuery<Running> q = qb.from(Order.class)
+        .orderBy(o -> asc(o.getId()))
+        .select(o -> new Running(o.getId(), Win.partitionBy(o.getCustomer().getId()).orderBy(asc(o.getId())).sum(o.getPrice())));
+assertEquals("select e0.id, sum(e0.price) over (partition by e0.customer.id order by e0.id asc) from Order e0 order by e0.id asc", q.toHql().hql());
+```
+
+`Win.all()` uses all rows as one window.
+
+<!-- region: WindowFunctionTest.java#share -->
+```java
+// Win.all(): the values of all rows next to each row
+ValueQuery<Share> q = qb.from(Order.class)
+        .orderBy(o -> asc(o.getId()))
+        .select(o -> new Share(o.getId(), Win.all().count(), Win.all().sum(o.getPrice()), Win.all().avg(o.getPrice()),
+                Win.all().min(o.getPrice()), Win.all().max(o.getPrice())));
+assertEquals("select e0.id, count(*) over (), sum(e0.price) over (), avg(e0.price) over (), min(e0.price) over (),"
+        + " max(e0.price) over () from Order e0 order by e0.id asc", q.toHql().hql());
+```
+
+| Window | SQL |
+|---|---|
+| `Win.partitionBy(a, b)` | `over (partition by a, b)` |
+| `Win.partitionBy(a).orderBy(desc(b).asc(c))` | `over (partition by a order by b desc, c asc)` |
+| `Win.orderBy(desc(b))` | `over (order by b desc)` |
+| `Win.all()` | `over ()` |
+
+| Function | Result |
+|---|---|
+| `rowNumber()` | Row number (1, 2, 3). The order of rows with equal sort values is not defined, so add the id as the last key. |
+| `rank()` | Rank. Equal values have the same rank, and the next ranks are skipped (1, 1, 3). |
+| `denseRank()` | Rank. Equal values have the same rank, and no rank is skipped (1, 1, 2). |
+| `count()`, `count(x)`, `sum(x)`, `avg(x)`, `min(x)`, `max(x)` | Aggregate over the window |
+
+You can call `rowNumber()`, `rank()` and `denseRank()` only on a window that has `orderBy`. Without `orderBy` it is a compile error.
+The way to write sort keys and the position of NULL are the same as in [4. Sorting and paging](04-order-paging.md).
+
+**Top N per group.** Select the row number into a record, then filter those rows with `qb.from(...)`.
+
+<!-- region: WindowFunctionTest.java#top-n -->
+```java
+// the two highest orders of each customer: number the rows, then query those rows
+ValueQuery<Ranked> rows = qb.from(Order.class)
+        .where(o -> o.getCustomer() != null)
+        .select(o -> new Ranked(o.getId(), o.getCustomer().getId(), o.getPrice(),
+                Win.partitionBy(o.getCustomer().getId()).orderBy(desc(o.getPrice()).asc(o.getId())).rowNumber(), 0));
+DerivedQuery<Ranked> top = qb.from(rows).where(r -> r.rank() <= 2);
+```
+
+**Ranking aggregated rows.** Group first, then use a window function on the result.
+
+<!-- region: WindowFunctionTest.java#after-group -->
+```java
+// rank the grouped rows: group first, then use Win on the result
+ValueQuery<Total> totals = qb.from(Order.class)
+        .where(o -> o.getCustomer() != null)
+        .groupBy(o -> o.getCustomer().getId())
+        .select(o -> new Total(o.getCustomer().getId(), Agg.sum(o.getPrice())));
+ValueQuery<Place> places = qb.from(totals)
+        .select(t -> new Place(t.customerId(), Win.orderBy(desc(t.total())).rank()));
+```
+
+**Rules**
+
+- A window function can be used only as a value of `select`. Using it in `where`, `having`, `groupBy`, the `orderBy` of the query or `set` gives `LQL-3080`. To filter or sort rows by the result, use `qb.from(...)` as in the example above.
+- It cannot be used in the same `select` as `groupBy` or `Agg` (`LQL-3081`).
+- The window of an aggregate with an order goes from the first row to the current row, and includes all rows with equal sort values. If you need a running total that adds one row at a time, add the id as the last key.
+- Setting the size of the window (`rows between`), `lag`, `lead` and `ntile` are not supported.
+
+Example code: [`WindowFunctionTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/WindowFunctionTest.java) (`rank`, `row-number`, `running`, `share`, `top-n`, `after-group`, `rules`).
+
+---
+
+<a id="612-union"></a>
+## 6.12 `UNION`
+
+`unionAll` combines the rows of two value queries.
+All queries must build the same row type with the same constructor (`LQL-3082`).
+
+<!-- region: UnionQueryTest.java#union-all -->
+```java
+// orders over a price and all customers in one list
+UnionQuery<Entry> q = qb.from(Order.class).where(o -> o.getPrice() > min)
+        .select(o -> new Entry("order", o.getId(), o.getDescription()))
+        .unionAll(qb.from(Customer.class).select(c -> new Entry("customer", (long) c.getId(), c.getName())));
+// Customer.id is an int column: the cast gives both queries the same type
+assertEquals("select 'order', cast(d0.id as Long), d0.description from Order d0 where d0.price > :p1"
+        + " union all select 'customer', cast(d0.id as Long), d0.name from Customer d0", q.toHql().hql());
+```
+
+- `unionAll` keeps repeated rows (`union all`), and `union` returns repeated rows only once (`union`). If there are no repeats or they do not matter, use `unionAll`. With `union`, the database compares all rows.
+- Chain three or more as `a.unionAll(b).unionAll(c)`.
+- The order of the result is not defined. Apply sorting, conditions and paging with `qb.from(union)`. You can also make a CTE with `qb.with(union)` and join it.
+- If the number types of a column differ between the queries, or one side is `null`, a `cast` to the row type is added.
+- Entities cannot be combined (`LQL-3071`). Select the values you need into a record.
+
+<!-- region: UnionQueryTest.java#union-order -->
+```java
+// sort, filter and page the rows of both queries
+UnionQuery<Amount> amounts = qb.from(Order.class).where(o -> o.getStatus() == 1)
+        .select(o -> new Amount(o.getCustomer().getId(), o.getPrice()))
+        .unionAll(qb.from(Order.class).where(o -> o.getStatus() == 2)
+                .select(o -> new Amount(o.getCustomer().getId(), o.getPrice() * 2)));
+DerivedQuery<Amount> q = qb.from(amounts)
+        .where(a -> a.amount() >= 100)
+        .orderBy(a -> desc(a.amount()))
+        .limit(2);
+```
+
+<!-- region: UnionQueryTest.java#union-three -->
+```java
+// the same rows twice: union all keeps them, union writes each row once
+ValueQuery<Amount> all = qb.from(Order.class).select(o -> new Amount(o.getCustomer().getId(), o.getPrice()));
+assertEquals(12, all.unionAll(all).unionAll(all).toList().size());
+assertEquals(3, all.union(all).toList().size());
+```
+
+<!-- region: UnionQueryTest.java#union-cte -->
+```java
+// a union as a CTE, joined to the customers
+Cte<Amount> amounts = qb.with(qb.from(Order.class).where(o -> o.getStatus() == 1)
+        .select(o -> new Amount(o.getCustomer().getId(), o.getPrice()))
+        .unionAll(qb.from(Order.class).where(o -> o.getStatus() == 2)
+                .select(o -> new Amount(o.getCustomer().getId(), 1.0))));
+List<String> names = qb.from(Customer.class)
+        .join(amounts, (c, a) -> a.customerId().equals(c.getId()))
+        .where((c, a) -> a.amount() > 40)
+        .orderBy((c, a) -> asc(c.getName()))
+        .select((c, a) -> c.getName())
+        .toList();
+```
+
+Example code: [`UnionQueryTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/UnionQueryTest.java) (`union-all`, `union-order`, `union-three`, `union-cte`).
+
+---
+
+<a id="613-rules-j1-to-j8"></a>
+## 6.13 Rules J1 to J8
 
 | # | Rule | Status |
 |---|---|---|
@@ -940,15 +1140,17 @@ Example code: [`ProjectionTest.java`](https://github.com/lambdaql/lambdaql/blob/
 
 ---
 
-<a id="612-not-in-v01"></a>
-## 6.12 What is not supported
+<a id="614-not-supported"></a>
+## 6.14 What is not supported
 
 | Item | Status |
 |---|---|
 | Sorting by an aggregate result or a select alias (for example `orderBy(s -> desc(s.total()))`), `orderBy` of a group query | Not supported |
-| User aggregate functions and window functions | Not supported |
+| User aggregate functions | Not supported |
 | Joins in insert, 11 or more entities, 3 or more entities inside a subquery | Not supported |
 | Joins in update and delete | Will not be added. Use association paths or `sub` |
+| `groupBy` on the result of a derived table, CTE or `union` | Not supported |
+| `intersect`, `except` | Not supported |
 | Derived tables and CTEs in DML | Not supported |
 
 The errors in this chapter are `TranslationException`s with codes: `LQL-3035` for a wrong group key, `LQL-3005` for `Agg` in `where`, `LQL-3046` for a sort key that is not selected with `distinct`, and `LQL-3064` for the row type of a derived table or CTE. See [11. Errors and languages](../11-errors-and-languages.md).

@@ -1,9 +1,6 @@
 <a id="4-sorting-and-paging-kotlin"></a>
 # 4. 排序与分页（Kotlin）
 
-> [!IMPORTANT]
-> 本页比韩文手册旧。最新规则请参见[韩文页面](../../ko/kotlin/04-order-paging.md)。
-
 [Kotlin 路线](README.md) | [手册首页](../README.md) | 上一章：[3. 条件（`where`）](03-where.md) | 下一章：[5. 子查询](05-subquery.md) | [本页的 Java 版本](../java/04-order-paging.md)
 
 公共页面：[1. 概述](../01-overview.md) · [11. 错误与语言](../11-errors-and-languages.md)
@@ -659,7 +656,7 @@ assertThrows(IllegalArgumentException::class.java) {
 | `SortMode` | 对规则不允许的名称的处理 |
 |---|---|
 | `OFF` | 执行排序，不做检查 |
-| `INFO` | 执行排序，并按实体和名称各以 `INFO` 级别记录一次 `LQL-5003`。**这是默认值：**没有注册策略时使用 `INFO`，规则只来自 `@Sortable` |
+| `INFO` | 执行排序，并按实体和名称各以 `INFO` 级别记录一次 `LQL-5003`。每个策略最多记录 1,000 个名称。**这是默认值：**没有注册策略时使用 `INFO`，规则只来自 `@Sortable` |
 | `WARN` | 与 `INFO` 相同，只是日志级别为 `WARN` |
 | `STRICT` | 以 `SortNotAllowedException`（`LQL-4040`）拒绝。既没有规则也没有 `@Sortable` 字段的实体，所有名称都会被拒绝 |
 
@@ -1023,7 +1020,7 @@ val crates = qb.from(Crate::class.java)
 
 没有字节码增强（bytecode enhancement）时，反向 `@OneToOne(mappedBy)` 不能改为延迟加载。
 如果不处理，每行都会执行一条 select（N+1），因此 `lazyOthers()` 把这个关联放入图中，用一个 join 读取（实测：3 行时 SQL 从 4 条减少到 1 条）。
-由于通过 `@OneToOne(mappedBy)` 注解来判断，仅用 `orm.xml` 映射的反向一对一、子类或嵌入类型中的反向一对一、用 `fetch` 读取的实体的反向一对一都不会被 join，每行会执行一条 select。在使用字节码增强的构建中，实际上可以延迟的反向一对一也会被 join。
+反向一对一从 Hibernate 映射模型中判断，因此用 `orm.xml` 映射的反向一对一也会被连接。子类或嵌入对象中的反向一对一、用 `fetch` 读取的实体的反向一对一不会被连接，每行都会执行一条 select。在使用字节码增强的构建中，实际上可以延迟的反向一对一也会被连接。
 
 ### 注意事项
 
@@ -1041,6 +1038,85 @@ val crates = qb.from(Crate::class.java)
 两种方法一起使用时，无法明确应遵循哪一个图，因此不能同时使用。要保留的关联请用 `fetch` 指定。
 
 示例代码：[`KotlinLazyOthersTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinLazyOthersTest.kt)（`lazy-others`、`lazy-others-fetch`）。
+
+<a id="415-lazy-path"></a>
+## 4.15 仅将指定的 EAGER 延迟加载（`lazy(path)`）
+
+`lazy(path)` 只让指定的关联在本查询中延迟加载，其余映射为 EAGER 的关联与没有 `lazy` 时一样读取。
+[4.14](#414-lazy-others) 的 `lazyOthers()` 只读取指定的关联，而 `lazy(path)` 只有指定的关联不读取。
+
+示例中的 `Pallet` 以 EAGER 持有区域（`zone`）、运输据点（`carrier`）和标签（`label`）。
+区域又以 EAGER 持有站点（`site`）和货位列表（`bins`，`@OneToMany(fetch = EAGER)`）。
+
+<!-- region: KotlinLazyPathTest.kt#lazy-path -->
+```kotlin
+// the carrier stays lazy; the zone with its site and bins, and the label are read as mapped
+val pallets = qb.from(Pallet::class.java)
+    .lazy { it.carrier }
+    .orderBy { asc(it.id) }
+    .toList()
+```
+
+### 读取的关联与 SQL 数量
+
+以 3 条 `Pallet` 为准（H2，在 Hibernate 7.4 和 6.6 上实测）。
+
+| 查询 | 延迟加载的关联 | SQL 数量 |
+|---|---|---|
+| `from(Pallet::class.java).toList()` | 无 | 7 |
+| `.lazy({ it.carrier })` | 运输据点 | 2（主查询和货位列表查询） |
+| `.lazy({ it.zone.site })` | 区域的站点 | 2 |
+| `.lazy({ it.zone.bins })` | 货位列表 | 1 |
+
+- 路径规则与 `fetch` 相同。中间是 to-one 关联，末端是 to-one 关联或集合。
+- 长路径（`{ it.zone.site }`）只让路径末端的关联延迟加载。路径中间的区域会被读取。
+- 有多条路径时，再次调用 `lazy`。
+
+### 读取方式
+
+- 执行查询时，给主查询加上 JPA 提示 `jakarta.persistence.fetchgraph`。
+- 图中放入未指定的 EAGER to-one 关联，这些实体的 EAGER to-one 关联也作为子图继续放入。这些关联通过主查询的连接读取。
+- 未指定的 EAGER 集合不放入图中，而是像 `fetch` 的集合一样用集合查询读取（见 [4.13](#fetch-entity-manager)）。
+  - 因此 `limit` 和 `offset` 计算的是本实体的行数。
+  - 如果把集合放入图中，Hibernate 6.6 不在 SQL 上限制行数，而是在内存中分页（实测）。
+- 关联是否为 EAGER 从 Hibernate 映射模型中读取。`orm.xml` 映射也会反映。
+- 适用于实体结果（`toList()`、`first()`、`one()`、分页、`toStream()`）以及连接查询的结果实体。
+- 有 EAGER 集合时，`toStream()` 与集合 `fetch` 一样，先读取行，再以流返回。
+- 对只选择值的 `select` 没有效果。不能用于包含实体的 `select`（`LQL-3085`）。
+- 在连接查询中，只接受从主实体（Lambda 的第一个参数）开始的路径。
+- 在 `where`、`orderBy`、`join` 前后以及 `select` 之前的任何位置调用，都对整个查询生效。像提示一样，修改的是与前一步相同的查询对象。
+
+### 与没有 `lazy` 时不同的关联
+
+以下关联即使未用 `lazy` 指定，也会延迟加载。
+
+| 关联 | 例 |
+|---|---|
+| 再次遇到路径中已经过的实体类型的关联（循环） | 同一类型的上级地区（`Region.parent`） |
+| 集合元素的 EAGER 集合 | 货位（`Bin`）持有 EAGER 集合时的该集合 |
+| 嵌入值内的 EAGER 关联、只存在于子类的 EAGER 关联 | - |
+
+- 如果不在循环处停止，图会无限加深。没有 `lazy` 时，Hibernate 会发送更多 SQL，把这类关联一直读到链的末端（实测）。
+- 反向 `@OneToOne(mappedBy)` 在没有字节码增强时无法延迟加载。因此即使用 `lazy` 指定，也通过连接读取，只让该实体的关联延迟加载。循环处的反向一对一也通过连接读取。
+
+### 注意事项
+
+- 在事务或 `EntityManager` 关闭后读取延迟加载的关联，会抛出 Hibernate 的 `LazyInitializationException`。
+- 列不会减少。没有字节码增强时，读取实体的所有列。
+- 已在持久化上下文中的实体保持已加载的状态。
+
+### 错误
+
+| 情况 | 代码 | 时机 |
+|---|---|---|
+| 违反路径规则（末端不是关联、不是 getter 链的表达式、集合之后的路径） | `LQL-3072`~`LQL-3074`（`TranslationException`） | 调用 `lazy` 时 |
+| 在连接查询中从被连接实体开始的路径 | `LQL-3084`（`TranslationException`） | 调用 `lazy` 时 |
+| 与 `lazyOthers()` 一起使用 | `LQL-4067`（`IllegalStateException`） | 第二次调用时 |
+| `fetch` 路径与 `lazy` 路径相同或经过 `lazy` 路径 | `LQL-3083`（`TranslationException`） | 执行时。发送 SQL 之前 |
+| 包含实体的 `select` | `LQL-3085`（`TranslationException`） | 执行时。发送 SQL 之前 |
+| 与 entity graph 提示（`jakarta.persistence.fetchgraph`、`loadgraph`，包括 `javax` 名称）一起使用 | `LQL-4068`（`IllegalStateException`） | 执行时。发送 SQL 之前 |
+
+示例代码：[`KotlinLazyPathTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinLazyPathTest.kt)（`lazy-path`）。
 
 ---
 

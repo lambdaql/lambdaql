@@ -198,6 +198,47 @@ Note: in the example, rows where the `price`, `updateAt` or `description` column
 
 Example code: [`KotlinTimeCompareTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinTimeCompareTest.kt) (`is-after`).
 
+<a id="351-date-functions"></a>
+### 3.5.1 Date and time functions
+
+Methods on the `LocalDate` and `LocalDateTime` values of an entity become standard HQL functions.
+You can use them in `where`, `select`, `groupBy`, `orderBy` and `set`.
+
+<!-- region: KotlinCalculationTest.kt#date -->
+```kotlin
+val q = qb.from(Order::class.java)
+    .where { it.updateAt!!.year == 2026 }
+    .groupBy { it.updateAt!!.year to it.updateAt!!.monthValue }
+    .select { Month(it.updateAt!!.year, it.updateAt!!.monthValue, Agg.count()) }
+assertEquals("select year(e0.updateAt), month(e0.updateAt), count(*) from Order e0 where year(e0.updateAt) = 2026" +
+    " group by year(e0.updateAt), month(e0.updateAt)", q.toHql().hql())
+```
+
+| Kotlin | HQL |
+|---|---|
+| `year` | `year(x)` |
+| `monthValue` | `month(x)` |
+| `dayOfMonth` | `day(x)` |
+| `hour`, `minute` | `hour(x)`, `minute(x)` |
+| `second` | `cast(floor(second(x)) as Integer)` |
+| `toLocalDate()` | `cast(trunc(x, day) as LocalDate)` |
+| `plusDays(n)` | `timestampadd(day, n, x)` |
+| `minusDays(n)` | `timestampadd(day, -n, x)` |
+
+`plus` and `minus` support `Weeks`, `Days`, `Hours`, `Minutes` and `Seconds`.
+`Months` and `Years` are supported only on `LocalDate`. For a `LocalDateTime`, write `toLocalDate().plusMonths(n)`.
+
+- If `x` is NULL, Kotlin throws `NullPointerException`, but the result of the SQL function is NULL. That row does not match the condition.
+- `OffsetDateTime`, `ZonedDateTime` and `Instant` are not supported (`LQL-3008`), because the result depends on the time zone.
+- `plusMonths` and `plusYears` (and `minus`) of `LocalDateTime` are not supported (`LQL-3008`), because the Hibernate SQL for Oracle changes the time of day to `00:00` (measured). In a comparison, compute the months on the value side.
+- `toLocalTime()`, `dayOfWeek`, `dayOfYear` and `nano` are not supported (`LQL-3008`).
+
+**Indexes.** If you apply a date function to a column in `where`, the plain index of that column cannot be used.
+lambdaQL logs `LQL-5001` at `WARN` level, and with `SargableMode.STRICT` the analysis fails (`LQL-3066`).
+To pick rows by year or month, prefer a range condition (`it.updateAt!! >= from && it.updateAt!! < to`). To add days, prefer computing on the value side (`it.updateAt!! < now.minusDays(30)`).
+
+Example code: [`KotlinCalculationTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinCalculationTest.kt) (`date`).
+
 <a id="36-numbers"></a>
 ## 3.6 Numbers
 
@@ -235,6 +276,36 @@ assertEquals(mapOf("p1" to 3), captured.toHql().parameters())          // cnt >=
 A captured `NaN` or `Infinity` value is rejected when the query runs.
 
 Example code: [`ManualKotlinWhereTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinWhereTest.kt) (`whole-number`).
+
+<a id="361-bigdecimal"></a>
+### 3.6.1 `BigDecimal` calculations
+
+The operators of `BigDecimal` become SQL operators.
+
+<!-- region: KotlinCalculationTest.kt#decimal -->
+```kotlin
+val rate = BigDecimal("1.001")
+// the operators + - * and unary - on BigDecimal become SQL operators
+val q = qb.from(Ledger::class.java)
+    .where { it.amount!! * rate - BigDecimal.ONE > BigDecimal("19") }
+    .select { Line(it.id, it.amount!! * it.cnt!!.toBigDecimal()) }
+assertEquals("select e0.id, (e0.amount * e0.cnt) from Ledger e0" +
+    " where ((e0.amount * cast(:p1 as BigDecimal(38,10))) - cast(:p2 as BigDecimal(38,10))) > :p3", q.toHql().hql())
+```
+
+| Kotlin | HQL |
+|---|---|
+| `a + b`, `a - b`, `a * b` | `a + b`, `a - b`, `a * b` |
+| `-a` | `-a` |
+| `n.toBigDecimal()` (`Int`, `Long`) | `cast(n as BigDecimal)`. `n` if the other side is a decimal |
+| `a.toDouble()` | `cast(a as Double)` |
+
+- A captured value used in a calculation is written as `cast(:p1 as BigDecimal(38,10))`. Without the type, the database may reduce the value to the scale of the column next to it. For example, `1.001` next to a `numeric(12,2)` column becomes `1.00`.
+- A captured value with more than 10 decimal places or more than 28 integer digits is written as a literal, as it is. In that case the SQL statement differs for each value.
+- The database decides the scale of the result. Use `compareTo` to compare results.
+- `/`, `%`, `setScale`, `toInt()` and `Double.toBigDecimal()` are not supported (`LQL-3008`).
+
+Example code: [`KotlinCalculationTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinCalculationTest.kt) (`decimal`).
 
 <a id="37-strings"></a>
 ## 3.7 Strings

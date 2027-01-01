@@ -15,6 +15,7 @@ This chapter explains how to choose **what** a query returns.
 - `distinct`, paging and result functions of value queries
 - Explicit joins with other entities (`join`, `leftJoin`, `crossJoin`)
 - Subqueries in the FROM clause (derived tables) and CTE (`with`)
+- Window functions (`rank`, `row_number`, running totals) and `UNION`
 
 <a id="contents"></a>
 ## Contents
@@ -29,8 +30,10 @@ This chapter explains how to choose **what** a query returns.
 - [6.8 Explicit joins](#68-explicit-joins)
 - [6.9 Derived table (subquery in FROM)](#69-derived-table-subquery-in-from)
 - [6.10 CTE (`with`)](#610-cte-with)
-- [6.11 Rules J1 to J8](#611-rules-j1-to-j8)
-- [6.12 Not in v0.1](#612-not-in-v01)
+- [6.11 Window functions (`Win`)](#611-window-functions)
+- [6.12 `UNION`](#612-union)
+- [6.13 Rules J1 to J8](#613-rules-j1-to-j8)
+- [6.14 What is not supported](#614-not-supported)
 
 ---
 
@@ -370,7 +373,7 @@ val e = assertThrows(LambdaQLException::class.java) {
 assertEquals("LQL-3035", e.code())
 ```
 
-The error happens when you call `select`. For the other rule checks, see [6.11](#611-rules-j1-to-j8).
+The error happens when you call `select`. For the other rule checks, see [6.13](#613-rules-j1-to-j8).
 
 <a id="keys-chosen-by-a-condition"></a>
 ### Keys chosen by a condition (`case when`)
@@ -453,7 +456,7 @@ from orders o1_0
 order by o1_0.price desc
 ```
 
-- With `distinct()`, every sort key must be a select value. If not, lambdaQL throws `TranslationException` (`LQL-3046`) at analysis time (see [6.11](#611-rules-j1-to-j8)).
+- With `distinct()`, every sort key must be a select value. If not, lambdaQL throws `TranslationException` (`LQL-3046`) at analysis time (see [6.13](#613-rules-j1-to-j8)).
 - `toSet()` on a value query always uses `select distinct`. Here repeated values are normal, so there is no size check (unlike `toSet()` on entities, see [2. Getting started](02-getting-started.md#toset)).
 - If you use a `@Lob` column in `distinct` or as a `groupBy` key, Oracle rejects it (ORA-22848, ORA-22849). H2 and MariaDB run it. lambdaQL does not change the query and logs `LQL-5010` at `DEBUG` level (see [4.5](04-order-paging.md#45-what-a-sort-key-can-be)).
 
@@ -719,6 +722,29 @@ val q = qb.from(Order::class.java)
 assertEquals("select distinct e0 from Order e0 join Item e1 on e1.order.id = e0.id where e1.qty > 0", q.toHql().hql())
 ```
 
+<a id="group-a-join"></a>
+### Grouping a join result
+
+A join query also has `groupBy`, `having` and `select`. The lambda expressions receive all entities in the order you joined them.
+The forms and rules of keys are the same as for grouping one entity ([6.5](#65-group-by)).
+
+<!-- region: KotlinCalculationTest.kt#join-group -->
+```kotlin
+val q = qb.from(Order::class.java)
+    .join(Customer::class.java) { o, c -> o.customer == c }
+    .groupBy { _, c -> c.name }
+    .having { o, _ -> Agg.sum(o.price) > 100 }
+    .select { o, c -> CustomerSum(c.name, Agg.count(), Agg.sum(o.price)) }
+assertEquals("select e1.name, count(*), sum(e0.price) from Order e0 join Customer e1 on e0.customer = e1" +
+    " group by e1.name having sum(e0.price) > 100.0", q.toHql().hql())
+```
+
+- Aggregates count the SQL rows after the join. If you join an order that has two items with `Item`, `Agg.count()` is 2, and `Agg.sum(order amount)` adds the same amount twice. To count each entity once, use `Agg.countDistinct(...)`. For a sum of amounts, replace the join with an `exists` subquery, or aggregate first with a derived table of [6.9](#69-derived-table-subquery-in-from).
+- In a `leftJoin`, the key of a row without a match is NULL, and those rows form one group.
+- You cannot use `groupBy` after `distinct()` (`LQL-3079`). Each group already has one row.
+
+Example code: [`KotlinCalculationTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinCalculationTest.kt) (`join-group`).
+
 <a id="join-a-derived-table-or-cte"></a>
 ### Join a derived table or CTE
 
@@ -785,7 +811,7 @@ assertEquals("with t as (select d0.customer.id as customerId, count(*) as cnt, s
 
 | After | Functions |
 |---|---|
-| `join`, `leftJoin`, `crossJoin` | `where`, `join` / `leftJoin` / `crossJoin` (up to 10 entities, including derived tables and CTEs), `distinct`, `orderBy`, `select`, `limit`, `toList`, `toSet`, `first`, `count`, `exists`, `toHql` |
+| `join`, `leftJoin`, `crossJoin` | `where`, `join` / `leftJoin` / `crossJoin` (up to 10 entities, including derived tables and CTEs), `distinct`, `groupBy`, `orderBy`, `select`, `limit`, `toList`, `toSet`, `first`, `count`, `exists`, `toHql` |
 | `orderBy { o, c -> ... }` | `select`, `limit`, `offset`, `toList`, `first` and the other functions of ordered queries ([4. Sorting and paging](04-order-paging.md)) |
 
 For joins inside a subquery, see [5. Subqueries](05-subquery.md#joins-inside-a-subquery).
@@ -867,6 +893,8 @@ Not supported: joins between derived tables, derived tables inside update, delet
 
 Hibernate also adds the `@SQLRestriction` and `@SoftDelete` conditions of the entity to the `on` of an entity join and inside a derived table (measured on MariaDB 10.11 and Oracle 23.26). lambdaQL does not handle these conditions on its own.
 
+If a component name of the row type is a reserved word of the database (`rank`, `year`, `order` and so on), `_` is added to the end of the column name (`rank_`). The result objects and lambda expressions are not affected.
+
 Example code: [`ManualKotlinSelectTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinSelectTest.kt) (`derived-types`, `derived`, `derived-limit`, `derived-row-type`).
 
 ---
@@ -906,8 +934,77 @@ Example code: [`ManualKotlinSelectTest.kt`](https://github.com/lambdaql/lambdaql
 
 ---
 
-<a id="611-rules-j1-to-j8"></a>
-## 6.11 Rules J1 to J8
+<a id="611-window-functions"></a>
+## 6.11 Window functions (`Win`)
+
+A window function reads a rank, a row number, a running total or an overall total next to each row, without grouping the rows.
+Set the window with `Win`, and call the function last.
+
+<!-- region: KotlinCalculationTest.kt#window -->
+```kotlin
+// the place of each order among the orders of its customer
+val rows = qb.from(Order::class.java)
+    .select { Ranked(it.id, it.customer?.name, Win.partitionBy(it.customer?.id).orderBy(desc(it.price).asc(it.id)).rank()) }
+assertEquals("select e0.id, j1.name, rank() over (partition by e0.customer.id order by e0.price desc, e0.id asc)" +
+    " from Order e0 left join e0.customer j1", rows.toHql().hql())
+// the highest order of each customer
+val top = qb.from(rows).where { it.rank == 1L }
+```
+
+| Window | SQL |
+|---|---|
+| `Win.partitionBy(a, b)` | `over (partition by a, b)` |
+| `Win.partitionBy(a).orderBy(desc(b).asc(c))` | `over (partition by a order by b desc, c asc)` |
+| `Win.orderBy(desc(b))` | `over (order by b desc)` |
+| `Win.all()` | `over ()` |
+
+| Function | Result |
+|---|---|
+| `rowNumber()` | Row number (1, 2, 3). The order of rows with equal sort values is not defined, so add the id as the last key. |
+| `rank()` | Rank. Equal values have the same rank, and the next ranks are skipped (1, 1, 3). |
+| `denseRank()` | Rank. Equal values have the same rank, and no rank is skipped (1, 1, 2). |
+| `count()`, `count(x)`, `sum(x)`, `avg(x)`, `min(x)`, `max(x)` | Aggregate over the window |
+
+You can call `rowNumber()`, `rank()` and `denseRank()` only on a window that has `orderBy`. Without `orderBy` it is a compile error.
+The way to write sort keys and the position of NULL are the same as in [4. Sorting and paging](04-order-paging.md).
+
+**Rules**
+
+- A window function can be used only as a value of `select`. Using it in `where`, `having`, `groupBy`, the `orderBy` of the query or `set` gives `LQL-3080`. To filter or sort rows by the result, use `qb.from(...)` as in the example above.
+- It cannot be used in the same `select` as `groupBy` or `Agg` (`LQL-3081`).
+- The window of an aggregate with an order goes from the first row to the current row, and includes all rows with equal sort values. If you need a running total that adds one row at a time, add the id as the last key.
+- Setting the size of the window (`rows between`), `lag`, `lead` and `ntile` are not supported.
+
+Example code: [`KotlinCalculationTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinCalculationTest.kt) (`window`).
+
+---
+
+<a id="612-union"></a>
+## 6.12 `UNION`
+
+`unionAll` combines the rows of two value queries.
+All queries must build the same row type with the same constructor (`LQL-3082`).
+
+<!-- region: KotlinCalculationTest.kt#union -->
+```kotlin
+// orders and customers in one sorted list
+val rows = qb.from(Order::class.java).select { Entry("order", it.id, it.description) }
+    .unionAll(qb.from(Customer::class.java).select { Entry("customer", it.id.toLong(), it.name) })
+val sorted = qb.from(rows).where { it.text != null }.orderBy { asc(it.kind).desc(it.id) }
+```
+
+- `unionAll` keeps repeated rows (`union all`), and `union` returns repeated rows only once (`union`). If there are no repeats or they do not matter, use `unionAll`. With `union`, the database compares all rows.
+- Chain three or more as `a.unionAll(b).unionAll(c)`.
+- The order of the result is not defined. Apply sorting, conditions and paging with `qb.from(union)`. You can also make a CTE with `qb.with(union)` and join it.
+- If the number types of a column differ between the queries, or one side is `null`, a `cast` to the row type is added.
+- Entities cannot be combined (`LQL-3071`). Select the values you need into a data class.
+
+Example code: [`KotlinCalculationTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinCalculationTest.kt) (`union`).
+
+---
+
+<a id="613-rules-j1-to-j8"></a>
+## 6.13 Rules J1 to J8
 
 | # | Rule | Status |
 |---|---|---|
@@ -942,17 +1039,19 @@ Example code: [`ManualKotlinSelectTest.kt`](https://github.com/lambdaql/lambdaql
 
 ---
 
-<a id="612-not-in-v01"></a>
-## 6.12 Not in v0.1
+<a id="614-not-supported"></a>
+## 6.14 What is not supported
 
 The features of this chapter do not include the following.
 
 | Item | Note |
 |---|---|
 | Sorting by an aggregate result or a select alias (for example, `orderBy { s -> desc(s.total) }`), `orderBy` on a group query | |
-| User aggregate functions and window functions | |
+| User aggregate functions | |
 | Joins in insert, 11 or more entities, three or more entities in a subquery | |
 | Joins in update and delete | Decided not to add. Use association paths or `sub` |
+| `groupBy` on the result of a derived table, CTE or `union` | |
+| `intersect`, `except` | |
 | Derived tables and CTEs in DML | |
 
 The errors of this chapter are `TranslationException`s with a code. A wrong group key is `LQL-3035`, `Agg` in `where` is `LQL-3005`, a sort key that is not selected with `distinct` is `LQL-3046`, and the row type of a derived table or CTE is `LQL-3064`. See [11. Errors and languages](../11-errors-and-languages.md).

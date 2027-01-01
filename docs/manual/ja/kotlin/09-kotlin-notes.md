@@ -526,8 +526,8 @@ assertEquals("select e0 from Order e0 where e0.status = 1", inline.toHql().hql()
 | `+ - *`、単項の `-` | サポート |
 | `%` | サポート、`mod` として出力 |
 | 整数の `/` | **注意。** データベースによって結果が違う（MariaDB は `5/2` が `2.5`、Kotlin は `2`）。lambdaQL は `(e0.cnt / 2)` のようにそのまま書く |
-| `BigDecimal` / `BigInteger` の `+ - * %`、単項の `-` | サポート、SQL の演算子として出力 |
-| `BigDecimal` の `/` | サポート（Kotlin は `divide(x, HALF_EVEN)` を使う）。結果のスケールは DB に従う。他の `divide` の形は拒否される |
+| `BigDecimal` / `BigInteger` の `+ - *`、単項の `-` | サポート、SQL の演算子として出力（[3.6.1](03-where.md#361-bigdecimal)） |
+| `BigDecimal` / `BigInteger` の `/`、`%` | 拒否される（`LQL-3008`）。結果の桁数と丸めのルールが DB ごとに異なる |
 | `in a..b`、`until`、`..<` | サポート（[9.6](#96-in-ranges-and-when)） |
 | `x in list`、`x !in list` | サポート（[9.6](#96-in-ranges-and-when)） |
 | 文字列の `+`、文字列テンプレート | サポート。`concat(...)` で出力（[3.7.1](03-where.md#371-string-functions)）。備考: NULL に対して Kotlin は `"null"` を、SQL は NULL を返す |
@@ -695,7 +695,7 @@ KC1〜KC5 は、ラムダ式を読み込むときに見つかります。この�
 | KC17 | 同じ意味の SQL 関数がない文字列関数（`padStart`、`split`、`matches`） | サポートしない（`LQL-3008`） | サポートする関数（[3.7.1](03-where.md#371-string-functions)）で条件を書く |
 | KC18 | Java の合成プロパティの参照 `JOrder::price` | Kotlin のコンパイルエラー | ラムダ式 `{ it.price }` |
 | KC19 | `Order::price.getter` とその他の `kotlin-reflect` の API | `kotlin-reflect` を使わない | ラムダ式 `{ it.price }` |
-| KC20 | カラムに対するその他の stdlib の関数（`coerceAtLeast`、`toLocalDate`、...） | 許可リストにない（`LQL-3008`） | `@SqlFunction` を使った DB 関数 |
+| KC20 | カラムに対するその他の stdlib の関数（`coerceAtLeast`、`coerceIn`、...） | 許可リストにない（`LQL-3008`） | `@SqlFunction` を使った DB 関数 |
 | KC21 | 値やソートキーとして使う boolean のエルビス（`{ it.vip ?: false }`） | boolean に対する `coalesce` は Oracle で失敗する（ORA-00932） | NULL の位置を指定して `{ it.vip }` でソートする。条件では `it.vip ?: false` も問題ない |
 
 <a id="915-where-lambdaql-differs-from-running-kotlin-code"></a>

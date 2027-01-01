@@ -227,6 +227,68 @@ assertEquals("select e0 from Order e0 where :p1 <= e0.updateAt and e0.updateAt <
 
 示例代码：[`TimeCompareTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/TimeCompareTest.java)（`is-after`、`between`）。
 
+<a id="351-date-functions"></a>
+### 3.5.1 日期和时间函数
+
+对实体的 `LocalDate`、`LocalDateTime` 值调用的方法会变成 HQL 标准函数。
+可以在 `where`、`select`、`groupBy`、`orderBy`、`set` 中使用。
+
+<!-- region: DateFunctionTest.java#date-where -->
+```java
+SelectQuery<Order> q = qb.from(Order.class).where(o -> o.getUpdateAt().getYear() == 2026 && o.getUpdateAt().getMonthValue() >= 2);
+assertEquals("select e0 from Order e0 where year(e0.updateAt) = 2026 and month(e0.updateAt) >= 2", q.toHql().hql());
+```
+
+| Java | HQL |
+|---|---|
+| `getYear()` | `year(x)` |
+| `getMonthValue()` | `month(x)` |
+| `getDayOfMonth()` | `day(x)` |
+| `getHour()`, `getMinute()` | `hour(x)`, `minute(x)` |
+| `getSecond()` | `cast(floor(second(x)) as Integer)` |
+| `toLocalDate()` | `cast(trunc(x, day) as LocalDate)` |
+| `plusDays(n)` | `timestampadd(day, n, x)` |
+| `minusDays(n)` | `timestampadd(day, -n, x)` |
+
+`plus` 和 `minus` 支持 `Weeks`、`Days`、`Hours`、`Minutes`、`Seconds`。
+`Months` 和 `Years` 只在 `LocalDate` 上支持。`LocalDateTime` 请写成 `toLocalDate().plusMonths(n)`。
+
+按月聚合时，在 `groupBy` 键和 `select` 中写相同的值。
+
+<!-- region: DateFunctionTest.java#date-group -->
+```java
+ValueQuery<Month> q = qb.from(Order.class)
+        .where(o -> o.getUpdateAt() != null)
+        .groupBy(o -> List.of(o.getUpdateAt().getYear(), o.getUpdateAt().getMonthValue()))
+        .select(o -> new Month(o.getUpdateAt().getYear(), o.getUpdateAt().getMonthValue(), Agg.count()));
+assertEquals("select year(e0.updateAt), month(e0.updateAt), count(*) from Order e0 where e0.updateAt is not null"
+        + " group by year(e0.updateAt), month(e0.updateAt)", q.toHql().hql());
+```
+
+<!-- region: DateFunctionTest.java#to-local-date -->
+```java
+SelectQuery<Order> q = qb.from(Order.class).where(o -> o.getUpdateAt().toLocalDate().equals(day));
+assertEquals("select e0 from Order e0 where cast(trunc(e0.updateAt, day) as LocalDate) = :p1", q.toHql().hql());
+```
+
+<!-- region: DateFunctionTest.java#plus-days -->
+```java
+// orders whose 30 days are over
+SelectQuery<Order> q = qb.from(Order.class).where(o -> o.getUpdateAt().plusDays(30).isBefore(now));
+assertEquals("select e0 from Order e0 where timestampadd(day, 30, e0.updateAt) < :p1", q.toHql().hql());
+```
+
+- `x` 为 NULL 时，Java 中会抛出 `NullPointerException`，而 SQL 函数的结果是 NULL。该行不满足条件。
+- `OffsetDateTime`、`ZonedDateTime`、`Instant` 的结果随时区而不同，因此不支持（`LQL-3008`）。
+- 不支持 `LocalDateTime` 的 `plusMonths` 和 `plusYears`（包括 `minus`）（`LQL-3008`）。原因是 Hibernate 为 Oracle 生成的 SQL 会把时刻变成 `00:00`（实测）。比较时请在值一侧计算月份。
+- 不支持 `toLocalTime()`、`getDayOfWeek()`、`getDayOfYear()`、`getNano()`（`LQL-3008`）。
+
+**索引。**在 `where` 中对列应用日期函数时，该列的普通索引无法使用。
+lambdaQL 以 `WARN` 级别记录 `LQL-5001`，在 `SargableMode.STRICT` 下分析失败（`LQL-3066`）。
+按年或月筛选行时建议使用范围条件（`!o.getUpdateAt().isBefore(from) && o.getUpdateAt().isBefore(to)`），做日期加法时建议在值一侧计算（`o.getUpdateAt().isBefore(now.minusDays(30))`）。
+
+示例代码：[`DateFunctionTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/DateFunctionTest.java)（`date-where`、`date-group`、`to-local-date`、`plus-days`）。
+
 <a id="36-numbers"></a>
 ## 3.6 数字
 
@@ -264,6 +326,60 @@ assertEquals(Map.of("p1", 3), captured.parameters());          // cnt >= 2.5 is 
 捕获的 `NaN` 或 `Infinity` 值会在执行查询时被拒绝。
 
 示例代码：[`SqlMeaningTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/SqlMeaningTest.java)（`whole-number`）。
+
+<a id="361-bigdecimal"></a>
+### 3.6.1 `BigDecimal` 计算
+
+`BigDecimal` 的计算方法会变成 SQL 运算符。
+
+<!-- region: BigDecimalTest.java#decimal-where -->
+```java
+BigDecimal fee = new BigDecimal("0.5"), limit = new BigDecimal("20.5");
+// BigDecimal methods become SQL operators; compareTo is the comparison. The cast keeps all decimals of fee
+SelectQuery<Ledger> q = qb.from(Ledger.class).where(l -> l.getAmount().add(fee).compareTo(limit) >= 0);
+assertEquals("select e0 from Ledger e0 where (e0.amount + cast(:p1 as BigDecimal(38,10))) >= :p2", q.toHql().hql());
+```
+
+| Java | HQL |
+|---|---|
+| `a.add(b)`, `a.subtract(b)`, `a.multiply(b)` | `a + b`, `a - b`, `a * b` |
+| `a.negate()` | `-a` |
+| `BigDecimal.valueOf(n)`（`int`, `long`） | `cast(n as BigDecimal)`。另一侧是小数时为 `n` |
+| `a.doubleValue()` | `cast(a as Double)` |
+
+金额与数量的乘积可以用在 `select`、`orderBy`、聚合和 `set` 中。
+
+<!-- region: BigDecimalTest.java#decimal-select -->
+```java
+// a whole-number column becomes a BigDecimal with BigDecimal.valueOf
+ValueQuery<Line> q = qb.from(Ledger.class)
+        .orderBy(l -> desc(l.getAmount().multiply(BigDecimal.valueOf(l.getCnt()))))
+        .select(l -> new Line(l.getId(), l.getAmount().multiply(BigDecimal.valueOf(l.getCnt()))));
+assertEquals("select e0.id, (e0.amount * e0.cnt) from Ledger e0 order by (e0.amount * e0.cnt) desc nulls last", q.toHql().hql());
+```
+
+<!-- region: BigDecimalTest.java#decimal-sum -->
+```java
+ValueQuery<Money> sum = qb.from(Ledger.class)
+        .select(l -> new Money(Agg.sum(l.getAmount().multiply(BigDecimal.valueOf(l.getCnt())))));
+assertEquals("select sum((e0.amount * e0.cnt)) from Ledger e0", sum.toHql().hql());
+```
+
+<!-- region: BigDecimalTest.java#decimal-update -->
+```java
+BigDecimal rate = new BigDecimal("1.1");
+ExecutableUpdate<Ledger> u = qb.update(Ledger.class)
+        .set(l -> l.setAmount(l.getAmount().multiply(rate)))
+        .where(l -> l.getCnt() >= 2);
+assertEquals("update Ledger e0 set e0.amount = (e0.amount * cast(:p1 as BigDecimal(38,10))) where e0.cnt >= 2", u.toHql().hql());
+```
+
+- 参与计算的捕获值写成 `cast(:p1 as BigDecimal(38,10))`。不写类型时，数据库可能把该值缩减为旁边列的小数位数。例如 `numeric(12,2)` 列旁的 `1.001` 变成 `1.00`。
+- 小数位超过 10 或整数位超过 28 的捕获值按原值写成字面量。此时 SQL 语句随值而不同。
+- 结果的小数位数（scale）由数据库决定。比较结果时请使用 `compareTo`。
+- 不支持 `divide`、`setScale`、`intValue()`、`BigDecimal.valueOf(double)`（`LQL-3008`）。`divide` 的结果位数和舍入规则因数据库而异。
+
+示例代码：[`BigDecimalTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/BigDecimalTest.java)（`decimal-where`、`decimal-select`、`decimal-sum`、`decimal-update`）。
 
 <a id="37-strings"></a>
 ## 3.7 字符串

@@ -1,9 +1,6 @@
 <a id="11-errors-and-languages"></a>
 # 11. Errors and languages
 
-> [!IMPORTANT]
-> This page is older than the Korean manual. See the [Korean page](../ko/11-errors-and-languages.md) for the latest rules.
-
 [Manual home](README.md) | Tracks: [Java](java/README.md) | [Kotlin](kotlin/README.md) | Previous: 10. Rules and limits ([Java](java/10-rules-and-limits.md) | [Kotlin](kotlin/10-rules-and-limits.md)) | Next: 12. Spring Data JPA ([Java](java/12-spring-data-jpa.md) | [Kotlin](kotlin/12-spring-data-jpa.md))
 
 This page is for both languages. It shows code in separate **Java** and **Kotlin** sections.
@@ -28,8 +25,8 @@ Every message is a value of the enum `org.lambdaql.i18n.LqlMessage`. Each value 
 |---|---|---|---|
 | `LQL-1xxx` | Input and lambda expression loading | `LQL-1001` to `LQL-1013` | `LambdaAnalysisException` |
 | `LQL-2xxx` | Bytecode opcode decoding | `LQL-2001` to `LQL-2025` | `UnsupportedLambdaShapeException` |
-| `LQL-3xxx` | Meaning and values computed in Java | `LQL-3001` to `LQL-3078` | `TranslationException` (`LQL-3066` is the subclass `NonSargableException`) |
-| `LQL-4xxx` | Rendering, binding and running | `LQL-4001` to `LQL-4066`, `LQL-4999` (internal error) | `LambdaQLException` itself, or a JDK/JPA standard exception (see [Exceptions](#exceptions)). `LQL-4045` is a `WARN` log (`DEBUG` for a comparison that has only an unboxing to its own primitive type) |
+| `LQL-3xxx` | Meaning and values computed in Java | `LQL-3001` to `LQL-3085` | `TranslationException` (`LQL-3066` is the subclass `NonSargableException`) |
+| `LQL-4xxx` | Rendering, binding and running | `LQL-4001` to `LQL-4068`, `LQL-4999` (internal error) | `LambdaQLException` itself, or a JDK/JPA standard exception (see [Exceptions](#exceptions)). `LQL-4045` is a `WARN` log (`DEBUG` for a comparison that has only an unboxing to its own primitive type) |
 | `LQL-5xxx` | Warnings (in the log) | `LQL-5001` to `LQL-5013` | – (a log line. The level is `WARN`; `INFO` for `LQL-5004` to `LQL-5006`, `LQL-5008` and for `LQL-5003` in the default sort mode; `DEBUG` for `LQL-5009` to `LQL-5011` and `LQL-5013`) |
 
 Some real codes:
@@ -54,6 +51,13 @@ Some real codes:
 | `LQL-3076` | `TranslationException` | A group result holds no entity, so a fetch has no effect on it. Remove the fetch from this query: {0} |
 | `LQL-3077` | `TranslationException` | A cast to {1} cuts the fraction in Java, but databases round it differently: {0}. Compare with a range (o.getPrice() >= 5 && o.getPrice() < 6), declare a database function (@SqlFunction), or convert the value in Java after reading it. |
 | `LQL-3078` | `TranslationException` | The select of a derived table or CTE must call the main constructor of {0} (all record components, in order). Another constructor can put the values into other columns. |
+| `LQL-3079` | `TranslationException` | distinct() before groupBy has no effect on the rows that a join repeats: the rows are grouped first. Remove distinct(), or count each entity once with Agg.countDistinct(o.getId()). |
+| `LQL-3080` | `TranslationException` | A window function can only be a select value, not a condition, a sort key, a group key or a part of another window: Win.{0}. Select it into a record, then query those rows: qb.from(rows).where(r -> r.rank() <= 3). |
+| `LQL-3081` | `TranslationException` | A window function (Win) cannot be in the same select as groupBy or Agg. Group first, then use Win on the grouped rows: qb.from(grouped).select(r -> ...). |
+| `LQL-3082` | `TranslationException` | The queries of a union must build the same row type with the same constructor: {0} and {1} |
+| `LQL-3083` | `TranslationException` | lazy({0}) keeps this association lazy, but fetch({1}) needs it. Remove one of them. |
+| `LQL-3084` | `TranslationException` | A lazy path must start at the main entity (the first lambda parameter), because only its EAGER associations are read by the query: {0} |
+| `LQL-3085` | `TranslationException` | lazy(...) applies to a query that returns the main entity, not to a select that holds entities. Use lazyOthers() with fetch(...), or remove lazy(...). |
 | `LQL-4009` | `LambdaQLException` | A null value cannot be compared with <, <=, > or >= (Java would throw NullPointerException): {0} |
 | `LQL-4014` | `IllegalArgumentException` | limit must be 0 or more: {0} |
 | `LQL-4025` | `NonUniqueResultException` | Two or more rows match one(). Narrow the condition or use first(): {0} |
@@ -84,6 +88,8 @@ Some real codes:
 | `LQL-4064` | `IllegalStateException` | The transaction manager used by this builder does not manage its persistence unit. Pass the matching transaction manager to the builder. |
 | `LQL-4065` | `IllegalStateException` | lazyOthers() cannot be used with the entity graph hint {0}. Use lazyOthers() with fetch(...), or give the graph hint without lazyOthers(). |
 | `LQL-4066` | `LambdaQLException` | The join condition reads {0} through an association of the entity that is being joined. Join that association as its own entity first, or compare its id. |
+| `LQL-4067` | `IllegalStateException` | lazy(...) and lazyOthers() cannot be used together. lazyOthers() reads only the fetched associations; lazy(...) reads all but the given ones. |
+| `LQL-4068` | `IllegalStateException` | lazy(...) cannot be used with the entity graph hint {0}. Remove the hint, or use lazy(...) without it. |
 | `LQL-5001` | – (`WARN` log) | The function {0} is applied to the column {1}, so a normal index on the column cannot be used and the query may scan the whole table. Compare the column with a value instead, or (Oracle, PostgreSQL) create a function-based index on the same expression: {2} |
 | `LQL-5002` | – (`WARN` log) | A subquery sort without limit does not change the result, so it was removed: {0} |
 | `LQL-5003` | – (`INFO` or `WARN` log) | An outside sort is not in the sort rules of {0}: {1}. It runs now; with SortMode.STRICT it would be rejected. |
@@ -131,7 +137,7 @@ All these classes are in the package `org.lambdaql.exception`.
 | Exception | Example | Code |
 |---|---|---|
 | `IllegalArgumentException` | `limit(-1)`. The number of keyset values differs from the number of sort keys. A sort key that cannot be read from the row. A scroll position without a value for a sort property. `fetchSize(0)` | `LQL-4014`, `LQL-4050`, `LQL-4051`, `LQL-4053`, `LQL-4055` |
-| `IllegalStateException` | A NULL value for a primitive constructor argument. `Agg.sum(...)` called outside a lambda expression. A sort function of `By` (`desc(...)` and others) called outside a sort lambda expression. `toSet()` with fewer elements than rows. Keyset paging without `orderBy`. `before` in the query of a derived table or CTE. Using a transaction handle that has ended or is closed. An update, insert or delete in a read-only transaction. A setup in which a transaction handle cannot be opened (local mode on a JTA persistence unit, no single Spring transaction manager, a transaction manager that does not manage the persistence unit of the builder). Using a Spring mode handle on another thread, using a handle that is not the current transaction, closing handles in an order that is not the reverse of opening. `lazyOthers()` together with an entity graph hint | `LQL-4021`, `LQL-4032`, `LQL-4046`, `LQL-4019`, `LQL-4049`, `LQL-4052`, `LQL-4057` to `LQL-4065` |
+| `IllegalStateException` | A NULL value for a primitive constructor argument. `Agg.sum(...)` called outside a lambda expression. A sort function of `By` (`desc(...)` and others) called outside a sort lambda expression. `toSet()` with fewer elements than rows. Keyset paging without `orderBy`. `before` in the query of a derived table or CTE. Using a transaction handle that has ended or is closed. An update, insert or delete in a read-only transaction. A setup in which a transaction handle cannot be opened (local mode on a JTA persistence unit, no single Spring transaction manager, a transaction manager that does not manage the persistence unit of the builder). Using a Spring mode handle on another thread, using a handle that is not the current transaction, closing handles in an order that is not the reverse of opening. `lazyOthers()` together with an entity graph hint. `lazy(path)` and `lazyOthers()` together. `lazy(path)` together with an entity graph hint | `LQL-4021`, `LQL-4032`, `LQL-4046`, `LQL-4019`, `LQL-4049`, `LQL-4052`, `LQL-4057` to `LQL-4065`, `LQL-4067`, `LQL-4068` |
 | `UnsupportedOperationException` | `ignoreCase()` of a Spring `Sort`. `as` and `project` of `findBy` | `LQL-4033`, `LQL-4054` |
 | `jakarta.persistence.NonUniqueResultException` | `one()` returns two or more rows. Two or more rows match the condition of `executeOne()` | `LQL-4025`, `LQL-4023` |
 | `jakarta.persistence.TransactionRequiredException` | update, insert or delete without a transaction. `toStream()` called outside a transaction with the Spring shared `EntityManager` | `LQL-4024`, `LQL-4056` |

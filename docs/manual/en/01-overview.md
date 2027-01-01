@@ -105,6 +105,15 @@ Example code: [`ManualSharedTest.java`](https://github.com/lambdaql/lambdaql/blo
 lambdaQL caches the analysis result per lambda expression, so it reads and analyzes the bytecode opcodes only once.   
 The first call in a new JVM takes about 26 ms longer than JPQL because of the lambda expression analysis. After that, the cost added to each query is very small, about 0.5 to 3 µs (measured on H2, [benchmark](../../design/BENCHMARK.md)).
 
+For select queries, lambdaQL also caches the HQL text and the parameter layout.
+The next call with the same shape only computes the captured values and fills in the parameters.
+When the HQL differs depending on a captured value (a `null` comparison, an empty IN list and so on), separate HQL is built.
+
+This cache is not used for update, delete, insert, keyset paging, derived tables, CTEs or `union`.
+For sorting, it is not used for an external sort (a `SortSpec` built from path strings, Spring `Sort`) or for `orderBy(key, Direction)`.
+A `SortSpec` built with lambda expressions is cached.
+The JVM system property `-Dlambdaql.hqlCache=false` turns this cache off (it is on by default).
+
 
 A Kotlin lambda expression literal that you pass to lambdaQL is compiled into the same kind of serializable lambda expression as a Java lambda expression.
 So one engine can read both languages.

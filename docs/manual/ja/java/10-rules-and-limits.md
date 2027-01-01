@@ -250,7 +250,7 @@ persistence unit ごとに `SargablePolicy.register(emf, SargableMode.STRICT)` �
 |---|---|---|---|
 | `BigDecimal` の等価性 | `equals` はスケールを比べる（`1.0` と `1.00` は false） | `=` は値を比べる | 値の等価性 |
 | 整数の割り算 | `5 / 2` は `2` | MariaDB は `2.5` | DB による。カラムを含む整数の `/` は避けてください |
-| `BigDecimal` の割り算と関数の結果 | Java のスケールのルール | DB がスケールを決める（例: 関数の結果について H2 は 1、MariaDB と Oracle は 0） | ドキュメントに記載 |
+| `BigDecimal` の計算と関数の結果 | Java のスケールのルール | DB がスケールを決める（例: 関数の結果について H2 は 1、MariaDB と Oracle は 0） | ドキュメントに記載 |
 | Unicode の大文字小文字の無視（`ſ`、`İ`） | Java のルール | DB の照合順序 | DB に従う |
 | 文字列の長さ | UTF-16 の単位 | H2 は UTF-16 の単位、MariaDB はコードポイント | ドキュメントに記載 |
 | 文字列と数値をつなげた値の比較（`(o.getDescription() + "-" + o.getCnt()).equals("a-5")`） | そのまま比較 | MariaDB は、カラムと接続の照合順序が異なると `Illegal mix of collations` エラー | JDBC URL の `connectionCollation` をカラムの照合順序に合わせてください（例: `connectionCollation=utf8mb4_unicode_ci`） |
@@ -372,12 +372,13 @@ lambdaQL は、この一覧の形に対してほとんどの場合、はっき�
 | サポートしない | 代わりの書き方 |
 |---|---|
 | 同じ意味の SQL 関数がない Java の `String` のメソッド（`strip`、`matches`、`charAt` など、`LQL-3008`）。サポートするメソッドは [3.7.1](03-where.md#371-string-functions) | – |
-| 日付の関数（`YEAR(col) == 2024`） | 範囲: `o.getUpdateAt() >= from && o.getUpdateAt() < to` |
+| `getDayOfWeek()`、`getDayOfYear()`、`getNano()`、`toLocalTime()`、`LocalDateTime` の月・年の加算、タイムゾーンを持つ型の日付関数（`LQL-3008`）。サポートする関数は [3.5.1](03-where.md#351-date-functions) | DB 関数（`@SqlFunction`） |
+| `BigDecimal` の `divide`、`setScale`、`intValue()`（`LQL-3008`）。サポートする計算は [3.6.1](03-where.md#361-bigdecimal) | 値を取得してから Java で計算するか、DB 関数（`@SqlFunction`）を使う |
 | ジェネリックな戻り値の型（`<X> X nvl(X, X)`）、エンティティ、コレクション、`void` を返す `@SqlFunction` | 次のどれか: `Double`、`Integer`、`Long`、`BigDecimal`、`String`、`LocalDate`、`LocalDateTime`、`Boolean` |
 | Hibernate の組み込み関数（`COALESCE`、`ROUND`、`SYSDATE`、...）と同じ名前の `@SqlFunction` | 接頭辞かスキーマ名（`PUBLIC.SQ_FN`）を使う |
 | DB 関数として使う関数型インターフェースの定数、ミックスイン | インターフェースの `static` メソッド |
 | `@SqlFunction` なしでエンティティの値に使う自作の static メソッド | `@SqlFunction` を付けた DB 関数か、カラムで作った条件 |
-| ユーザー定義の集約関数やウィンドウ関数 | – |
+| ユーザー定義の集約関数 | – |
 | クエリのラムダ式の外や `where` での `Agg.*` の呼び出し | `select` / `having` で使う |
 | ソートのラムダ式の外での `By` のソート関数の呼び出し（`IllegalStateException`、`LQL-4046`） | `orderBy`、`SortSpec.of`、`then` のラムダ式の中で使う |
 

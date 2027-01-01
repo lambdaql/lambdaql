@@ -261,7 +261,7 @@ Java 专用的规则 R4（实体值上的 `equals`）和 R5（Java 的 null 安�
 |---|---|---|---|
 | `BigDecimal` 相等 | `==` 还比较标度（`1.0` 与 `1.00` 为 false） | `=` 比较值 | 值相等 |
 | 整数除法 | `5 / 2` 是 `2` | MariaDB 是 `2.5` | 取决于数据库 |
-| `BigDecimal` 除法和函数结果 | Kotlin 的标度规则（`HALF_EVEN`） | 标度由数据库决定（例如对函数结果，H2 为 1，MariaDB 和 Oracle 为 0） | 已写入文档 |
+| `BigDecimal` 计算和函数结果 | Kotlin 的标度规则 | 标度由数据库决定（例如对函数结果，H2 为 1，MariaDB 和 Oracle 为 0） | 已写入文档 |
 | Unicode 忽略大小写（`ſ`、`İ`） | Kotlin 规则 | 数据库排序规则 | 遵循数据库 |
 | 字符串长度 | UTF-16 单元 | H2 为 UTF-16 单元，MariaDB 为码点 | 已写入文档 |
 | 对字符串与数字拼接所得值的比较（`"${it.description}-${it.cnt}" == "a-5"`） | 直接比较 | 在 MariaDB 上，列与连接的 collation 不同时报 `Illegal mix of collations` 错误 | 请让 JDBC URL 的 `connectionCollation` 与列的 collation 一致（例如 `connectionCollation=utf8mb4_unicode_ci`） |
@@ -388,13 +388,13 @@ H2 没有 OUT 参数，因此存储过程功能在 MariaDB 和 Oracle 上确认�
 | 不支持 | 替代写法 |
 |---|---|
 | 没有同等含义 SQL 函数的字符串函数（`padStart`、`split`，`LQL-3008`）。支持的函数见 [3.7.1](03-where.md#371-string-functions) | 直接比较 |
-| 列上的 `coerceAtLeast`、`toLocalDate` 及其他标准库函数 | 直接比较，或数据库函数（`@SqlFunction`） |
-| 日期函数（`YEAR(col) == 2024`） | 区间：`it.updateAt!! >= from && it.updateAt!! < to` |
+| 列上的 `coerceAtLeast` 及其他标准库函数 | 直接比较，或数据库函数（`@SqlFunction`） |
+| `dayOfWeek`、`dayOfYear`、`nano`、`toLocalTime()`、对 `LocalDateTime` 加月/年、带时区类型的日期函数（`LQL-3008`）。支持的函数见 [3.5.1](03-where.md#351-date-functions) | 数据库函数（`@SqlFunction`） |
 | 泛型返回类型（`fun <X> nvl(a: X, b: X): X`），返回实体、集合或 `Unit` 的 `@SqlFunction` | 以下之一：`Double`、`Integer`（`Int`）、`Long`、`BigDecimal`、`String`、`LocalDate`、`LocalDateTime`、`Boolean` |
 | 与 Hibernate 内置函数同名的 `@SqlFunction`（`COALESCE`、`ROUND`、`SYSDATE`、...） | 使用前缀或 schema 名（`PUBLIC.SQ_FN`） |
 | 带默认参数、`inline` 或 `vararg` 的 `@SqlFunction` | 参数固定的普通函数 |
 | 作为数据库函数的扩展函数、函数式接口常量、函数类型属性 | 接口 `companion object` + `@JvmStatic` |
-| 用户定义的聚合函数或窗口函数 | – |
+| 用户定义的聚合函数 | – |
 | 在查询 Lambda 表达式外部或在 `where` 中调用 `Agg.*` | 在 `select` / `having` 中使用 |
 
 <a id="sort-and-paging"></a>

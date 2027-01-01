@@ -198,6 +198,47 @@ assertEquals("select e0 from Order e0 where e0.updateAt = :p1", same.toHql().hql
 
 示例代码：[`KotlinTimeCompareTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinTimeCompareTest.kt)（`is-after`）。
 
+<a id="351-date-functions"></a>
+### 3.5.1 日期和时间函数
+
+对实体的 `LocalDate`、`LocalDateTime` 值调用的方法会变成 HQL 标准函数。
+可以在 `where`、`select`、`groupBy`、`orderBy`、`set` 中使用。
+
+<!-- region: KotlinCalculationTest.kt#date -->
+```kotlin
+val q = qb.from(Order::class.java)
+    .where { it.updateAt!!.year == 2026 }
+    .groupBy { it.updateAt!!.year to it.updateAt!!.monthValue }
+    .select { Month(it.updateAt!!.year, it.updateAt!!.monthValue, Agg.count()) }
+assertEquals("select year(e0.updateAt), month(e0.updateAt), count(*) from Order e0 where year(e0.updateAt) = 2026" +
+    " group by year(e0.updateAt), month(e0.updateAt)", q.toHql().hql())
+```
+
+| Kotlin | HQL |
+|---|---|
+| `year` | `year(x)` |
+| `monthValue` | `month(x)` |
+| `dayOfMonth` | `day(x)` |
+| `hour`, `minute` | `hour(x)`, `minute(x)` |
+| `second` | `cast(floor(second(x)) as Integer)` |
+| `toLocalDate()` | `cast(trunc(x, day) as LocalDate)` |
+| `plusDays(n)` | `timestampadd(day, n, x)` |
+| `minusDays(n)` | `timestampadd(day, -n, x)` |
+
+`plus` 和 `minus` 支持 `Weeks`、`Days`、`Hours`、`Minutes`、`Seconds`。
+`Months` 和 `Years` 只在 `LocalDate` 上支持。`LocalDateTime` 请写成 `toLocalDate().plusMonths(n)`。
+
+- `x` 为 NULL 时，Kotlin 中会抛出 `NullPointerException`，而 SQL 函数的结果是 NULL。该行不满足条件。
+- `OffsetDateTime`、`ZonedDateTime`、`Instant` 的结果随时区而不同，因此不支持（`LQL-3008`）。
+- 不支持 `LocalDateTime` 的 `plusMonths` 和 `plusYears`（包括 `minus`）（`LQL-3008`）。原因是 Hibernate 为 Oracle 生成的 SQL 会把时刻变成 `00:00`（实测）。比较时请在值一侧计算月份。
+- 不支持 `toLocalTime()`、`dayOfWeek`、`dayOfYear`、`nano`（`LQL-3008`）。
+
+**索引。**在 `where` 中对列应用日期函数时，该列的普通索引无法使用。
+lambdaQL 以 `WARN` 级别记录 `LQL-5001`，在 `SargableMode.STRICT` 下分析失败（`LQL-3066`）。
+按年或月筛选行时建议使用范围条件（`it.updateAt!! >= from && it.updateAt!! < to`），做日期加法时建议在值一侧计算（`it.updateAt!! < now.minusDays(30)`）。
+
+示例代码：[`KotlinCalculationTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinCalculationTest.kt)（`date`）。
+
 <a id="36-numbers"></a>
 ## 3.6 数字
 
@@ -235,6 +276,36 @@ assertEquals(mapOf("p1" to 3), captured.toHql().parameters())          // cnt >=
 捕获的 `NaN` 或 `Infinity` 值会在查询执行时被拒绝。
 
 示例代码：[`ManualKotlinWhereTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinWhereTest.kt)（`whole-number`）。
+
+<a id="361-bigdecimal"></a>
+### 3.6.1 `BigDecimal` 计算
+
+`BigDecimal` 的运算符会变成 SQL 运算符。
+
+<!-- region: KotlinCalculationTest.kt#decimal -->
+```kotlin
+val rate = BigDecimal("1.001")
+// the operators + - * and unary - on BigDecimal become SQL operators
+val q = qb.from(Ledger::class.java)
+    .where { it.amount!! * rate - BigDecimal.ONE > BigDecimal("19") }
+    .select { Line(it.id, it.amount!! * it.cnt!!.toBigDecimal()) }
+assertEquals("select e0.id, (e0.amount * e0.cnt) from Ledger e0" +
+    " where ((e0.amount * cast(:p1 as BigDecimal(38,10))) - cast(:p2 as BigDecimal(38,10))) > :p3", q.toHql().hql())
+```
+
+| Kotlin | HQL |
+|---|---|
+| `a + b`, `a - b`, `a * b` | `a + b`, `a - b`, `a * b` |
+| `-a` | `-a` |
+| `n.toBigDecimal()`（`Int`, `Long`） | `cast(n as BigDecimal)`。另一侧是小数时为 `n` |
+| `a.toDouble()` | `cast(a as Double)` |
+
+- 参与计算的捕获值写成 `cast(:p1 as BigDecimal(38,10))`。不写类型时，数据库可能把该值缩减为旁边列的小数位数。例如 `numeric(12,2)` 列旁的 `1.001` 变成 `1.00`。
+- 小数位超过 10 或整数位超过 28 的捕获值按原值写成字面量。此时 SQL 语句随值而不同。
+- 结果的小数位数（scale）由数据库决定。比较结果时请使用 `compareTo`。
+- 不支持 `/`、`%`、`setScale`、`toInt()`、`Double.toBigDecimal()`（`LQL-3008`）。
+
+示例代码：[`KotlinCalculationTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinCalculationTest.kt)（`decimal`）。
 
 <a id="37-strings"></a>
 ## 3.7 字符串

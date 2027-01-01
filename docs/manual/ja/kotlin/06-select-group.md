@@ -15,6 +15,7 @@
 - 値のクエリの `distinct`、ページング、結果関数
 - 他のエンティティとの明示的な結合（`join`、`leftJoin`、`crossJoin`）
 - FROM 句のサブクエリ（派生テーブル）と CTE（`with`）
+- ウィンドウ関数（`rank`、`row_number`、累計）と `UNION`
 
 <a id="contents"></a>
 ## 目次
@@ -29,8 +30,10 @@
 - [6.8 明示的な結合](#68-explicit-joins)
 - [6.9 派生テーブル（FROM の中のサブクエリ）](#69-derived-table-subquery-in-from)
 - [6.10 CTE（`with`）](#610-cte-with)
-- [6.11 ルール J1〜J8](#611-rules-j1-to-j8)
-- [6.12 v0.1 に含まれないもの](#612-not-in-v01)
+- [6.11 ウィンドウ関数（`Win`）](#611-window-functions)
+- [6.12 `UNION`](#612-union)
+- [6.13 ルール J1〜J8](#613-rules-j1-to-j8)
+- [6.14 サポートしないもの](#614-not-supported)
 
 ---
 
@@ -370,7 +373,7 @@ val e = assertThrows(LambdaQLException::class.java) {
 assertEquals("LQL-3035", e.code())
 ```
 
-エラーは `select` を呼ぶときに発生します。その他のルールのチェックは [6.11](#611-rules-j1-to-j8) を参照してください。
+エラーは `select` を呼ぶときに発生します。その他のルールのチェックは [6.13](#613-rules-j1-to-j8) を参照してください。
 
 <a id="keys-chosen-by-a-condition"></a>
 ### 条件で選ぶキー（`case when`）
@@ -453,7 +456,7 @@ from orders o1_0
 order by o1_0.price desc
 ```
 
-- `distinct()` を使うと、すべてのソートキーが select の値でなければなりません。そうでなければ、lambdaQL は解析時に `TranslationException`（`LQL-3046`）を投げます（[6.11](#611-rules-j1-to-j8) を参照）。
+- `distinct()` を使うと、すべてのソートキーが select の値でなければなりません。そうでなければ、lambdaQL は解析時に `TranslationException`（`LQL-3046`）を投げます（[6.13](#613-rules-j1-to-j8) を参照）。
 - 値のクエリの `toSet()` は常に `select distinct` を使います。ここでは値の繰り返しが正常なので、サイズのチェックはしません（エンティティの `toSet()` とは違います。[2. はじめよう](02-getting-started.md#toset) を参照）。
 - `@Lob` のカラムを `distinct` や `groupBy` のキーに使うと、Oracle は拒否します（ORA-22848、ORA-22849）。H2 と MariaDB は実行します。lambdaQL はクエリを変えず、`LQL-5010` を `DEBUG` レベルでログに出します（[4.5](04-order-paging.md#45-what-a-sort-key-can-be) を参照）。
 
@@ -719,6 +722,29 @@ val q = qb.from(Order::class.java)
 assertEquals("select distinct e0 from Order e0 join Item e1 on e1.order.id = e0.id where e1.qty > 0", q.toHql().hql())
 ```
 
+<a id="group-a-join"></a>
+### 結合結果のグループ化
+
+結合クエリでも `groupBy`、`having`、`select` を使えます。ラムダ式は、結合した順にすべてのエンティティを受け取ります。
+キーの形とルールは、エンティティ 1 つのグループ化（[6.5](#65-group-by)）と同じです。
+
+<!-- region: KotlinCalculationTest.kt#join-group -->
+```kotlin
+val q = qb.from(Order::class.java)
+    .join(Customer::class.java) { o, c -> o.customer == c }
+    .groupBy { _, c -> c.name }
+    .having { o, _ -> Agg.sum(o.price) > 100 }
+    .select { o, c -> CustomerSum(c.name, Agg.count(), Agg.sum(o.price)) }
+assertEquals("select e1.name, count(*), sum(e0.price) from Order e0 join Customer e1 on e0.customer = e1" +
+    " group by e1.name having sum(e0.price) > 100.0", q.toHql().hql())
+```
+
+- 集約は、結合した後の SQL の行を数えます。項目が 2 つある注文を `Item` と結合すると、`Agg.count()` は 2 になり、`Agg.sum(注文の金額)` には同じ金額が 2 回加算されます。エンティティを 1 回ずつ数えるときは `Agg.countDistinct(...)` を使います。金額の合計は、`exists` サブクエリで結合を置き換えるか、[6.9](#69-derived-table-subquery-in-from) の派生テーブルで先に集計します。
+- `leftJoin` で相手のない行のキーは NULL で、それらの行は 1 つのグループになります。
+- `distinct()` の後では `groupBy` を使えません（`LQL-3079`）。グループごとの行はすでに 1 つです。
+
+コード例: [`KotlinCalculationTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinCalculationTest.kt)（`join-group`）。
+
 <a id="join-a-derived-table-or-cte"></a>
 ### 派生テーブルと CTE の結合
 
@@ -785,7 +811,7 @@ assertEquals("with t as (select d0.customer.id as customerId, count(*) as cnt, s
 
 | 呼び出しの後 | 関数 |
 |---|---|
-| `join`、`leftJoin`、`crossJoin` | `where`、`join` / `leftJoin` / `crossJoin`（エンティティ 10 個まで、派生テーブルと CTE を含む）、`distinct`、`orderBy`、`select`、`limit`、`toList`、`toSet`、`first`、`count`、`exists`、`toHql` |
+| `join`、`leftJoin`、`crossJoin` | `where`、`join` / `leftJoin` / `crossJoin`（エンティティ 10 個まで、派生テーブルと CTE を含む）、`distinct`、`groupBy`、`orderBy`、`select`、`limit`、`toList`、`toSet`、`first`、`count`、`exists`、`toHql` |
 | `orderBy { o, c -> ... }` | `select`、`limit`、`offset`、`toList`、`first`、その他のソート済みクエリの関数（[4. ソートとページング](04-order-paging.md)） |
 
 サブクエリの中の結合は [5. サブクエリ](05-subquery.md#joins-inside-a-subquery) を参照してください。
@@ -867,6 +893,8 @@ assertEquals("LQL-3064", e.code())
 
 エンティティの `@SQLRestriction` と `@SoftDelete` の条件は、エンティティの結合の `on` と派生テーブルの中にも Hibernate が付けます（MariaDB 10.11、Oracle 23.26 で実測）。lambdaQL はこの条件を別に扱いません。
 
+行の型のコンポーネント名がデータベースの予約語（`rank`、`year`、`order` など）の場合は、カラム名の末尾に `_` を付けます（`rank_`）。結果のオブジェクトとラムダ式には影響しません。
+
 コード例: [`ManualKotlinSelectTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/ManualKotlinSelectTest.kt)（`derived-types`、`derived`、`derived-limit`、`derived-row-type`）。
 
 ---
@@ -906,8 +934,77 @@ MariaDB と Oracle は本物の `with` を実行します。カラムのリス�
 
 ---
 
-<a id="611-rules-j1-to-j8"></a>
-## 6.11 ルール J1〜J8
+<a id="611-window-functions"></a>
+## 6.11 ウィンドウ関数（`Win`）
+
+ウィンドウ関数は、行をまとめずに、順位、通し番号、累計、全体の合計を各行の横に取得します。
+`Win` で範囲を決め、最後に関数を呼びます。
+
+<!-- region: KotlinCalculationTest.kt#window -->
+```kotlin
+// the place of each order among the orders of its customer
+val rows = qb.from(Order::class.java)
+    .select { Ranked(it.id, it.customer?.name, Win.partitionBy(it.customer?.id).orderBy(desc(it.price).asc(it.id)).rank()) }
+assertEquals("select e0.id, j1.name, rank() over (partition by e0.customer.id order by e0.price desc, e0.id asc)" +
+    " from Order e0 left join e0.customer j1", rows.toHql().hql())
+// the highest order of each customer
+val top = qb.from(rows).where { it.rank == 1L }
+```
+
+| 範囲 | SQL |
+|---|---|
+| `Win.partitionBy(a, b)` | `over (partition by a, b)` |
+| `Win.partitionBy(a).orderBy(desc(b).asc(c))` | `over (partition by a order by b desc, c asc)` |
+| `Win.orderBy(desc(b))` | `over (order by b desc)` |
+| `Win.all()` | `over ()` |
+
+| 関数 | 結果 |
+|---|---|
+| `rowNumber()` | 通し番号（1, 2, 3）。ソートの値が同じ行の順序は決まらないので、最後のキーに id を追加します。 |
+| `rank()` | 順位。同じ値は同じ順位で、次の順位を飛ばします（1, 1, 3）。 |
+| `denseRank()` | 順位。同じ値は同じ順位で、次の順位を飛ばしません（1, 1, 2）。 |
+| `count()`、`count(x)`、`sum(x)`、`avg(x)`、`min(x)`、`max(x)` | 範囲の集約 |
+
+`rowNumber()`、`rank()`、`denseRank()` は、`orderBy` がある範囲でだけ呼び出せます。`orderBy` がなければコンパイルエラーになります。
+ソートキーの書き方と NULL の位置は、[4. ソートとページング](04-order-paging.md) と同じです。
+
+**ルール**
+
+- ウィンドウ関数は `select` の値としてだけ使います。`where`、`having`、`groupBy`、クエリの `orderBy`、`set` で使うと `LQL-3080` が発生します。結果で行を絞り込んだりソートしたりするには、上の例のように `qb.from(...)` を使います。
+- `groupBy` や `Agg` と同じ `select` では使えません（`LQL-3081`）。
+- ソートがある集約の範囲は最初の行から現在の行までで、ソートの値が同じ行をすべて含みます。1 行ずつ加算する累計が必要な場合は、最後のキーに id を追加します。
+- 範囲の大きさの指定（`rows between`）、`lag`、`lead`、`ntile` はサポートしません。
+
+コード例: [`KotlinCalculationTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinCalculationTest.kt)（`window`）。
+
+---
+
+<a id="612-union"></a>
+## 6.12 `UNION`
+
+`unionAll` は 2 つの値クエリの行を結合します。
+すべてのクエリは、同じ行の型を同じコンストラクターで作る必要があります（`LQL-3082`）。
+
+<!-- region: KotlinCalculationTest.kt#union -->
+```kotlin
+// orders and customers in one sorted list
+val rows = qb.from(Order::class.java).select { Entry("order", it.id, it.description) }
+    .unionAll(qb.from(Customer::class.java).select { Entry("customer", it.id.toLong(), it.name) })
+val sorted = qb.from(rows).where { it.text != null }.orderBy { asc(it.kind).desc(it.id) }
+```
+
+- `unionAll` は重複した行を残し（`union all`）、`union` は重複した行を 1 回だけ返します（`union`）。重複がないか、重複してもかまわない場合は `unionAll` を使います。`union` では、データベースがすべての行を比較します。
+- 3 つ以上は `a.unionAll(b).unionAll(c)` のようにつなげて書きます。
+- 結果の順序は決まりません。ソート、条件、ページングは `qb.from(union)` で適用します。`qb.with(union)` で CTE を作って結合することもできます。
+- クエリごとにカラムの数値型が異なる場合や一方が `null` の場合は、行の型に合わせて `cast` を追加します。
+- エンティティは結合できません（`LQL-3071`）。必要な値を data class で取得します。
+
+コード例: [`KotlinCalculationTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinCalculationTest.kt)（`union`）。
+
+---
+
+<a id="613-rules-j1-to-j8"></a>
+## 6.13 ルール J1〜J8
 
 | # | ルール | 状態 |
 |---|---|---|
@@ -942,17 +1039,19 @@ assertThrows(IllegalStateException::class.java) {
 
 ---
 
-<a id="612-not-in-v01"></a>
-## 6.12 v0.1 に含まれないもの
+<a id="614-not-supported"></a>
+## 6.14 サポートしないもの
 
 この章の機能には、次のものがありません。
 
 | 項目 | 備考 |
 |---|---|
 | 集約の結果や select の別名でのソート（例: `orderBy { s -> desc(s.total) }`）、グループのクエリの `orderBy` | |
-| ユーザー定義の集約関数とウィンドウ関数 | |
+| ユーザー定義の集約関数 | |
 | insert の結合、エンティティ 11 個以上、サブクエリの中のエンティティ 3 つ以上 | |
 | update、delete の結合 | 追加しないことにした。関連のパスか `sub` を使う |
+| 派生テーブル、CTE、`union` の結果の `groupBy` | |
+| `intersect`、`except` | |
 | DML の中の派生テーブルと CTE | |
 
 この章のエラーは、コード付きの `TranslationException` です。誤ったグループのキーは `LQL-3035`、`where` の中の `Agg` は `LQL-3005`、`distinct` で select していないソートキーは `LQL-3046`、派生テーブルや CTE の行の型は `LQL-3064` です。[11. エラーと言語](../11-errors-and-languages.md) を参照してください。

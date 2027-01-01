@@ -526,8 +526,8 @@ This table comes from compiler checks of 126 operator forms (kotlinc 2.3.21, sec
 | `+ - *`, unary `-` | Supported |
 | `%` | Supported, written as `mod` |
 | Integer `/` | **Careful.** The result differs by database (on MariaDB `5/2` is `2.5`, in Kotlin `2`). lambdaQL writes it as it is, as in `(e0.cnt / 2)` |
-| `+ - * %` and unary `-` on `BigDecimal` / `BigInteger` | Supported, written as SQL operators |
-| `BigDecimal` `/` | Supported (Kotlin uses `divide(x, HALF_EVEN)`). The result scale follows the DB. Other `divide` forms are rejected |
+| `+ - *` and unary `-` on `BigDecimal` / `BigInteger` | Supported, written as SQL operators ([3.6.1](03-where.md#361-bigdecimal)) |
+| `/` and `%` on `BigDecimal` / `BigInteger` | Rejected (`LQL-3008`). The scale and rounding rules of the result differ between databases |
 | `in a..b`, `until`, `..<` | Supported ([9.6](#96-in-ranges-and-when)) |
 | `x in list`, `x !in list` | Supported ([9.6](#96-in-ranges-and-when)) |
 | String `+`, string templates | Supported, written as `concat(...)` ([3.7.1](03-where.md#371-string-functions)). Note: for NULL, Kotlin gives `"null"`, and SQL gives NULL |
@@ -695,7 +695,7 @@ KC1 to KC5 are found when the lambda is loaded. In this case lambdaQL stops at o
 | KC17 | String functions that have no SQL function of the same meaning (`padStart`, `split`, `matches`) | Not supported (`LQL-3008`) | Write the condition with the supported functions ([3.7.1](03-where.md#371-string-functions)) |
 | KC18 | The Java synthetic property reference `JOrder::price` | Kotlin compile error | The lambda `{ it.price }` |
 | KC19 | `Order::price.getter` and other `kotlin-reflect` APIs | `kotlin-reflect` is not used | The lambda `{ it.price }` |
-| KC20 | Other stdlib functions on columns (`coerceAtLeast`, `toLocalDate`, ...) | Not in the allow list (`LQL-3008`) | A DB function with `@SqlFunction` |
+| KC20 | Other stdlib functions on columns (`coerceAtLeast`, `coerceIn`, ...) | Not in the allow list (`LQL-3008`) | A DB function with `@SqlFunction` |
 | KC21 | Boolean elvis used as a value or sort key (`{ it.vip ?: false }`) | `coalesce` on a boolean fails on Oracle (ORA-00932) | Sort by `{ it.vip }` with a NULL position. In a condition, `it.vip ?: false` is fine |
 
 <a id="915-where-lambdaql-differs-from-running-kotlin-code"></a>

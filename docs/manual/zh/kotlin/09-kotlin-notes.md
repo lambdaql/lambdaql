@@ -526,8 +526,8 @@ assertEquals("select e0 from Order e0 where e0.status = 1", inline.toHql().hql()
 | `+ - *`、一元 `-` | 支持 |
 | `%` | 支持，输出为 `mod` |
 | 整数 `/` | **请注意。** 各数据库的结果不同（MariaDB 中 `5/2` 是 `2.5`，Kotlin 给出 `2`）。lambdaQL 按原样写成 `(e0.cnt / 2)` |
-| `BigDecimal` / `BigInteger` 的 `+ - * %`、一元 `-` | 支持，输出为 SQL 运算符 |
-| `BigDecimal` 的 `/` | 支持（Kotlin 使用 `divide(x, HALF_EVEN)`）。结果的标度遵循数据库。其他 `divide` 形式会被拒绝 |
+| `BigDecimal` / `BigInteger` 的 `+ - *`、一元 `-` | 支持，输出为 SQL 运算符（[3.6.1](03-where.md#361-bigdecimal)） |
+| `BigDecimal` / `BigInteger` 的 `/`、`%` | 被拒绝（`LQL-3008`）。结果的位数和舍入规则因数据库而异 |
 | `in a..b`、`until`、`..<` | 支持（[9.6](#96-in-ranges-and-when)） |
 | `x in list`、`x !in list` | 支持（[9.6](#96-in-ranges-and-when)） |
 | 字符串 `+`、字符串模板 | 支持，输出为 `concat(...)`（[3.7.1](03-where.md#371-string-functions)）。注意：对于 NULL，Kotlin 给出 `"null"`，SQL 给出 NULL |
@@ -695,7 +695,7 @@ KC1 到 KC5 在加载 Lambda 表达式时就会被发现。在这些情况下 la
 | KC17 | 没有同等含义 SQL 函数的字符串函数（`padStart`、`split`、`matches`） | 不支持（`LQL-3008`） | 用支持的函数（[3.7.1](03-where.md#371-string-functions)）编写条件 |
 | KC18 | Java 合成属性引用 `JOrder::price` | Kotlin 编译错误 | Lambda 表达式 `{ it.price }` |
 | KC19 | `Order::price.getter` 及其他 `kotlin-reflect` API | 不使用 `kotlin-reflect` | Lambda 表达式 `{ it.price }` |
-| KC20 | 列上的其他标准库函数（`coerceAtLeast`、`toLocalDate`、...） | 不在允许列表中（`LQL-3008`） | 使用 `@SqlFunction` 的数据库函数 |
+| KC20 | 列上的其他标准库函数（`coerceAtLeast`、`coerceIn`、...） | 不在允许列表中（`LQL-3008`） | 使用 `@SqlFunction` 的数据库函数 |
 | KC21 | 把布尔 elvis 用作值或排序键（`{ it.vip ?: false }`） | 布尔值上的 `coalesce` 在 Oracle 上会失败（ORA-00932） | 指定 NULL 的位置并按 `{ it.vip }` 排序。在条件中 `it.vip ?: false` 没有问题 |
 
 <a id="915-where-lambdaql-differs-from-running-kotlin-code"></a>

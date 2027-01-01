@@ -1,9 +1,6 @@
 <a id="4-sorting-and-paging-kotlin"></a>
 # 4. Sorting and paging (Kotlin)
 
-> [!IMPORTANT]
-> This page is older than the Korean manual. See the [Korean page](../../ko/kotlin/04-order-paging.md) for the latest rules.
-
 [Kotlin track](README.md) | [Manual home](../README.md) | Previous: [3. Conditions (`where`)](03-where.md) | Next: [5. Subqueries](05-subquery.md) | [Java version of this page](../java/04-order-paging.md)
 
 Common pages: [1. Overview](../01-overview.md) · [11. Errors and languages](../11-errors-and-languages.md)
@@ -659,7 +656,7 @@ Other keys (for example, `allow { it.price * 2 }`) are rejected with `LQL-4041` 
 | `SortMode` | What happens to a name that the rules do not allow |
 |---|---|
 | `OFF` | The sort runs. No check |
-| `INFO` | The sort runs, and `LQL-5003` is logged at `INFO` level once per entity and name. **This is the default:** if no policy is registered, `INFO` is used, and the rules come only from `@Sortable` |
+| `INFO` | The sort runs, and `LQL-5003` is logged at `INFO` level once per entity and name. At most 1,000 names are logged per policy. **This is the default:** if no policy is registered, `INFO` is used, and the rules come only from `@Sortable` |
 | `WARN` | Same as `INFO`, but the log level is `WARN` |
 | `STRICT` | Rejected with `SortNotAllowedException` (`LQL-4040`). For an entity with no rules and no `@Sortable` field, every name is rejected |
 
@@ -1023,7 +1020,7 @@ For 3 `Crate` rows (measured on H2, Hibernate 7.4 and 6.6).
 
 An inverse `@OneToOne(mappedBy)` cannot be made lazy without bytecode enhancement.
 If it is left as it is, a select runs for each row (N+1), so `lazyOthers()` puts this association into the graph and reads it with one join (measured: 4 SQL statements for 3 rows became 1).
-lambdaQL recognizes it by the `@OneToOne(mappedBy)` annotation. So an inverse one-to-one mapped only in `orm.xml`, one in a subclass or inside an embedded value, and one of an entity read with `fetch` are not joined, and a select runs for each row. In a build that uses bytecode enhancement, an inverse one-to-one that could really be lazy is joined too.
+An inverse one-to-one is recognized from the Hibernate mapping model, so one mapped in `orm.xml` is joined too. An inverse one-to-one in a subclass or inside an embedded value, and one of an entity read with `fetch`, are not joined, and a select runs for each row. In a build that uses bytecode enhancement, an inverse one-to-one that could really be lazy is joined too.
 
 ### Cautions
 
@@ -1041,6 +1038,85 @@ lambdaQL recognizes it by the `@OneToOne(mappedBy)` annotation. So an inverse on
 It is not clear which of the two graphs to follow, so you cannot use both together. Name the associations to keep with `fetch`.
 
 Example code: [`KotlinLazyOthersTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinLazyOthersTest.kt) (`lazy-others`, `lazy-others-fetch`).
+
+<a id="415-lazy-path"></a>
+## 4.15 Making only the named EAGER associations lazy (`lazy(path)`)
+
+`lazy(path)` makes only the named associations lazy in this query, and reads the other EAGER-mapped associations as they are read without `lazy`.
+Where `lazyOthers()` of [4.14](#414-lazy-others) reads only the named associations, `lazy(path)` leaves out only the named ones.
+
+The `Pallet` of the example has a zone (`zone`), a carrier (`carrier`) and a label (`label`) as EAGER.
+The zone in turn has a site (`site`) and a list of bins (`bins`, `@OneToMany(fetch = EAGER)`) as EAGER.
+
+<!-- region: KotlinLazyPathTest.kt#lazy-path -->
+```kotlin
+// the carrier stays lazy; the zone with its site and bins, and the label are read as mapped
+val pallets = qb.from(Pallet::class.java)
+    .lazy { it.carrier }
+    .orderBy { asc(it.id) }
+    .toList()
+```
+
+### Associations read and the number of SQL statements
+
+These numbers are for 3 `Pallet` rows (measured on H2 with Hibernate 7.4 and 6.6).
+
+| Query | Lazy associations | SQL statements |
+|---|---|---|
+| `from(Pallet::class.java).toList()` | none | 7 |
+| `.lazy({ it.carrier })` | carrier | 2 (the main query and the bins query) |
+| `.lazy({ it.zone.site })` | site of the zone | 2 |
+| `.lazy({ it.zone.bins })` | bins | 1 |
+
+- The path rules are the same as for `fetch`. The middle steps are to-one associations, and the last step is a to-one association or a collection.
+- A long path (`{ it.zone.site }`) makes only the association at the end of the path lazy. The zone in the middle of the path is read.
+- For several paths, call `lazy` again.
+
+### How the associations are read
+
+- When the query runs, the main query gets the JPA hint `jakarta.persistence.fetchgraph`.
+- The graph contains the EAGER to-one associations that you did not name, and the EAGER to-one associations of those entities follow as subgraphs. These associations are read by joins of the main query.
+- The EAGER collections that you did not name are not put into the graph. They are read by collection queries, like the collections of `fetch` (see [4.13](#fetch-entity-manager)).
+  - So `limit` and `offset` count the rows of this entity.
+  - If a collection is put into the graph, Hibernate 6.6 does not limit the rows in SQL and pages in memory (measured).
+- Whether an association is EAGER is read from the Hibernate mapping model. `orm.xml` mappings count too.
+- It applies to entity results (`toList()`, `first()`, `one()`, pages, `toStream()`) and to the result entities of join queries.
+- With an EAGER collection, `toStream()` reads the rows first and then returns them as a stream, like a collection `fetch`.
+- It has no effect on a `select` of values only. It cannot be used with a `select` that holds an entity (`LQL-3085`).
+- A join query accepts only paths that start at the root entity (the first argument of the lambda).
+- Whether you call it before or after `where`, `orderBy` or `join`, anywhere before `select`, it applies to the whole query. Like a hint, it changes the same query object as the earlier step.
+
+### Associations that differ from a query without `lazy`
+
+The following associations become lazy even if you do not name them in `lazy`.
+
+| Association | Example |
+|---|---|
+| An association that meets an entity type the path has already passed (a cycle) | A parent region of the same type (`Region.parent`) |
+| An EAGER collection of a collection element | That collection, when a bin (`Bin`) has an EAGER collection |
+| An EAGER association inside an embedded value, or one that only a subclass has | - |
+
+- Without stopping at a cycle, the graph would grow without end. Without `lazy`, Hibernate reads such associations to the end of the chain with extra SQL (measured).
+- An inverse `@OneToOne(mappedBy)` cannot be made lazy without bytecode enhancement. So even if you name it in `lazy`, it is read by a join, and only the associations of that entity are lazy. An inverse one-to-one at the point of a cycle is read by a join too.
+
+### Things to watch
+
+- If you read a lazy association after the transaction or the `EntityManager` is closed, Hibernate throws `LazyInitializationException`.
+- The columns are not reduced. Without bytecode enhancement, all columns of the entity are read.
+- An entity that is already in the persistence context stays as it was loaded.
+
+### Errors
+
+| Case | Code | When |
+|---|---|---|
+| A path rule is broken (the end is not an association, an expression that is not a getter chain, a path after a collection) | `LQL-3072` to `LQL-3074` (`TranslationException`) | The `lazy` call |
+| A path that starts at a joined entity in a join query | `LQL-3084` (`TranslationException`) | The `lazy` call |
+| Used together with `lazyOthers()` | `LQL-4067` (`IllegalStateException`) | The second call |
+| A `fetch` path equals a `lazy` path or passes through it | `LQL-3083` (`TranslationException`) | Running, before SQL is sent |
+| A `select` that holds an entity | `LQL-3085` (`TranslationException`) | Running, before SQL is sent |
+| Used together with an entity graph hint (`jakarta.persistence.fetchgraph`, `loadgraph`, including the `javax` names) | `LQL-4068` (`IllegalStateException`) | Running, before SQL is sent |
+
+Example code: [`KotlinLazyPathTest.kt`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/kotlin/org/lambdaql/query/KotlinLazyPathTest.kt) (`lazy-path`).
 
 ---
 

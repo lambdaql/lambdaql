@@ -227,6 +227,68 @@ Note: in the example, rows where the `updateAt` or `description` column is NULL 
 
 Example code: [`TimeCompareTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/TimeCompareTest.java) (`is-after`, `between`).
 
+<a id="351-date-functions"></a>
+### 3.5.1 Date and time functions
+
+Methods on the `LocalDate` and `LocalDateTime` values of an entity become standard HQL functions.
+You can use them in `where`, `select`, `groupBy`, `orderBy` and `set`.
+
+<!-- region: DateFunctionTest.java#date-where -->
+```java
+SelectQuery<Order> q = qb.from(Order.class).where(o -> o.getUpdateAt().getYear() == 2026 && o.getUpdateAt().getMonthValue() >= 2);
+assertEquals("select e0 from Order e0 where year(e0.updateAt) = 2026 and month(e0.updateAt) >= 2", q.toHql().hql());
+```
+
+| Java | HQL |
+|---|---|
+| `getYear()` | `year(x)` |
+| `getMonthValue()` | `month(x)` |
+| `getDayOfMonth()` | `day(x)` |
+| `getHour()`, `getMinute()` | `hour(x)`, `minute(x)` |
+| `getSecond()` | `cast(floor(second(x)) as Integer)` |
+| `toLocalDate()` | `cast(trunc(x, day) as LocalDate)` |
+| `plusDays(n)` | `timestampadd(day, n, x)` |
+| `minusDays(n)` | `timestampadd(day, -n, x)` |
+
+`plus` and `minus` support `Weeks`, `Days`, `Hours`, `Minutes` and `Seconds`.
+`Months` and `Years` are supported only on `LocalDate`. For a `LocalDateTime`, write `toLocalDate().plusMonths(n)`.
+
+For a monthly aggregate, write the same values in the `groupBy` key and in `select`.
+
+<!-- region: DateFunctionTest.java#date-group -->
+```java
+ValueQuery<Month> q = qb.from(Order.class)
+        .where(o -> o.getUpdateAt() != null)
+        .groupBy(o -> List.of(o.getUpdateAt().getYear(), o.getUpdateAt().getMonthValue()))
+        .select(o -> new Month(o.getUpdateAt().getYear(), o.getUpdateAt().getMonthValue(), Agg.count()));
+assertEquals("select year(e0.updateAt), month(e0.updateAt), count(*) from Order e0 where e0.updateAt is not null"
+        + " group by year(e0.updateAt), month(e0.updateAt)", q.toHql().hql());
+```
+
+<!-- region: DateFunctionTest.java#to-local-date -->
+```java
+SelectQuery<Order> q = qb.from(Order.class).where(o -> o.getUpdateAt().toLocalDate().equals(day));
+assertEquals("select e0 from Order e0 where cast(trunc(e0.updateAt, day) as LocalDate) = :p1", q.toHql().hql());
+```
+
+<!-- region: DateFunctionTest.java#plus-days -->
+```java
+// orders whose 30 days are over
+SelectQuery<Order> q = qb.from(Order.class).where(o -> o.getUpdateAt().plusDays(30).isBefore(now));
+assertEquals("select e0 from Order e0 where timestampadd(day, 30, e0.updateAt) < :p1", q.toHql().hql());
+```
+
+- If `x` is NULL, Java throws `NullPointerException`, but the result of the SQL function is NULL. That row does not match the condition.
+- `OffsetDateTime`, `ZonedDateTime` and `Instant` are not supported (`LQL-3008`), because the result depends on the time zone.
+- `plusMonths` and `plusYears` (and `minus`) of `LocalDateTime` are not supported (`LQL-3008`), because the Hibernate SQL for Oracle changes the time of day to `00:00` (measured). In a comparison, compute the months on the value side.
+- `toLocalTime()`, `getDayOfWeek()`, `getDayOfYear()` and `getNano()` are not supported (`LQL-3008`).
+
+**Indexes.** If you apply a date function to a column in `where`, the plain index of that column cannot be used.
+lambdaQL logs `LQL-5001` at `WARN` level, and with `SargableMode.STRICT` the analysis fails (`LQL-3066`).
+To pick rows by year or month, prefer a range condition (`!o.getUpdateAt().isBefore(from) && o.getUpdateAt().isBefore(to)`). To add days, prefer computing on the value side (`o.getUpdateAt().isBefore(now.minusDays(30))`).
+
+Example code: [`DateFunctionTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/DateFunctionTest.java) (`date-where`, `date-group`, `to-local-date`, `plus-days`).
+
 <a id="36-numbers"></a>
 ## 3.6 Numbers
 
@@ -264,6 +326,60 @@ assertEquals(Map.of("p1", 3), captured.parameters());          // cnt >= 2.5 is 
 A captured `NaN` or `Infinity` value is rejected when the query runs.
 
 Example code: [`SqlMeaningTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/SqlMeaningTest.java) (`whole-number`).
+
+<a id="361-bigdecimal"></a>
+### 3.6.1 `BigDecimal` calculations
+
+The calculation methods of `BigDecimal` become SQL operators.
+
+<!-- region: BigDecimalTest.java#decimal-where -->
+```java
+BigDecimal fee = new BigDecimal("0.5"), limit = new BigDecimal("20.5");
+// BigDecimal methods become SQL operators; compareTo is the comparison. The cast keeps all decimals of fee
+SelectQuery<Ledger> q = qb.from(Ledger.class).where(l -> l.getAmount().add(fee).compareTo(limit) >= 0);
+assertEquals("select e0 from Ledger e0 where (e0.amount + cast(:p1 as BigDecimal(38,10))) >= :p2", q.toHql().hql());
+```
+
+| Java | HQL |
+|---|---|
+| `a.add(b)`, `a.subtract(b)`, `a.multiply(b)` | `a + b`, `a - b`, `a * b` |
+| `a.negate()` | `-a` |
+| `BigDecimal.valueOf(n)` (`int`, `long`) | `cast(n as BigDecimal)`. `n` if the other side is a decimal |
+| `a.doubleValue()` | `cast(a as Double)` |
+
+A product of an amount and a quantity can be used in `select`, `orderBy`, aggregates and `set`.
+
+<!-- region: BigDecimalTest.java#decimal-select -->
+```java
+// a whole-number column becomes a BigDecimal with BigDecimal.valueOf
+ValueQuery<Line> q = qb.from(Ledger.class)
+        .orderBy(l -> desc(l.getAmount().multiply(BigDecimal.valueOf(l.getCnt()))))
+        .select(l -> new Line(l.getId(), l.getAmount().multiply(BigDecimal.valueOf(l.getCnt()))));
+assertEquals("select e0.id, (e0.amount * e0.cnt) from Ledger e0 order by (e0.amount * e0.cnt) desc nulls last", q.toHql().hql());
+```
+
+<!-- region: BigDecimalTest.java#decimal-sum -->
+```java
+ValueQuery<Money> sum = qb.from(Ledger.class)
+        .select(l -> new Money(Agg.sum(l.getAmount().multiply(BigDecimal.valueOf(l.getCnt())))));
+assertEquals("select sum((e0.amount * e0.cnt)) from Ledger e0", sum.toHql().hql());
+```
+
+<!-- region: BigDecimalTest.java#decimal-update -->
+```java
+BigDecimal rate = new BigDecimal("1.1");
+ExecutableUpdate<Ledger> u = qb.update(Ledger.class)
+        .set(l -> l.setAmount(l.getAmount().multiply(rate)))
+        .where(l -> l.getCnt() >= 2);
+assertEquals("update Ledger e0 set e0.amount = (e0.amount * cast(:p1 as BigDecimal(38,10))) where e0.cnt >= 2", u.toHql().hql());
+```
+
+- A captured value used in a calculation is written as `cast(:p1 as BigDecimal(38,10))`. Without the type, the database may reduce the value to the scale of the column next to it. For example, `1.001` next to a `numeric(12,2)` column becomes `1.00`.
+- A captured value with more than 10 decimal places or more than 28 integer digits is written as a literal, as it is. In that case the SQL statement differs for each value.
+- The database decides the scale of the result. Use `compareTo` to compare results.
+- `divide`, `setScale`, `intValue()` and `BigDecimal.valueOf(double)` are not supported (`LQL-3008`). The scale and rounding rules of the result of `divide` differ between databases.
+
+Example code: [`BigDecimalTest.java`](https://github.com/lambdaql/lambdaql/blob/main/query/src/test/java/org/lambdaql/query/BigDecimalTest.java) (`decimal-where`, `decimal-select`, `decimal-sum`, `decimal-update`).
 
 <a id="37-strings"></a>
 ## 3.7 Strings
