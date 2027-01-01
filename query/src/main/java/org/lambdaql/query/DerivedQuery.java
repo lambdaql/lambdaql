@@ -94,8 +94,8 @@ public class DerivedQuery<R> {
      */
     public <X> ValueQuery<X> select(SelectQuery.Select<R, X> clause) {
         var ref = QueryContext.read(clause);
-        var projection = context.analyzeSelect(ref, List.of(row));
-        return new ValueQuery<X>(row, context, wheres, projection, ref.capturedArgs(), ref.classLoader(), null, List.of(),
+        var selected = context.selected(ref, List.of(row));
+        return new ValueQuery<X>(row, context, wheres, selected, ref.capturedArgs(), ref.classLoader(), null, List.of(),
                 sorts, limit, offset).withSource(source);
     }
 

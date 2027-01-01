@@ -255,7 +255,7 @@ public class SelectQuery<T> {
      */
     RenderedQuery countHql(Select<T, ?> column, boolean distinct) {
         LambdaRef ref = QueryContext.read(column);
-        if (org.lambdaql.engine.sem.SelectReader.isWholeRow(ref)) {          // count(o -> o): every row, count(*)
+        if (context.isWholeRow(ref)) {          // count(o -> o): every row, count(*)
             return distinct ? renderer().count(entityClass, wheres) : renderer().countAll(entityClass, wheres);
         }
         var projection = context.analyzeSelect(ref, List.of(entityClass));
@@ -409,9 +409,9 @@ public class SelectQuery<T> {
      */
     public <R> ValueQuery<R> select(Select<T, R> clause) {
         LambdaRef ref = QueryContext.read(clause);
-        var projection = context.analyzeSelect(ref, List.of(entityClass));
-        org.lambdaql.engine.sem.SelectReader.checkGrouping(projection.columns(), List.of(), List.of(), ref.describe());
-        ValueQuery<R> values = new ValueQuery<R>(entityClass, context, wheres, projection, ref.capturedArgs(), ref.classLoader(), null, List.of(),
+        var selected = context.selected(ref, List.of(entityClass));
+        org.lambdaql.engine.sem.SelectReader.checkGrouping(selected.projection().columns(), List.of(), List.of(), ref::describe);
+        ValueQuery<R> values = new ValueQuery<R>(entityClass, context, wheres, selected, ref.capturedArgs(), ref.classLoader(), null, List.of(),
                 List.of(), null, 0).withJoins(joins).withHints(hints).withFetch(fetchPlan);
         return distinct ? values.distinct() : values;
     }

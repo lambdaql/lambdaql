@@ -54,10 +54,10 @@ public class GroupedQuery<T> {
      */
     public <R> ValueQuery<R> select(SelectQuery.Select<T, R> clause) {
         var ref = QueryContext.read(clause);
-        var projection = context.analyzeSelect(ref, List.of(entityClass));
-        org.lambdaql.engine.sem.SelectReader.checkGrouping(projection.columns(), keys.exprs(),
-                havings.stream().map(HqlRenderer.Bound::pred).toList(), ref.describe());
-        return new ValueQuery<R>(entityClass, context, wheres, projection, ref.capturedArgs(), ref.classLoader(), keys, havings,
+        var selected = context.selected(ref, List.of(entityClass));
+        org.lambdaql.engine.sem.SelectReader.checkGrouping(selected.projection().columns(), keys.exprs(),
+                havings.stream().map(HqlRenderer.Bound::pred).toList(), ref::describe);
+        return new ValueQuery<R>(entityClass, context, wheres, selected, ref.capturedArgs(), ref.classLoader(), keys, havings,
                 List.of(), null, 0).withHints(hints).withFetch(fetchPlan);
     }
 

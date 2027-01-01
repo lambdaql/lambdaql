@@ -77,6 +77,7 @@ final class JoinPlanner {
      * @return the joins
      */
     static WherePlan plan(Pred condition, java.util.function.BiPredicate<Expr.Column, Integer> required) {
+        if (!joinsAny(condition)) return NO_JOINS;
         Pred nnf = nnf(condition, false);
         Map<String, Expr.Column> stepColumns = new java.util.LinkedHashMap<>();
         Set<String> requiredSteps = new LinkedHashSet<>();
@@ -103,6 +104,27 @@ final class JoinPlanner {
         Map<String, Expr.Column> guards = new java.util.LinkedHashMap<>();
         for (String key : lefts) guards.put(key, stepColumns.get(key));
         return new WherePlan(lefts, guards);
+    }
+
+    /** The plan of a condition without association steps: no left joins, no checks. */
+    private static final WherePlan NO_JOINS = new WherePlan(Set.of(), Map.of());
+
+    /**
+     * Tells whether a condition goes through an association step that {@link #plan} would join. Most conditions
+     * ({@code o.getId() == id}, no condition at all) have none, and planning them anyway made several maps and sets,
+     * 1.3 to 2.7% of a query's time (profile, 2027-01-01). {@link #nnf} only moves negations, so the columns are the
+     * same before and after it.
+     */
+    private static boolean joinsAny(Pred condition) {
+        if (condition instanceof Pred.Bool) return false;
+        for (Expr.Column c : columns(condition)) {
+            List<String> path = c.path();
+            for (int i = 0; i < path.size() - 1; i++) {
+                boolean fkOnly = c.idPath() && i == path.size() - 2;
+                if (c.association().get(i) && !fkOnly) return true;
+            }
+        }
+        return false;
     }
 
     /**

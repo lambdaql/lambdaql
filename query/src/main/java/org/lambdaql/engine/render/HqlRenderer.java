@@ -96,6 +96,27 @@ public final class HqlRenderer {
     private static boolean uniqueKey(Class<?> root, Expr.Column c) {
         if (c.path().size() != 1 || !c.nonNull() || root == null) return false;
         String name = c.path().get(0);
+        Map<String, Boolean> known = UNIQUE_KEYS.get(root);
+        Boolean unique = known.get(name);
+        if (unique == null) {
+            unique = declaredUnique(root, name);
+            known.putIfAbsent(name, unique);
+        }
+        return unique;
+    }
+
+    /**
+     * The answer of {@link #uniqueKey} by entity class and property name. It depends only on the class, and reading
+     * every field and method again cost about 0.5 µs per paged, sorted query on a small entity (benchmark, 2027-01-01).
+     */
+    private static final ClassValue<Map<String, Boolean>> UNIQUE_KEYS = new ClassValue<>() {
+        @Override
+        protected Map<String, Boolean> computeValue(Class<?> type) {
+            return new java.util.concurrent.ConcurrentHashMap<>();
+        }
+    };
+
+    private static boolean declaredUnique(Class<?> root, String name) {
         String cap = Character.toUpperCase(name.charAt(0)) + name.substring(1);
         for (Class<?> k = root; k != null && k != Object.class; k = k.getSuperclass()) {
             for (java.lang.reflect.Field f : k.getDeclaredFields()) {
@@ -157,16 +178,16 @@ public final class HqlRenderer {
     }
     private Object[] captured = new Object[0];
     /** The captured values computed so far, by captured values and place; shared by the renderers of one statement. */
-    private final Map<Object[], Map<Expr, Object>> evaluated;
+    private final EvalMemo evaluated;
     private boolean leftJoins;
     /** The target entity while rendering UPDATE/DELETE (association paths become subqueries), else null. */
     private Class<?> dmlRoot;
     private int subqueries;
     private boolean collectGuards;
     /** Association prefixes used by a DML condition: key → the foreign key column to check for NOT NULL. */
-    private final Map<String, Expr.Column> dmlGuards = new LinkedHashMap<>();
+    private Map<String, Expr.Column> dmlGuards = Map.of();     // made on first use: only UPDATE/DELETE paths add
     /** Entities read by subqueries of this statement, kept on the top renderer (U17). */
-    private final java.util.Set<Class<?>> subqueryReads = new java.util.HashSet<>();
+    private java.util.Set<Class<?>> subqueryReads = java.util.Set.of();   // made on first use: most have no subquery
     private java.util.Set<String> whereLeftJoins = java.util.Set.of();
 
     /**
@@ -378,8 +399,8 @@ public final class HqlRenderer {
     private List<JoinBound> entityJoins = List.of();
     private HqlRenderer statementOwner;   // of an inner query: the renderer that writes the "with" part
     private String source;          // a derived table "(select ...)" or a CTE name, instead of the entity name
-    private final Map<String, String> ctes = new LinkedHashMap<>();   // "with t as (...), t2 as (...)" before the select
-    private final Map<Object, String> cteNames = new java.util.IdentityHashMap<>();   // CTE source -> name (reuse)
+    private Map<String, String> ctes = Map.of();    // "with t as (...), t2 as (...)" before the select; made on first use
+    private Map<Object, String> cteNames;   // CTE source -> name (reuse); made on first use, most statements have no CTE
     private boolean distinctRows;   // select distinct e0 (explicit join results)
     private List<String> aliases = List.of();
 
@@ -445,12 +466,16 @@ public final class HqlRenderer {
     public String addCte(Object key, String name, java.util.function.Supplier<String> body) {
         HqlRenderer top = this;
         while (top.parent != null || top.statementOwner != null) top = top.parent != null ? top.parent : top.statementOwner;
-        if (key != null && top.cteNames.containsKey(key)) return top.cteNames.get(key);
+        if (key != null && top.cteNames != null && top.cteNames.containsKey(key)) return top.cteNames.get(key);
         String text = body.get();
         String unique = name;
         for (int i = 2; top.ctes.containsKey(unique); i++) unique = name + i;
+        if (top.ctes.isEmpty()) top.ctes = new LinkedHashMap<>();
         top.ctes.put(unique, text);
-        if (key != null) top.cteNames.put(key, unique);
+        if (key != null) {
+            if (top.cteNames == null) top.cteNames = new java.util.IdentityHashMap<>();
+            top.cteNames.put(key, unique);
+        }
         return unique;
     }
 
@@ -490,12 +515,27 @@ public final class HqlRenderer {
     }
 
     private RenderedQuery finish(StringBuilder hql) {
-        if (ctes.isEmpty()) return new RenderedQuery(hql.toString(), new LinkedHashMap<>(params));
+        if (ctes.isEmpty()) return new RenderedQuery(hql.toString(), handOver());
         List<String> defs = new ArrayList<>();
         ctes.forEach((name, body) -> defs.add(name + " as (" + body + ")"));
         String text = "with " + String.join(", ", defs) + " " + hql;
-        return new RenderedQuery(text, new LinkedHashMap<>(params));
+        return new RenderedQuery(text, handOver());
     }
+
+    /**
+     * Gives the parameters to the rendered query without copying them: one renderer renders one query (see the class
+     * comment), so nothing is added after this. Copying them was about 1.5% of a byId query's time (profile,
+     * 2027-01-01). A second statement from the same renderer is refused, because it would add to the map the first
+     * query already holds.
+     */
+    private Map<String, Object> handOver() {
+        if (handedOver) throw new IllegalStateException("one HqlRenderer renders one statement");
+        handedOver = true;
+        return java.util.Collections.unmodifiableMap(params);
+    }
+
+    /** Set when {@link #handOver()} gave the parameters to a rendered query. */
+    private boolean handedOver;
 
     /**
      * Adds the entity joins of an explicit join query (ROADMAP D44). The joined entities are roots 1, 2 ...
@@ -547,8 +587,8 @@ public final class HqlRenderer {
      * Writes {@code from Entity e0}, the path joins of root 0, then each entity join with its condition and the path
      * joins of that root (a path join must come after the join of its root).
      */
-    private String fromClause(Class<?> root) {
-        List<String> ons = new ArrayList<>();
+    private StringBuilder fromClause(StringBuilder from, Class<?> root) {
+        List<String> ons = entityJoins.isEmpty() ? List.of() : new ArrayList<>();
         boolean saved = leftJoins;
         leftJoins = true;               // a path in an ON condition must not drop rows of the main entity
         for (int k = 0; k < entityJoins.size(); k++) {
@@ -564,7 +604,7 @@ public final class HqlRenderer {
         }
         onRoot = -1;
         leftJoins = saved;
-        StringBuilder from = new StringBuilder(" from ").append(source != null ? source : model.entityName(root))
+        from.append(" from ").append(source != null ? source : model.entityName(root))
                 .append(' ').append(aliasOf(mainRoot()));
         pathJoins(from, mainRoot());
         for (int k = 0; k < entityJoins.size(); k++) {
@@ -578,7 +618,7 @@ public final class HqlRenderer {
             }
             pathJoins(from, k + 1);
         }
-        return from.toString();
+        return from;
     }
 
     private void pathJoins(StringBuilder from, int root) {
@@ -595,12 +635,12 @@ public final class HqlRenderer {
      * @param loader class loader used to compute host values
      */
     public HqlRenderer(EntityModel model, ClassLoader loader) {
-        this(model, new HostEvaluator(loader), new LinkedHashMap<>(), "e", "j", new java.util.IdentityHashMap<>());
+        this(model, new HostEvaluator(loader), new LinkedHashMap<>(), "e", "j", new EvalMemo());
     }
 
     /** A renderer for a nested select that shares the parameters of its parent statement. */
     private HqlRenderer(EntityModel model, HostEvaluator evaluator, Map<String, Object> params, String rootPrefix, String joinPrefix,
-                        Map<Object[], Map<Expr, Object>> evaluated) {
+                        EvalMemo evaluated) {
         this.model = model;
         this.evaluator = evaluator;
         this.params = params;
@@ -748,9 +788,9 @@ public final class HqlRenderer {
         addKeyset(keys, parts);
         if (fetch) addFetchJoins();
         List<String> orders = orderTexts(keys);
-        StringBuilder hql = new StringBuilder("select ").append(select).append(fromClause(root));
-        if (!parts.isEmpty()) hql.append(" where ").append(String.join(" and ", parts));
-        if (!orders.isEmpty()) hql.append(" order by ").append(String.join(", ", orders));
+        StringBuilder hql = fromClause(new StringBuilder(128).append("select ").append(select), root);
+        appendJoined(hql, " where ", " and ", parts);
+        appendJoined(hql, " order by ", ", ", orders);
         return finish(hql);
     }
 
@@ -866,7 +906,7 @@ public final class HqlRenderer {
         StringBuilder hql = new StringBuilder("update ").append(model.versioned(root) ? "versioned " : "")
                 .append(model.entityName(root)).append(" e0 set ").append(String.join(", ", parts));
         if (!where.isEmpty()) hql.append(" where ").append(where);
-        return new RenderedQuery(hql.toString(), new LinkedHashMap<>(params));
+        return new RenderedQuery(hql.toString(), handOver());
     }
 
     /**
@@ -904,10 +944,10 @@ public final class HqlRenderer {
             // through a derived table first, the same rows as the plain form on every database.
             String hql = "delete from " + entity + " d0 where d0." + id + " in (select t.id from (select e0." + id
                     + " as id from " + entity + " e0 where " + where + ") t)";
-            return new RenderedQuery(hql, new LinkedHashMap<>(params));
+            return new RenderedQuery(hql, handOver());
         }
         String hql = "delete from " + entity + " e0" + (where.isEmpty() ? "" : " where " + where);
-        return new RenderedQuery(hql, new LinkedHashMap<>(params));
+        return new RenderedQuery(hql, handOver());
     }
 
     /**
@@ -963,6 +1003,7 @@ public final class HqlRenderer {
     private void noteRead(Class<?> entity) {
         HqlRenderer top = this;
         while (top.parent != null) top = top.parent;
+        if (top.subqueryReads.isEmpty()) top.subqueryReads = new java.util.HashSet<>();
         top.subqueryReads.add(entity);
     }
 
@@ -1003,7 +1044,7 @@ public final class HqlRenderer {
         List<String> tuples = new ArrayList<>();
         for (AssignBound row : rows) tuples.add("(" + rowValues(row) + ")");
         String hql = "insert into " + model.entityName(root) + " (" + targetList(rows.get(0)) + ") values " + String.join(", ", tuples);
-        return new RenderedQuery(hql, new LinkedHashMap<>(params));
+        return new RenderedQuery(hql, handOver());
     }
 
     /**
@@ -1042,7 +1083,7 @@ public final class HqlRenderer {
         if (version != null) sets.add(version);
         String hql = "insert into " + model.entityName(root) + " e0 (" + targetList(row) + ") values (" + values + ")"
                 + " on conflict(" + keyName + ") do update set " + String.join(", ", sets);
-        return new RenderedQuery(hql, new LinkedHashMap<>(params));
+        return new RenderedQuery(hql, handOver());
     }
 
     /**
@@ -1087,7 +1128,7 @@ public final class HqlRenderer {
         String entity = model.entityName(root);
         String hql = "insert into " + entity + " (" + targetList(row) + ") select " + values
                 + " where not exists (select 1 from " + entity + " x where x." + String.join(".", key.path()) + " = " + keyValue + ")";
-        return new RenderedQuery(hql, new LinkedHashMap<>(params));
+        return new RenderedQuery(hql, handOver());
     }
 
     /**
@@ -1139,7 +1180,7 @@ public final class HqlRenderer {
         if (!parts.isEmpty()) hql.append(" where ").append(String.join(" and ", parts));
         if (!keys.isEmpty()) hql.append(" group by ").append(String.join(", ", keys));
         if (!having.isEmpty()) hql.append(" having ").append(String.join(" and ", having));
-        return new RenderedQuery(hql.toString(), new LinkedHashMap<>(params));
+        return new RenderedQuery(hql.toString(), handOver());
     }
 
     private List<String> groupKeys(ValueBound groupBy) {
@@ -1252,6 +1293,7 @@ public final class HqlRenderer {
             fkPath.add(id);
             List<Boolean> fkAssoc = new ArrayList<>(c.association().subList(0, hop + 1));
             fkAssoc.add(false);
+            if (dmlGuards.isEmpty()) dmlGuards = new LinkedHashMap<>();
             dmlGuards.putIfAbsent(JoinPlanner.key(c.root(), prefix),
                     new Expr.Column(c.root(), fkPath, fkAssoc, Object.class, false, true));
         }
@@ -1315,7 +1357,8 @@ public final class HqlRenderer {
             Expr e = select.exprs().get(i);
             int column = i;
             // a selected path with a fetch past it is written as an alias after the other joins (D87 6.4)
-            boolean later = e instanceof Expr.Column && selectFetches.stream().anyMatch(f -> f.column() == column);
+            boolean later = e instanceof Expr.Column && !selectFetches.isEmpty()
+                    && selectFetches.stream().anyMatch(f -> f.column() == column);
             // a selected association (an entity) is a left join alias, so rows without it stay (J1, D90)
             cols.add(later ? null : e instanceof Expr.Column c && selectsEntity(c) ? selectedAlias(c) : value(e, null));
         }
@@ -1338,12 +1381,13 @@ public final class HqlRenderer {
                 }
             }
         }
-        StringBuilder hql = new StringBuilder("select ").append(distinct ? "distinct " : "").append(String.join(", ", cols))
-                .append(fromClause(root));
-        if (!parts.isEmpty()) hql.append(" where ").append(String.join(" and ", parts));
-        if (!keys.isEmpty()) hql.append(" group by ").append(String.join(", ", keys));
-        if (!having.isEmpty()) hql.append(" having ").append(String.join(" and ", having));
-        if (!orders.isEmpty()) hql.append(" order by ").append(String.join(", ", orders));
+        StringBuilder hql = new StringBuilder(160).append("select ").append(distinct ? "distinct " : "");
+        appendJoined(hql, "", ", ", cols);
+        fromClause(hql, root);
+        appendJoined(hql, " where ", " and ", parts);
+        appendJoined(hql, " group by ", ", ", keys);
+        appendJoined(hql, " having ", " and ", having);
+        appendJoined(hql, " order by ", ", ", orders);
         return finish(hql);
     }
 
@@ -1351,13 +1395,43 @@ public final class HqlRenderer {
 
     /** The alias of a query root: {@code e0} for the main entity, {@code s1} for a subquery root. */
     private String aliasOf(int root) {
-        if (root == ownRoot || ownJoined.containsKey(root)) return "s" + root;
+        if (root == ownRoot || ownJoined.containsKey(root)) return alias("s", root);
         if (parent != null) return parent.aliasOf(root);
-        return rootPrefix + root;
+        return alias(rootPrefix, root);
+    }
+
+    /** The aliases {@code e0..e15} and {@code s0..s15}, made once: aliases are written many times per query. */
+    private static final String[] E_ALIASES = aliases("e"), S_ALIASES = aliases("s");
+
+    private static String[] aliases(String prefix) {
+        String[] out = new String[16];
+        for (int i = 0; i < out.length; i++) out[i] = prefix + i;
+        return out;
+    }
+
+    private static String alias(String prefix, int root) {
+        if (root >= 0 && root < 16) {
+            if (prefix.equals("e")) return E_ALIASES[root];
+            if (prefix.equals("s")) return S_ALIASES[root];
+        }
+        return prefix + root;
     }
 
     private int mainRoot() {
         return ownRoot >= 0 ? ownRoot : 0;
+    }
+
+    /**
+     * Appends {@code head} and the parts joined by {@code sep}, or nothing when there is no part. Same text as
+     * {@code String.join}, without the extra string.
+     */
+    private static void appendJoined(StringBuilder out, String head, String sep, List<String> parts) {
+        if (parts.isEmpty()) return;
+        out.append(head);
+        for (int i = 0; i < parts.size(); i++) {
+            if (i > 0) out.append(sep);
+            out.append(parts.get(i));
+        }
     }
 
     /**
@@ -1380,15 +1454,16 @@ public final class HqlRenderer {
         inner.parent = this;
         inner.ownRoot = q.root();
         inner.ownRootClass = q.entity();
-        Map<Integer, Class<?>> joined = new LinkedHashMap<>();
+        Map<Integer, Class<?>> joined = q.joins().isEmpty() ? Map.of() : new LinkedHashMap<>();
         q.joins().forEach(j -> joined.put(j.root(), j.entity()));
         inner.ownJoined = joined;
-        inner.ownLeftJoined = q.joins().stream().filter(Expr.Subquery.Join::left).map(Expr.Subquery.Join::root)
+        inner.ownLeftJoined = q.joins().isEmpty() ? java.util.Set.of()
+                : q.joins().stream().filter(Expr.Subquery.Join::left).map(Expr.Subquery.Join::root)
                 .collect(java.util.stream.Collectors.toSet());
         inner.captured = captured;
         Object[] cap = captured;
         // the entity joins inside the subquery (D51): join Entity sN on ...
-        List<String> joinTexts = new ArrayList<>();
+        List<String> joinTexts = q.joins().isEmpty() ? List.of() : new ArrayList<>();
         for (Expr.Subquery.Join j : q.joins()) {
             inner.leftJoins = true;          // a path in an ON condition must not drop rows (as in fromClause)
             inner.onRoot = j.root();
@@ -1398,7 +1473,9 @@ public final class HqlRenderer {
             joinTexts.add((j.left() ? " left join " : " join ") + model.entityName(j.entity()) + " s" + j.root()
                     + " on " + (on.isEmpty() ? "1=1" : String.join(" and ", on)));
         }
-        List<String> parts = inner.whereParts(q.wheres().stream().map(p -> new Bound(p, cap)).toList());
+        List<Bound> subWheres = new ArrayList<>(q.wheres().size());
+        for (Pred p : q.wheres()) subWheres.add(new Bound(p, cap));
+        List<String> parts = inner.whereParts(subWheres);
         String alias = "s" + q.root();
         // a selected value of one row (first(), or the rows of a limit) keeps the rows without the association, like the
         // outer select (J1): the first row is chosen first, then its value is read, which can be NULL
@@ -1422,7 +1499,7 @@ public final class HqlRenderer {
         // not (measured on MySQL 8.4). The rows are the same on every database.
         boolean selfUpdate = notInValue == null && !inner.correlated && readsUpdateTarget(q);
         boolean wrap = (q.kind() == Expr.Subquery.Kind.VALUES && q.limit() != null && notInValue == null) || selfUpdate;
-        StringBuilder hql = new StringBuilder("select ").append(select).append(wrap ? " as v" : "")
+        StringBuilder hql = new StringBuilder(128).append("select ").append(select).append(wrap ? " as v" : "")
                 .append(" from ").append(model.entityName(q.entity())).append(' ').append(alias);
         // path joins right after the root they start from, so an ON condition can use them (D51)
         java.util.function.IntConsumer pathsOf = r -> inner.joins.forEach((path, j) -> {
@@ -1437,8 +1514,8 @@ public final class HqlRenderer {
             if (j.root() != q.root() && !joined.containsKey(j.root()))
                 hql.append(j.left() ? " left join " : " join ").append(path).append(' ').append(j.alias());
         });
-        if (!parts.isEmpty()) hql.append(" where ").append(String.join(" and ", parts));
-        if (!orders.isEmpty()) hql.append(" order by ").append(String.join(", ", orders));
+        appendJoined(hql, " where ", " and ", parts);
+        appendJoined(hql, " order by ", ", ", orders);
         if (q.limit() != null) hql.append(" limit ").append(q.limit());
         captured = cap;
         if (wrap) return "(select t" + q.root() + ".v from (" + hql + ") t" + q.root() + ")";
@@ -2359,10 +2436,10 @@ public final class HqlRenderer {
      */
     private Object eval(Expr e) {
         if (e instanceof Expr.Const) return evaluator.eval(e, captured);
-        Map<Expr, Object> known = evaluated.computeIfAbsent(captured, k -> new java.util.IdentityHashMap<>());
-        if (known.containsKey(e)) return known.get(e);
+        Object known = evaluated.get(captured, e);
+        if (known != EvalMemo.NONE) return known;
         Object v = evaluator.eval(e, captured);
-        known.put(e, v);
+        evaluated.put(captured, e, v);
         return v;
     }
 

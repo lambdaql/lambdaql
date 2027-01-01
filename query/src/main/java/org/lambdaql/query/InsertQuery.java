@@ -209,7 +209,7 @@ public class InsertQuery<T> {
             }
             org.lambdaql.engine.sem.SelectReader.checkGrouping(items.stream().map(org.lambdaql.engine.ir.Assignment::value).toList(),
                     groupBy == null ? List.of() : groupBy.exprs(), havings.stream().map(HqlRenderer.Bound::pred).toList(),
-                    ref.describe());
+                    ref::describe);
             HqlRenderer.AssignBound bound = new HqlRenderer.AssignBound(items, ref.capturedArgs());
             List<HqlRenderer.Bound> w = List.copyOf(wheres);
             HqlRenderer.ValueBound g = groupBy;

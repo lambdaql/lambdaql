@@ -320,9 +320,9 @@ public class SelectJoinQuery<T, U> {
                                           List<HqlRenderer.SortBound> sorts, List<HqlRenderer.JoinBound> joins,
                                           List<Class<?>> roots, Object clause) {
         var ref = QueryContext.read(clause);
-        var projection = context.analyzeSelect(ref, roots);
-        org.lambdaql.engine.sem.SelectReader.checkGrouping(projection.columns(), List.of(), List.of(), ref.describe());
-        return new ValueQuery<R>(root, context, wheres, projection, ref.capturedArgs(), ref.classLoader(), null, List.of(),
+        var selected = context.selected(ref, roots);
+        org.lambdaql.engine.sem.SelectReader.checkGrouping(selected.projection().columns(), List.of(), List.of(), ref::describe);
+        return new ValueQuery<R>(root, context, wheres, selected, ref.capturedArgs(), ref.classLoader(), null, List.of(),
                 sorts, null, 0).withJoins(joins);
     }
 

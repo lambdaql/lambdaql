@@ -160,24 +160,25 @@ public final class SelectReader {
      * @param columns the select values
      * @param keys    the group keys
      * @param having  the having conditions
-     * @param where   a name for error messages
+     * @param where   gives a name for error messages; called only when a check fails
      * @throws LambdaAnalysisException if a value is not a key
      */
-    public static void checkGrouping(List<Expr> columns, List<Expr> keys, List<Pred> having, String where) {
+    public static void checkGrouping(List<Expr> columns, List<Expr> keys, List<Pred> having,
+                                     java.util.function.Supplier<String> where) {
         boolean grouped = !keys.isEmpty() || columns.stream().anyMatch(SelectReader::hasAggregate);
         if (!grouped) return;
         for (Expr c : columns) {
             // SQL allows a window over groups, but the two meanings of sum(...) are easy to mix up (D96)
-            if (hasWindow(c)) throw LqlMessage.WINDOW_IN_GROUP.exceptionAt(where);
+            if (hasWindow(c)) throw LqlMessage.WINDOW_IN_GROUP.exceptionAt(where.get());
         }
         for (Expr c : columns) {
             if (!hasAggregate(c) && Normalizer.usesEntity(c) && !keys.contains(c)) {
-                throw LqlMessage.NOT_GROUP_KEY.exceptionAt(where, c);
+                throw LqlMessage.NOT_GROUP_KEY.exceptionAt(where.get(), c);
             }
         }
         for (Pred p : having) {
             for (Expr.Column c : bareColumns(p)) {
-                if (!keys.contains(c)) throw LqlMessage.HAVING_NOT_GROUP_KEY.exceptionAt(where, c);
+                if (!keys.contains(c)) throw LqlMessage.HAVING_NOT_GROUP_KEY.exceptionAt(where.get(), c);
             }
         }
     }

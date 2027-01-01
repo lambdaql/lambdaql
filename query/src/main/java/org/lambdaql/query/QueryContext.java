@@ -393,6 +393,45 @@ public final class QueryContext {
     }
 
     /**
+     * A select lambda's result shape and its result builder.
+     *
+     * @param projection the result shape
+     * @param projector  the result builder of that shape
+     */
+    record Selected(org.lambdaql.engine.sem.SelectReader.Projection projection, Projector projector) {
+    }
+
+    /**
+     * Analyzes a select lambda and finds its result builder (both cached per lambda class). Finding the builder by
+     * shape hashed the whole shape on every query, about 2% of a grouped query's time (profile, 2027-01-01); here it
+     * is found with the lambda.
+     *
+     * <p>Example: {@code selected(ref, List.of(Order.class)).projector()} builds the rows of {@code o -> new Row(...)}.
+     *
+     * @param ref   the lambda
+     * @param roots entity class of each entity parameter
+     * @return the shape and its builder
+     */
+    Selected selected(LambdaRef ref, List<Class<?>> roots) {
+        ClassLoader loader = ref.classLoader();
+        return cached(ref, new AnalysisKey("selected", List.copyOf(roots), loader), () -> {
+            var projection = analyzeSelect(ref, roots);
+            return new Selected(projection, projector(projection, loader));
+        });
+    }
+
+    /**
+     * Whether a lambda returns its first parameter, as in {@code o -> o} (cached per lambda class). Reading the
+     * bytecode again on every {@code count(column)} call cost about 6.7 µs (benchmark, 2027-01-01).
+     *
+     * @param ref the lambda
+     * @return {@code true} if the body is the first parameter
+     */
+    boolean isWholeRow(LambdaRef ref) {
+        return cached(ref, "wholeRow", () -> org.lambdaql.engine.sem.SelectReader.isWholeRow(ref));
+    }
+
+    /**
      * Analyzes a fetch lambda (cached per lambda class, ROADMAP D87).
      *
      * @param ref   the lambda {@code o -> o.getCustomer()} or a getter reference

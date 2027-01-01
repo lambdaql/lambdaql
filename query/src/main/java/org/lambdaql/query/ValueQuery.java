@@ -65,6 +65,21 @@ public class ValueQuery<R> {
     ValueQuery(Class<?> root, QueryContext context, List<HqlRenderer.Bound> wheres, SelectReader.Projection projection,
                Object[] selectCaptured, ClassLoader loader, HqlRenderer.ValueBound groupBy, List<HqlRenderer.Bound> havings,
                List<HqlRenderer.SortBound> sorts, Integer limit, int offset) {
+        this(root, context, wheres, projection, selectCaptured, loader, groupBy, havings, sorts, limit, offset,
+                context.projector(projection, loader));
+    }
+
+    /** Like the other constructor, with the result builder already found ({@link QueryContext#selected}). */
+    ValueQuery(Class<?> root, QueryContext context, List<HqlRenderer.Bound> wheres, QueryContext.Selected selected,
+               Object[] selectCaptured, ClassLoader loader, HqlRenderer.ValueBound groupBy, List<HqlRenderer.Bound> havings,
+               List<HqlRenderer.SortBound> sorts, Integer limit, int offset) {
+        this(root, context, wheres, selected.projection(), selectCaptured, loader, groupBy, havings, sorts, limit, offset,
+                selected.projector());
+    }
+
+    private ValueQuery(Class<?> root, QueryContext context, List<HqlRenderer.Bound> wheres, SelectReader.Projection projection,
+                       Object[] selectCaptured, ClassLoader loader, HqlRenderer.ValueBound groupBy, List<HqlRenderer.Bound> havings,
+                       List<HqlRenderer.SortBound> sorts, Integer limit, int offset, Projector projector) {
         this.root = root;
         this.context = context;
         this.wheres = List.copyOf(wheres);
@@ -72,7 +87,7 @@ public class ValueQuery<R> {
         this.groupBy = groupBy;
         this.havings = List.copyOf(havings);
         this.sorts = List.copyOf(sorts);
-        this.projector = context.projector(projection, loader);
+        this.projector = projector;
         this.projection = projection;
         this.loader = loader;
         this.limit = limit;

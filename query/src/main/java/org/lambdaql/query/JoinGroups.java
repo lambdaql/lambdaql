@@ -60,10 +60,10 @@ final class JoinGroups {
      */
     <R> ValueQuery<R> select(Object clause) {
         var ref = QueryContext.read(clause);
-        var projection = base.context().analyzeSelect(ref, roots);
-        SelectReader.checkGrouping(projection.columns(), keys.exprs(),
-                havings.stream().map(HqlRenderer.Bound::pred).toList(), ref.describe());
-        return new ValueQuery<R>(base.entityClass(), base.context(), base.wheres(), projection, ref.capturedArgs(),
+        var selected = base.context().selected(ref, roots);
+        SelectReader.checkGrouping(selected.projection().columns(), keys.exprs(),
+                havings.stream().map(HqlRenderer.Bound::pred).toList(), ref::describe);
+        return new ValueQuery<R>(base.entityClass(), base.context(), base.wheres(), selected, ref.capturedArgs(),
                 ref.classLoader(), keys, havings, List.of(), null, 0)
                 .withJoins(joins).withHints(base.hints()).withFetch(base.fetchPlan());
     }

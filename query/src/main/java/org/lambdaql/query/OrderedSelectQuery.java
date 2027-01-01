@@ -277,9 +277,9 @@ public class OrderedSelectQuery<T> {
      */
     public <R> ValueQuery<R> select(SelectQuery.Select<T, R> clause) {
         var ref = QueryContext.read(clause);
-        var projection = context.analyzeSelect(ref, List.of(entityClass));
-        org.lambdaql.engine.sem.SelectReader.checkGrouping(projection.columns(), List.of(), List.of(), ref.describe());
-        return new ValueQuery<R>(entityClass, context, wheres, projection, ref.capturedArgs(), ref.classLoader(), null, List.of(),
+        var selected = context.selected(ref, List.of(entityClass));
+        org.lambdaql.engine.sem.SelectReader.checkGrouping(selected.projection().columns(), List.of(), List.of(), ref::describe);
+        return new ValueQuery<R>(entityClass, context, wheres, selected, ref.capturedArgs(), ref.classLoader(), null, List.of(),
                 sorts, limit, offset).withJoins(joins).withKeyset(keyset).withHints(hints).withFetch(fetchPlan);
     }
 

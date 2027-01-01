@@ -34,6 +34,18 @@ class LoadExamplesTest {
     }
 
     @Test
+    void sameLambdaObjectTwice() {
+        // the capture stream must forget a lambda after each use, or the second write is only a back reference
+        long minId = 10;
+        Where<Order> where = o -> o.getId() > minId;
+        assertEquals(10L, SerializedLambdaExtractor.extract(where).capturedArg(0));
+        assertEquals(10L, SerializedLambdaExtractor.extract(where).capturedArg(0));
+        long next = 11;
+        Where<Order> other = o -> o.getId() > next;
+        assertEquals(11L, SerializedLambdaExtractor.extract(other).capturedArg(0));
+    }
+
+    @Test
     void instanceLambda() {
         // @start region="instance-lambda"
         Where<Order> where = o -> o.getId() > this.minId;   // uses a field, so "this" is captured
