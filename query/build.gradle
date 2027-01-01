@@ -146,6 +146,33 @@ test{
 	}
 }
 
+// testNoVerify: the same tests on JDK 21 with the verify mode of the HQL shape cache off, so a cached query runs only
+// the kept template, as in production. Not part of "test"; CI runs it on H2 (./gradlew test :query:testNoVerify).
+tasks.register('testNoVerify', Test) {
+	description = 'Runs the tests with the HQL shape cache verify mode off (the production path of a cached query).'
+	group = 'verification'
+	useJUnitPlatform()
+	testClassesDirs = files({ tasks.test.testClassesDirs })
+	classpath = files({ tasks.test.classpath })
+	systemProperty 'lql.db', System.getProperty('lql.db', 'h2')
+	// the SQL answer files are written by the test task only
+	systemProperty 'lql.sql.update', 'false'
+	systemProperty 'lql.reader.expected', 'asm'
+	systemProperty 'lambdaql.hqlCache.verify', 'false'
+	// one database schema is shared, so this task never runs at the same time as the other test tasks
+	mustRunAfter tasks.test, tasks.named('testClassFile'), tasks.named('testBoot3')
+	doFirst {
+		// "test --tests X" also limits this task (unless it has its own --tests)
+		if (filter.commandLineIncludePatterns.isEmpty()) {
+			filter.commandLineIncludePatterns = tasks.test.filter.commandLineIncludePatterns
+		}
+		filter.failOnNoMatchingTests = tasks.test.filter.failOnNoMatchingTests
+	}
+	testLogging {
+		events "skipped", "failed"
+	}
+}
+
 // testClassFile (gradle/classfile-test.gradle) runs the same tests, the Kotlin ones too, with this module's jar in
 // place of its class folders: the JVM then takes the java.lang.classfile reader from META-INF/versions/24.
 tasks.named('testClassFile', Test) {

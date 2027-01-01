@@ -55,7 +55,7 @@ public final class RenderTemplate {
      */
     RenderTemplate(String hql, List<RenderStep> steps, int slots) {
         this.hql = hql;
-        this.steps = steps.toArray(new RenderStep[0]);
+        this.steps = withoutRepeats(steps).toArray(new RenderStep[0]);
         this.slots = slots;
         this.bindAt = new int[this.steps.length];
         List<String> bound = new ArrayList<>();
@@ -67,6 +67,44 @@ public final class RenderTemplate {
             }
         }
         this.names = bound.toArray(new String[0]);
+    }
+
+    /**
+     * Drops a pure decision ({@link RenderStep.PureDecision}) that repeats an earlier one: the same {@code fn} object on
+     * the same slots with the same outcome, and no {@link RenderStep.Eval} between the two. A pure decision reads only
+     * its input values, and the slots keep the same values until the next Eval, so the repeat gives the same outcome as
+     * the first one, or the first one already failed. Other decisions may run user code (an id getter, {@code equals})
+     * and are always kept. The renderer asks some questions twice, for example whether a value is null in
+     * {@code o.getId() == id}; the replay asks once.
+     *
+     * <p>Example: {@code [Eval(0), Decide(isNull, [0], false), Decide(isNull, [0], false), Bind(p1, [0])]} gives
+     * {@code [Eval(0), Decide(isNull, [0], false), Bind(p1, [0])]}.
+     *
+     * @param steps the recorded steps
+     * @return the steps without the repeats
+     */
+    static List<RenderStep> withoutRepeats(List<RenderStep> steps) {
+        List<RenderStep> out = new ArrayList<>(steps.size());
+        int sinceEval = 0;                                  // the first step in out after the last Eval
+        for (RenderStep s : steps) {
+            if (s instanceof RenderStep.Eval) {
+                out.add(s);
+                sinceEval = out.size();
+                continue;
+            }
+            if (s instanceof RenderStep.Decide d && d.fn() instanceof RenderStep.PureDecision && repeats(out, sinceEval, d)) continue;
+            out.add(s);
+        }
+        return out;
+    }
+
+    /** Whether a decision is already among {@code out[from..]}. */
+    private static boolean repeats(List<RenderStep> out, int from, RenderStep.Decide d) {
+        for (int k = from; k < out.size(); k++) {
+            if (out.get(k) instanceof RenderStep.Decide e && e.fn() == d.fn() && java.util.Arrays.equals(e.slots(), d.slots())
+                    && Objects.equals(e.outcome(), d.outcome())) return true;
+        }
+        return false;
     }
 
     /**
@@ -199,6 +237,7 @@ public final class RenderTemplate {
     Map<String, Object> replay(List<Object[]> sources, EvalMemo memo, HostEvaluator evaluator, boolean verify) {
         Object[] slot = new Object[slots];
         Object[] values = new Object[names.length];
+        Object[] one = null;                                // the input array of one value, used again by each step
         int filled = 0;
         int i = 0;
         try {
@@ -206,10 +245,13 @@ public final class RenderTemplate {
                 switch (steps[i]) {
                     case RenderStep.Eval e -> slot[filled++] = eval(sources.get(e.source()), e.expr(), memo, evaluator, verify);
                     case RenderStep.Decide d -> {
-                        if (!Objects.equals(d.fn().decide(inputs(slot, d.slots())), d.outcome())) return null;
+                        int[] at = d.slots();
+                        Object[] in = at.length == 1 ? (one = one(one, slot[at[0]])) : inputs(slot, at);
+                        if (!Objects.equals(d.fn().decide(in), d.outcome())) return null;
                     }
                     case RenderStep.Bind b -> {
-                        Object v = b.fn().convert(inputs(slot, b.slots()));
+                        int[] at = b.slots();
+                        Object v = b.fn().convert(at.length == 1 ? (one = one(one, slot[at[0]])) : inputs(slot, at));
                         if (bindAt[i] >= 0) values[bindAt[i]] = v;
                     }
                     case RenderStep.Log l -> {
@@ -238,6 +280,16 @@ public final class RenderTemplate {
         Object v = evaluator.eval(e, captured);
         memo.put(captured, e, v);
         return v;
+    }
+
+    /**
+     * The input array of a step with one value. A decision or conversion must not keep its input array
+     * ({@link RenderStep.Decision}), so one array serves every such step of a replay.
+     */
+    private static Object[] one(Object[] reuse, Object value) {
+        Object[] in = reuse != null ? reuse : new Object[1];
+        in[0] = value;
+        return in;
     }
 
     /** The input values of a step: the values of its slots, in order. */

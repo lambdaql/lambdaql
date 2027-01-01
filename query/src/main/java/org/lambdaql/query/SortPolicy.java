@@ -4,12 +4,10 @@ import jakarta.persistence.EntityManagerFactory;
 import org.lambdaql.exception.SortNotAllowedException;
 import org.lambdaql.i18n.LqlMessage;
 
-import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.WeakHashMap;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -27,7 +25,7 @@ import java.util.concurrent.ConcurrentHashMap;
 public final class SortPolicy {
 
     private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(SortPolicy.class);
-    private static final Map<EntityManagerFactory, SortPolicy> REGISTRY = Collections.synchronizedMap(new WeakHashMap<>());
+    private static final FactoryMap<SortPolicy> REGISTRY = new FactoryMap<>();
     private static final SortPolicy DEFAULT = new SortPolicy(SortMode.INFO, Map.of());
 
     private static final Map<Class<?>, Optional<SortRules<?>>> ANNOTATED = new ConcurrentHashMap<>();
@@ -94,7 +92,8 @@ public final class SortPolicy {
      * @return the policy
      */
     public static SortPolicy effective(EntityManagerFactory emf) {
-        return find(emf).orElse(DEFAULT);
+        SortPolicy policy = REGISTRY.get(emf);
+        return policy == null ? DEFAULT : policy;
     }
 
     /**

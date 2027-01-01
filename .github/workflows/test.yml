@@ -1,5 +1,6 @@
 # Runs the tests on H2 for every push to main and every pull request: Spring Boot 4 on JDK 21 (test), Spring Boot 3
-# (testBoot3), and JDK 25 with java.lang.classfile (testClassFile). The other databases are tested on a developer machine.
+# (testBoot3), JDK 25 with java.lang.classfile (testClassFile), and the core tests with the HQL shape cache verify mode
+# off (testNoVerify). The other databases are tested on a developer machine.
 name: Test
 
 on:
@@ -36,7 +37,7 @@ jobs:
           cache-provider: basic
 
       - name: Test
-        run: ./gradlew test --continue
+        run: ./gradlew test :query:testNoVerify --continue
 
       # tests do not run javadoc, and a javadoc error would stop a release
       - name: Javadoc

@@ -2819,7 +2819,7 @@ public final class HqlRenderer {
      * Checks that a captured value of a calculation can be bound as {@code BigDecimal(38,10)} without cutting digits:
      * it is not a {@code BigDecimal} (null), or it has at most 10 decimals and 28 digits before the point.
      */
-    private static final RenderStep.Decision FITS_DECIMAL = in -> {
+    private static final RenderStep.PureDecision FITS_DECIMAL = in -> {
         if (!(in[0] instanceof java.math.BigDecimal d)) return true;
         java.math.BigDecimal bare = d.stripTrailingZeros();
         return bare.scale() <= DECIMALS && bare.precision() - bare.scale() <= 38 - DECIMALS;
@@ -2934,11 +2934,13 @@ public final class HqlRenderer {
      */
     private String bindCaptured(Expr host, Class<?> type) {
         EntityModel m = model;
-        if (HostEvaluator.integral(type) && (Boolean) decide(in -> notOfType(m, in[0], type), host)) {
+        if (!HostEvaluator.integral(type)) return bindHost(in -> bindable(m, in[0], type), host);
+        if ((Boolean) decide(in -> notOfType(m, in[0], type), host)) {
             poison();                                     // the value goes into the text
             return (String) decide(in -> decimalLiteral((Number) bindable(m, in[0], type)), host);     // poisoned: never replayed
         }
-        return bindHost(in -> bindable(m, in[0], type), host);
+        // the decision above already checked the same value (D82) and runs first in a replay too: only convert it
+        return bindHost(in -> HostEvaluator.convert(in[0], type), host);
     }
 
     /**
@@ -3014,7 +3016,7 @@ public final class HqlRenderer {
     }
 
     /** A decision: the value is null. */
-    private static final RenderStep.Decision IS_NULL = in -> in[0] == null;
+    private static final RenderStep.PureDecision IS_NULL = in -> in[0] == null;
 
     /** A decision whose outcome is the value itself; used only after {@link #poison()} to put a value into the text. */
     private static final RenderStep.Decision VALUE = in -> in[0];

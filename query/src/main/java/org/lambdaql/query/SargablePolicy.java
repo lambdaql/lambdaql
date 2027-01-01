@@ -2,9 +2,6 @@ package org.lambdaql.query;
 
 import jakarta.persistence.EntityManagerFactory;
 
-import java.util.Collections;
-import java.util.Map;
-import java.util.WeakHashMap;
 
 /**
  * The SARGable mode of each persistence unit (ROADMAP PR8), registered the same way as {@link SortPolicy}.
@@ -18,7 +15,7 @@ import java.util.WeakHashMap;
  */
 public final class SargablePolicy {
 
-    private static final Map<EntityManagerFactory, SargableMode> REGISTRY = Collections.synchronizedMap(new WeakHashMap<>());
+    private static final FactoryMap<SargableMode> REGISTRY = new FactoryMap<>();
 
     private SargablePolicy() {
     }

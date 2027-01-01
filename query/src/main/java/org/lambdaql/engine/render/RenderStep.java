@@ -67,7 +67,8 @@ sealed interface RenderStep {
 
     /**
      * Decides something from input values. It must not keep or read per-call state (captured values, parameter
-     * numbers); it may throw the same error the renderer throws for a bad value.
+     * numbers), and must not keep the input array (a replay fills the same array again for the next step); it may
+     * throw the same error the renderer throws for a bad value.
      *
      * <p>Example: {@code in -> in[0] == null}.
      */
@@ -83,8 +84,20 @@ sealed interface RenderStep {
     }
 
     /**
+     * A decision that depends only on its input values themselves: it calls no method of a value that could run user
+     * code or read state that may change (an entity getter, {@code equals}, a collection). A replay asks a repeated
+     * pure decision once ({@link RenderTemplate#withoutRepeats}).
+     *
+     * <p>Example: {@code in -> in[0] == null}.
+     */
+    @FunctionalInterface
+    interface PureDecision extends Decision {
+    }
+
+    /**
      * Makes a bound value from input values. It must not keep or read per-call state (captured values, parameter
-     * numbers); it may throw the same error the renderer throws for a bad value.
+     * numbers), and must not keep or return the input array (a replay fills the same array again for the next step);
+     * it may throw the same error the renderer throws for a bad value.
      *
      * <p>Example: {@code in -> in[0] + "%"} for a prefix match.
      */

@@ -382,7 +382,7 @@ unset LQL_DB_PASSWORD
 
 ## 11. 호출당 비용 최적화 (2027-01-01)
 
-H2에서 lambdaQL이 JPQL보다 더 쓰는 호출당 비용을 줄였다. 모두 미커밋 상태의 같은 작업 트리에 있다.
+H2에서 lambdaQL이 JPQL보다 더 쓰는 호출당 비용을 줄였다(커밋 `b1f7fc8`, `2f9331e`와 11.5절의 후속 변경).
 
 ### 11.1 리뷰 항목 1~8 (`opt`)
 
@@ -405,7 +405,7 @@ H2에서 lambdaQL이 JPQL보다 더 쓰는 호출당 비용을 줄였다. 모두
 - 첫 렌더링에서 값 읽기, 판정(`decide`), 바인딩, 로그를 `RenderTemplate`에 기록한다. 같은 `ShapeKey`의 다음 호출은 템플릿을 재생한다.
 - 값에 따라 HQL이 달라지는 지점은 모두 `decide`, 바인딩, `poison`(캐시하지 않음) 중 하나로 선언해야 한다.
 - 검증 모드가 분류 오류를 모두 잡지는 않는다. 기록 직후의 재생은 기록 때와 같은 캡처 값을 쓰므로, 분류가 틀려도 같은 결과가 나온다. 틀린 분류는 테스트가 같은 형태를 판정이 바뀌는 다른 값으로 다시 호출할 때만 드러난다(적중 시 느린 경로와 비교).
-- 저장 위치는 분석 캐시(`QueryContext.Shared.analyses`, 기준 람다 클래스의 `ClassValue`)이다. 형태당 템플릿 최대 4개, 기준 람다 클래스당 형태 최대 64개(한도를 넘은 호출은 기록하지 않고 렌더링), 락 없음, 참여한 람다의 로더가 모두 같을 때만 저장한다.
+- 저장 위치는 영속성 단위별 형태 캐시(`QueryContext.ShapeStore`, 기준 람다 클래스의 `ClassValue`)이다. 처음에는 분석 캐시(`Shared.analyses`)에 두었고 11.5절에서 분리했다. 형태당 템플릿 최대 4개, 기준 람다 클래스당 형태 최대 64개(한도를 넘은 호출은 기록하지 않고 렌더링), 락 없음, 참여한 람다의 로더가 모두 같을 때만 저장한다.
 - 끄기: `-Dlambdaql.hqlCache=false`. 검증 모드: `-Dlambdaql.hqlCache.verify=true`(`test`, `testBoot3`, `testClassFile`, `testJta`에 설정). `testJta`는 MariaDB XA가 필요해 이번 변경 뒤 실행하지 않았다.
 - 제외 범위: keyset 페이징, DML, 파생 테이블/CTE/`union`, 외부 정렬(경로 문자열 `SortSpec`, Spring `Sort`), `orderBy(key, Direction)`. 설계는 `.claude/superpowers/specs/2027-01-01-hql-shape-cache-design.md`(로컬).
 - 검증: H2 세 태스크 각 912개(query), 79개(spring-data-jpa) 실패 0(2027-01-01). 다섯 DB 검증은 아직 실행하지 않았다.
@@ -419,7 +419,19 @@ JPQL 대비 추가 비용이다. 행마다 교대 실행한 A/B의 평균이며,
 | `f80269b` -> 1~8번 | 1.5 -> 1.2 | 3.2 -> 1.9 | 2.4 -> 2.2 | 8.17 -> 2.79 | 9.11 -> 8.06 |
 | `opt` -> `opt2` | 1.32 -> 0.93 | 1.91 -> 1.64 | 2.17 -> 1.49 | 2.91 -> 2.33 | 8.26 -> 7.42 |
 | `opt2` -> `opt3` | 0.78 -> 0.87 | 1.52 -> 1.36 | 1.48 -> 0.66 | 2.39 -> 2.47 | 7.60 -> 7.03 |
+| `opt3` -> `opt4` | 0.81 -> 0.73 | 1.30 -> 1.21 | 0.68 -> 0.63 | 2.33 -> 2.36 | 7.02 -> 6.98 |
 
-- 마지막 단계의 byId, group, count(컬럼) 차이는 실행 간 편차 안이다.
+- `opt2` -> `opt3`의 byId, group, count(컬럼) 차이는 실행 간 편차 안이다.
+- `opt3` -> `opt4`의 차이는 모두 0.1 us 이하이고 실행 간 편차와 일부 겹친다.
 - 첫 호출 시간과 측정 조건은 `docs/design/BENCHMARK.md` 8절에 있다.
 - 원자료(로컬): `.claude/work/review/`의 `round3-after-opt.md`, `micro/ab.txt`, `micro/first.txt`, `micro/prof2/`.
+
+### 11.5 전역 락 제거와 적중 경로 경량화 (`opt4`, E12)
+
+- `SortPolicy`, `SargablePolicy`의 등록 맵과 `QueryContext`의 영속성 단위 맵을 `synchronized` `WeakHashMap`에서 `FactoryMap`으로 대체했다.
+- `FactoryMap`은 약한 키 배열을 compare-and-set으로 교체한다. 읽기는 락 없이 배열만 읽는다. JDK 21에서 정렬 호출마다 전역 모니터를 잡아 가상 스레드가 캐리어에 고정되던 문제(E12)가 해소된다.
+- 닫힌 영속성 단위의 항목은 새 영속성 단위를 추가할 때 제거한다. 이전에는 `QueryBuilder`를 만들 때마다 전역 락 안에서 모든 항목의 `isOpen()`을 확인했다. 한계: 영속성 단위를 닫은 뒤 새 영속성 단위를 추가하지 않으면 닫힌 단위의 분석 상태(`Shared`)가 남는다. `Shared`가 팩토리를 참조하므로 GC로도 지워지지 않는다.
+- GC된 팩토리의 항목은 쓰기와, 그 항목을 지나친 읽기에서 제거한다. 키 비교는 `WeakHashMap`과 같이 `==` 또는 같은 `hashCode`의 `equals`다. null 팩토리는 값이 없고(`get`은 null) 등록은 NPE다.
+- 형태 캐시를 분석 캐시에서 분리했다. 형태 키를 `AnalysisKey`로 감싸지 않고 전용 맵에서 바로 조회한다. 적중 카운터는 `LongAdder`로 바꿨다.
+- 재생 단계: 입력 값만 보는 판정(`RenderStep.PureDecision`: `IS_NULL`, `FITS_DECIMAL`)이 같은 값에 반복되면(사이에 값 계산 없음) 템플릿에서 한 번만 실행한다. 사용자 코드를 부를 수 있는 판정(id getter, `equals`)은 그대로 둔다. 입력이 하나인 단계는 입력 배열 하나를 재사용한다. 정수 타입 바인딩의 D82 검사는 판정 단계에서 한 번만 실행한다.
+- `testNoVerify`: 검증 모드를 끈 같은 테스트다. `test`에 연결하지 않고 CI에서 `./gradlew test :query:testNoVerify`로 실행한다. 2027-01-01 H2 915개 실패 0(실측).

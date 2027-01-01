@@ -119,11 +119,11 @@ class HqlShapeCacheTest {
     }
 
     private static long hits() {
-        return QueryContext.SHAPE_HITS.get();
+        return QueryContext.SHAPE_HITS.sum();
     }
 
     private static long misses() {
-        return QueryContext.SHAPE_MISSES.get();
+        return QueryContext.SHAPE_MISSES.sum();
     }
 
     private static List<Long> ids(List<Order> list) {
@@ -150,13 +150,13 @@ class HqlShapeCacheTest {
     @Test
     void secondCallHits() {
         // @start region="shape-cache"
-        long hits = QueryContext.SHAPE_HITS.get();
+        long hits = QueryContext.SHAPE_HITS.sum();
         RenderedQuery a = byPrice(100.0).toHql();           // the first call renders and keeps the text
         RenderedQuery b = byPrice(200.0).toHql();           // the same shape: the text is reused, 200.0 is bound
         assertEquals("select e0 from Order e0 where e0.price > :p1", b.hql());
         assertSame(a.hql(), b.hql());                       // the same String instance
         assertEquals(Map.of("p1", 200.0), b.parameters());
-        assertEquals(hits + 1, QueryContext.SHAPE_HITS.get());
+        assertEquals(hits + 1, QueryContext.SHAPE_HITS.sum());
         // @end
         assertEquals(Map.of("p1", 100.0), a.parameters());
         assertEquals(ids(orders.stream().filter(o -> o.getPrice() > 200.0).toList()), ids(byPrice(200.0).toList()));
