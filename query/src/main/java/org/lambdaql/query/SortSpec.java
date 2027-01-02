@@ -1,9 +1,6 @@
 package org.lambdaql.query;
 
-import org.lambdaql.engine.ir.Expr;
 import org.lambdaql.engine.ir.SortItem;
-import org.lambdaql.engine.sem.SortReader;
-import org.objectweb.asm.Type;
 import org.lambdaql.engine.load.LambdaRef;
 import org.lambdaql.engine.render.HqlRenderer;
 
@@ -157,10 +154,9 @@ public final class SortSpec<T> {
         for (Part p : parts) {
             if (p.ref() == null) {
                 // an outside sort: the sort policy of the persistence unit allows it and turns an alias into a path (D43)
+                // the keys are kept per path and direction, so the query can use the HQL shape cache
                 String path = context.sortPolicy().check(context, root, p.path());
-                Expr key = SortReader.readPath(path, root, context.model());
-                SortItem item = new SortItem(key, SortItem.Kind.SORT, new Expr.Const(p.direction(), Type.getType(Direction.class)));
-                out.add(new HqlRenderer.SortBound(List.of(item), new Object[0], p.reversed()));
+                out.add(context.pathSort(root, path, p.direction(), p.reversed()));
                 continue;
             }
             List<SortItem> items = context.analyzeSortBy(p.ref(), List.of(root));

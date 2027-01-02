@@ -110,8 +110,9 @@ The next call with the same shape only computes the captured values and fills in
 When the HQL differs depending on a captured value (a `null` comparison, an empty IN list and so on), separate HQL is built.
 
 This cache is not used for update, delete, insert, keyset paging, derived tables, CTEs or `union`.
-For sorting, it is not used for an external sort (a `SortSpec` built from path strings, Spring `Sort`) or for `orderBy(key, Direction)`.
-A `SortSpec` built with lambda expressions is cached.
+For sorting, a `SortSpec` built with lambda expressions, `orderBy(key, Direction)` and an external sort (a `SortSpec` built from path strings, Spring `Sort`) are all cached.
+For external sorts, up to 1,000 combinations of entity, path and direction are cached per persistence unit. A new combination after that runs without the cache.
+A query without any lambda expression (for example, one with only an external sort) is not cached.
 The JVM system property `-Dlambdaql.hqlCache=false` turns this cache off (it is on by default).
 
 

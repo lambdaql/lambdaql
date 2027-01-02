@@ -110,8 +110,9 @@ lambdaQL 按 Lambda 表达式缓存分析结果，因此字节码 opcode 只读�
 HQL 随捕获值变化的情况（`null` 比较、空的 IN 列表等）会单独生成 HQL。
 
 update、delete、insert、keyset 分页、派生表、CTE、`union` 不使用该缓存。
-排序方面，外部排序（用路径字符串创建的 `SortSpec`、Spring `Sort`）和 `orderBy(key, Direction)` 不使用该缓存。
-用 Lambda 表达式创建的 `SortSpec` 会被缓存。
+排序方面，用 Lambda 表达式创建的 `SortSpec`、`orderBy(key, Direction)` 和外部排序（用路径字符串创建的 `SortSpec`、Spring `Sort`）都会被缓存。
+外部排序按持久化单元最多缓存 1,000 个实体、路径和方向的组合。此后的新组合不使用缓存直接执行。
+不含任何 Lambda 表达式的查询（例如只有外部排序的查询）不会被缓存。
 设置 JVM 系统属性 `-Dlambdaql.hqlCache=false` 可关闭该缓存（默认开启）。
 
 传给 lambdaQL 的 Kotlin Lambda 表达式字面量，会被编译为与 Java Lambda 表达式同类的可序列化 Lambda 表达式。

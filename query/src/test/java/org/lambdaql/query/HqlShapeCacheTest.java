@@ -239,6 +239,77 @@ class HqlShapeCacheTest {
         assertEquals(plain, assertThrows(LambdaQLException.class, () -> byDirection(null).toHql()).code());
     }
 
+    private OrderedSelectQuery<Order> pricierSortedBy(Double min, SortSpec<Order> spec) {
+        return qb.from(Order.class).where(o -> o.getPrice() > min).orderBy(spec);
+    }
+
+    @Test
+    void outsideSortHits() {
+        // an outside sort (a property name, as a Spring Sort gives it) keeps its keys, so the query is cached
+        SortSpec<Order> byName = SortSpec.ofPath(Order.class, "customer.name", Direction.DESC);
+        RenderedQuery first = pricierSortedBy(0.0, byName).toHql();
+        long hits = hits();
+        RenderedQuery again = pricierSortedBy(100.0, SortSpec.ofPath(Order.class, "customer.name", Direction.DESC)).toHql();
+        assertEquals(hits + 1, hits());
+        assertSame(first.hql(), again.hql());
+        assertEquals(Map.of("p1", 100.0), again.parameters());
+        sameAsWithoutCache(again, pricierSortedBy(100.0, byName).toHqlWithoutCache());
+        // another direction, another path, or the reversed sort is another shape with its own text
+        RenderedQuery asc = pricierSortedBy(100.0, SortSpec.ofPath(Order.class, "customer.name", Direction.ASC)).toHql();
+        sameAsWithoutCache(asc, pricierSortedBy(100.0, SortSpec.ofPath(Order.class, "customer.name", Direction.ASC)).toHqlWithoutCache());
+        RenderedQuery reversed = pricierSortedBy(100.0, byName.reversed()).toHql();
+        sameAsWithoutCache(reversed, pricierSortedBy(100.0, byName.reversed()).toHqlWithoutCache());
+        assertFalse(asc.hql().equals(again.hql()));
+        assertFalse(reversed.hql().equals(again.hql()));
+        // the rows follow the sort on every call
+        SortSpec<Order> byPrice = SortSpec.ofPath(Order.class, "price", Direction.DESC);
+        List<Long> sorted = orders.stream().filter(o -> o.getPrice() > 100.0)
+                .sorted(Comparator.comparingDouble(Order::getPrice).reversed()).map(Order::getId).toList();
+        assertEquals(sorted, pricierSortedBy(100.0, byPrice).toList().stream().map(Order::getId).toList());
+        hits = hits();
+        assertEquals(sorted, pricierSortedBy(100.0, SortSpec.ofPath(Order.class, "price", Direction.DESC)).toList().stream().map(Order::getId).toList());
+        assertEquals(hits + 1, hits());
+    }
+
+    @Test
+    void outsideSortOfSeveralKeysHits() {
+        // Sort.by("customer.name").descending().and(Sort.by("price")) gives two outside keys; a lambda key may follow
+        Supplier<SortSpec<Order>> twoPaths = () -> SortSpec.ofPath(Order.class, "customer.name", Direction.DESC)
+                .then(SortSpec.ofPath(Order.class, "price", Direction.ASC));
+        Supplier<SortSpec<Order>> pathThenLambda = () -> SortSpec.ofPath(Order.class, "customer.name", Direction.ASC)
+                .then(o -> asc(o.getId()));
+        for (Supplier<SortSpec<Order>> spec : List.of(twoPaths, pathThenLambda)) {
+            RenderedQuery first = pricierSortedBy(0.0, spec.get()).toHql();
+            long hits = hits();
+            RenderedQuery again = pricierSortedBy(100.0, spec.get()).toHql();
+            assertEquals(hits + 1, hits());
+            assertSame(first.hql(), again.hql());
+            sameAsWithoutCache(again, pricierSortedBy(100.0, spec.get()).toHqlWithoutCache());
+            assertEquals(ids(orders.stream().filter(o -> o.getPrice() > 100.0).toList()),
+                    ids(pricierSortedBy(100.0, spec.get()).toList()));
+        }
+        RenderedQuery two = pricierSortedBy(1.0, twoPaths.get()).toHql();
+        assertTrue(two.hql().endsWith("order by j1.name desc nulls last, e0.price asc"), two.hql());
+    }
+
+    private OrderedSelectQuery<Order> byPriceIn(Direction dir) {
+        return qb.from(Order.class).orderBy(o -> o.getPrice(), dir);
+    }
+
+    @Test
+    void keyWithDirectionHits() {
+        assertEquals("select e0 from Order e0 order by e0.price desc", byPriceIn(Direction.DESC).toHql().hql());
+        assertEquals("select e0 from Order e0 order by e0.price asc", byPriceIn(Direction.ASC).toHql().hql());
+        long hits = hits();
+        RenderedQuery desc = byPriceIn(Direction.DESC).toHql();
+        RenderedQuery asc = byPriceIn(Direction.ASC).toHql();
+        assertEquals(hits + 2, hits());
+        sameAsWithoutCache(desc, byPriceIn(Direction.DESC).toHqlWithoutCache());
+        sameAsWithoutCache(asc, byPriceIn(Direction.ASC).toHqlWithoutCache());
+        List<Long> sorted = orders.stream().sorted(Comparator.comparingDouble(Order::getPrice)).map(Order::getId).toList();
+        assertEquals(sorted, byPriceIn(Direction.ASC).toList().stream().map(Order::getId).toList());
+    }
+
     /** The row number of an order in the price order of a run-time direction. */
     record Numbered(Long id, long no) {
     }

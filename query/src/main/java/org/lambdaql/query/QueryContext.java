@@ -17,7 +17,9 @@ import org.lambdaql.engine.sem.EntityModel;
 import org.lambdaql.engine.sem.JpaEntityModel;
 import org.lambdaql.engine.sem.Normalizer;
 import org.lambdaql.engine.sem.AssignmentReader;
+import org.lambdaql.engine.render.HqlRenderer;
 import org.lambdaql.engine.sem.SortReader;
+import org.objectweb.asm.Type;
 import jakarta.persistence.NonUniqueResultException;
 import jakarta.persistence.TransactionRequiredException;
 import jakarta.persistence.TypedQuery;
@@ -119,9 +121,32 @@ public final class QueryContext {
         /** The HQL shape cache of this persistence unit. */
         final ShapeStore shapes = new ShapeStore();
 
+        /**
+         * The kept keys of outside sorts by main entity class, checked path and direction (ROADMAP D98, stage 2), at most
+         * {@link #MAX_PATH_SORTS}. The same sort gives the same key objects on every call, so the query can use the
+         * HQL shape cache.
+         */
+        final Map<PathSortKey, List<SortItem>> pathSorts = new ConcurrentHashMap<>();
+
         Shared(jakarta.persistence.metamodel.Metamodel metamodel) {
             this.model = new org.lambdaql.engine.sem.RowModel(new JpaEntityModel(metamodel));
         }
+    }
+
+    /**
+     * The most outside sort keys kept per persistence unit. The names can come from a request parameter; an outside sort
+     * after this many is made for its call alone and is not cached (it still runs).
+     */
+    static final int MAX_PATH_SORTS = 1_000;
+
+    /**
+     * The key of kept outside sort keys.
+     *
+     * @param root      the main entity class
+     * @param path      the property path after the sort policy check
+     * @param direction the direction and NULL position
+     */
+    private record PathSortKey(Class<?> root, String path, Direction direction) {
     }
 
     /**
@@ -514,6 +539,48 @@ public final class QueryContext {
             List<SortItem> items = checked(SortReader.readSortBy(ref, roots, model));
             LobCheck.check(model, roots, items.stream().map(SortItem::key).toList(), "order by");
             return items;
+        });
+    }
+
+    /**
+     * Gives the keys of an outside sort by a property path: the same objects on every call with the same sort, so
+     * the query can use the HQL shape cache (ROADMAP D98, stage 2). After {@link #MAX_PATH_SORTS} kept sorts,
+     * a new sort is made for this call alone and the query is not cached.
+     *
+     * <p>Example: {@code pathSort(Order.class, "customer.name", Direction.DESC, false)}.
+     *
+     * @param root      the main entity class
+     * @param path      the property path, already checked by the sort policy
+     * @param direction the direction and NULL position
+     * @param reversed  {@code true} to reverse the key ({@code SortSpec.reversed()})
+     * @return the sort keys for the renderer
+     * @throws IllegalArgumentException if a part of the path is not a property (see {@link SortReader#readPath})
+     */
+    HqlRenderer.SortBound pathSort(Class<?> root, String path, Direction direction, boolean reversed) {
+        PathSortKey key = new PathSortKey(root, path, direction);
+        List<SortItem> kept = shared.pathSorts.get(key);
+        if (kept != null) return HqlRenderer.SortBound.kept(kept, reversed);
+        Expr column = SortReader.readPath(path, root, model);
+        List<SortItem> items = List.of(new SortItem(column, SortItem.Kind.SORT, new Expr.Const(direction, Type.getType(Direction.class))));
+        if (shared.pathSorts.size() >= MAX_PATH_SORTS) return new HqlRenderer.SortBound(items, new Object[0], reversed);
+        List<SortItem> first = shared.pathSorts.putIfAbsent(key, items);
+        return HqlRenderer.SortBound.kept(first != null ? first : items, reversed);
+    }
+
+    /**
+     * Analyzes a one-key sort lambda with a direction given at run time ({@code orderBy(key, direction)}), cached per
+     * lambda class and direction, so the same lambda and direction give the same keys on every call
+     * (ROADMAP D98, stage 2).
+     *
+     * @param ref       the lambda {@code o -> o.getPrice()} or {@code Order::getPrice}
+     * @param root      the entity class
+     * @param direction the direction and NULL position
+     * @return the one sort key
+     */
+    List<SortItem> analyzeSortKey(LambdaRef ref, Class<?> root, Direction direction) {
+        return cached(ref, new AnalysisKey("sortKeyDirection", List.of(root), direction), () -> {
+            Expr key = analyzeSortKey(ref, root);
+            return List.of(new SortItem(key, SortItem.Kind.SORT, new Expr.Const(direction, Type.getType(Direction.class))));
         });
     }
 

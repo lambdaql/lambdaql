@@ -366,9 +366,8 @@ public class SelectQuery<T> {
     public OrderedSelectQuery<T> orderBy(SortBy<T> key, Direction direction) {
         Objects.requireNonNull(direction, "direction");
         LambdaRef ref = QueryContext.read(key);
-        Expr k = context.analyzeSortKey(ref, entityClass);
-        SortItem item = new SortItem(k, SortItem.Kind.SORT, new Expr.Const(direction, Type.getType(Direction.class)));
-        return new OrderedSelectQuery<>(entityClass, context, wheres, List.of(new HqlRenderer.SortBound(List.of(item), ref.capturedArgs()))).withJoins(joins).withDistinct(distinct).withHints(hints).withFetch(fetchPlan);
+        List<SortItem> items = context.analyzeSortKey(ref, entityClass, direction);
+        return new OrderedSelectQuery<>(entityClass, context, wheres, List.of(new HqlRenderer.SortBound(items, ref.capturedArgs(), false, ref.lambdaClass()))).withJoins(joins).withDistinct(distinct).withHints(hints).withFetch(fetchPlan);
     }
 
     /**

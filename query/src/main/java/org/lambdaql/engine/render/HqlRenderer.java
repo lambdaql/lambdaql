@@ -724,9 +724,35 @@ public final class HqlRenderer {
      * @param captured the captured values of the sort lambda (used to read run-time directions)
      * @param reversed {@code true} to reverse every key (direction and NULL position), for {@code SortSpec.reversed()}
      * @param lambda   the class of the sort lambda when {@code items} is the cached analysis of it, the same object on
-     *                 every call; {@code null} when the keys are made again for each call, so the query is not cached
+     *                 every call; {@code null} when the keys are made again for each call, so the query is not cached.
+     *                 Keys without a lambda that are still the same objects on every call use {@link #kept}
      */
     public record SortBound(List<SortItem> items, Object[] captured, boolean reversed, Class<?> lambda) {
+        /**
+         * Makes sort keys that no lambda stands for, but that are kept and given again for the same sort on every call:
+         * an outside sort by a property name ({@code SortSpec.ofPath}, a Spring {@code Sort}). The keys have no captured
+         * values, so such a sort joins the shape of the query by the identity of its keys alone (ROADMAP D98, stage 2).
+         *
+         * <p>Example: {@code SortBound.kept(keptItems, false)}, where {@code keptItems} is the same list for every call
+         * that sorts by {@code "price"} descending.
+         *
+         * @param items    the kept keys in order; the same list object on every call with the same sort
+         * @param reversed {@code true} to reverse every key
+         * @return the sort keys
+         */
+        public static SortBound kept(List<SortItem> items, boolean reversed) {
+            return new SortBound(items, NO_CAPTURED, reversed, KeptKeys.class);
+        }
+
+        /**
+         * Tells whether these keys were made by {@link #kept}.
+         *
+         * @return {@code true} for kept keys without a lambda
+         */
+        public boolean isKept() {
+            return lambda == KeptKeys.class;
+        }
+
         /**
          * Makes sort keys that no lambda class stands for.
          *
@@ -757,6 +783,15 @@ public final class HqlRenderer {
          */
         public SortBound reverse() {
             return new SortBound(items, captured, !reversed, lambda);
+        }
+    }
+
+    /** The captured values of kept sort keys: there are none. */
+    private static final Object[] NO_CAPTURED = new Object[0];
+
+    /** Marks sort keys made by {@link SortBound#kept}; it is never a lambda class, so it never anchors a shape. */
+    private static final class KeptKeys {
+        private KeptKeys() {
         }
     }
 
@@ -904,7 +939,8 @@ public final class HqlRenderer {
     /**
      * Makes the shape of this call, or gives {@code null} when it is not cached: no cache, keyset paging, a derived
      * table or CTE (its text is made per call), an inner or nested query, an input that is not a cached lambda analysis
-     * ({@code lambda == null}), lambdas of different class loaders, or no lambda at all.
+     * ({@code lambda == null}), lambdas of different class loaders, or no lambda at all. Kept sort keys
+     * ({@link SortBound#kept}) join the key by identity; their empty captured array is a source but not a lambda.
      *
      * <p>The key holds the entry point, the main entity, the renderer settings, and the nodes of every input by identity
      * (ROADMAP HQL shape cache, spec 5.1). The captured values are the sources of the replay, in this order: the ON
@@ -950,7 +986,10 @@ public final class HqlRenderer {
         }
         k.value(sorts.size());
         for (SortBound sort : sorts) {
-            if (!input(sort.lambda(), sort.captured(), lambdas, sources)) return null;
+            // kept keys have no lambda and no captured values; their empty array is still a source, because the
+            // direction constant of a key is read through it
+            if (sort.isKept()) sources.add(sort.captured());
+            else if (!input(sort.lambda(), sort.captured(), lambdas, sources)) return null;
             k.value(sort.reversed()).value(sort.items().size());
             for (SortItem item : sort.items()) k.node(item);
         }

@@ -482,3 +482,16 @@ JPQL 대비 추가 비용이다. 행마다 교대 실행한 A/B의 평균이며,
 - 생성자 인자보다 저장 필드가 많은 Kotlin 클래스를 파생 테이블 행으로 쓰면, 행 정보를 미리 만들다가 `ArrayIndexOutOfBoundsException`이 났다(이전에는 열 하나를 읽는 쿼리가 동작). 전체 열 select는 필드 수와 인자 수가 같을 때만 미리 만든다. 회귀 테스트 `ManualKotlinSelectTest.derivedRowWithExtraField`.
 - `ClassValue`에 lambdaQL 객체를 두는 캐시(`SortPolicy`, `DerivedSource`, `SqlFunctions`)는 클래스의 로더가 lambdaQL 로더와 같거나 그 아래일 때만 사용한다(`ClassCaches.mayKeep`). 공유 라이브러리의 엔티티와 웹 애플리케이션 안의 lambdaQL 구성에서 재배포된 로더가 남지 않는다.
 - 리뷰 반영 후 검증(2027-01-02): 다섯 DB(H2, MariaDB, Oracle, PostgreSQL, MySQL) x (`test`, `testBoot3`, `testClassFile`) 각 1,021개 실패 0, `SQ_` 잔여 테이블 0. MariaDB `testJta` 12개 실패 0, `XA RECOVER` 0건. H2 `testNoVerify` 942개 실패 0. `javadoc` 통과(경고는 이번 변경과 무관한 기존 코드).
+
+### 11.7 형태 캐시 2단계: 외부 정렬과 `orderBy(key, Direction)` (2027-01-02)
+
+1단계는 호출마다 새 정렬 노드를 만드는 두 경로를 캐시하지 않았다. Spring `Pageable`의 정렬이 외부 정렬이므로 Spring 페이지 조회는 매번 일반 렌더링을 했다.
+
+- 외부 정렬(`SortSpec.ofPath`, Spring `Sort`): 정렬 정책 검사는 호출마다 그대로 수행한다. 검사를 통과한 (엔티티, 경로, 방향)의 정렬 키를 `QueryContext.Shared.pathSorts`에 보관하고 같은 객체를 다시 사용한다(`HqlRenderer.SortBound.kept`).
+- 보관 수는 영속성 단위마다 최대 1,000개다. 정렬 이름은 요청 파라미터에서 올 수 있고, to-one 연관이 순환하면 경로 수에 상한이 없다. 상한을 넘은 정렬은 호출마다 키를 만들고 캐시하지 않는다.
+- 보관한 키에는 람다가 없으므로 형태의 기준 클래스가 되지 않는다. 빈 캡처 배열은 재생 입력(source)으로만 넣는다. 방향 상수를 판정 단계에서 읽으려면 입력이 있어야 하며, 처음 구현은 이 입력이 없어 기록이 매번 오염(poison)되어 적중하지 않았다(탐침 테스트로 확인).
+- `orderBy(key, Direction)`: 정렬 키를 분석 캐시에 (람다, 엔티티, 방향) 단위로 보관하고 람다 클래스를 표시한다. 같은 람다와 방향은 같은 키 객체를 받는다.
+- 테스트: `HqlShapeCacheTest.outsideSortHits`, `keyWithDirectionHits`, `ShapeSourceTest.outsideSortIsKept`, `keyWithDirectionIsKeptPerDirection`(1단계의 "표시하지 않음" 테스트 2개를 대체). 상한 초과 경로는 테스트하지 않았다(유효한 경로 1,000개를 만들 엔티티가 없음).
+- 한계(리뷰 Minor): 상한 1,000개는 먼저 들어온 조합 순서로 채우고 비우지 않는다. 정책 모드가 `STRICT`가 아니면 순환 연관 경로 같은 임의 경로도 자리를 차지한다. 또 요청마다 다른 정렬은 where 람다를 기준으로 형태를 늘리므로, 기준 람다당 형태 64개(`ShapeCache.MAX_SHAPES`)를 넘으면 그 뒤 형태는 캐시 없이 렌더링한다. 둘 다 성능에만 영향을 준다.
+- 람다가 하나도 없는 쿼리(외부 정렬만 있는 쿼리)는 1단계와 같이 캐시하지 않는다.
+- 측정: 2027-01-03 새벽 A/B(`Dpath`의 `outsideSort`, `keyDirection`, `lambdaSort`)로 확인 예정(미측정).

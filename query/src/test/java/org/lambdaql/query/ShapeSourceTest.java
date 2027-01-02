@@ -15,6 +15,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.lambdaql.query.By.asc;
 import static org.lambdaql.query.By.sort;
 
@@ -76,10 +77,19 @@ class ShapeSourceTest {
         assertNotSame(c.havings().get(0).captured(), d.havings().get(0).captured());
     }
 
+    private OrderedSelectQuery<Order> byPrice(Direction direction) {
+        return qb.from(Order.class).orderBy(o -> o.getPrice(), direction);
+    }
+
     @Test
-    void freshNodesAreNotMarked() {
-        OrderedSelectQuery<Order> q = qb.from(Order.class).orderBy(o -> o.getPrice(), Direction.DESC);
-        assertNull(q.sorts().get(0).lambda());
+    void keyWithDirectionIsKeptPerDirection() {
+        OrderedSelectQuery<Order> a = byPrice(Direction.DESC);
+        OrderedSelectQuery<Order> b = byPrice(Direction.DESC);
+        OrderedSelectQuery<Order> asc = byPrice(Direction.ASC);
+        assertNotNull(a.sorts().get(0).lambda());
+        // the same lambda and direction give the same keys; another direction gives other keys
+        assertSame(a.sorts().get(0).items(), b.sorts().get(0).items());
+        assertNotSame(a.sorts().get(0).items(), asc.sorts().get(0).items());
     }
 
     @Test
@@ -116,9 +126,14 @@ class ShapeSourceTest {
     }
 
     @Test
-    void outsideSortIsNotMarked() {
+    void outsideSortIsKept() {
         OrderedSelectQuery<Order> q = qb.from(Order.class).orderBy(SortSpec.ofPath(Order.class, "id", Direction.ASC));
-        assertNull(q.sorts().get(0).lambda());
+        OrderedSelectQuery<Order> again = qb.from(Order.class).orderBy(SortSpec.ofPath(Order.class, "id", Direction.ASC));
+        OrderedSelectQuery<Order> desc = qb.from(Order.class).orderBy(SortSpec.ofPath(Order.class, "id", Direction.DESC));
+        // no lambda stands for an outside sort, but its keys are the same objects on every call with the same sort
+        assertTrue(q.sorts().get(0).isKept());
+        assertSame(q.sorts().get(0).items(), again.sorts().get(0).items());
+        assertNotSame(q.sorts().get(0).items(), desc.sorts().get(0).items());
     }
 
     @Test
